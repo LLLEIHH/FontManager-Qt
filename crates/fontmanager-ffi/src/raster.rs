@@ -19,11 +19,11 @@ use swash::shape::ShapeContext;
 use swash::zeno::{Format, Vector};
 use swash::{FontRef, Setting};
 
-/// Default preview raster cache cap: 32 MiB (covers 200+ crisp 4K preview cards while
-/// keeping total process RSS tight).
-pub const DEFAULT_CACHE_LIMIT_BYTES: usize = 32 * 1024 * 1024;
-/// Bound raw font file buffer cache so scrolling thousands of CJK fonts never spikes RAM.
-const MAX_FONT_FILE_CACHE_BYTES: usize = 12 * 1024 * 1024;
+/// Default preview raster cache cap: 48 MiB (covers 300+ crisp 4K preview cards + expanded
+/// weight prefetches while keeping total process RSS tight).
+pub const DEFAULT_CACHE_LIMIT_BYTES: usize = 48 * 1024 * 1024;
+/// Bound raw font file buffer cache so hovering multi-weight CJK families never evicts mid-sweep.
+const MAX_FONT_FILE_CACHE_BYTES: usize = 36 * 1024 * 1024;
 
 thread_local! {
     static SHAPE_CTX: RefCell<ShapeContext> = RefCell::new(ShapeContext::new());
@@ -70,6 +70,7 @@ fn dark_on_light_lut() -> &'static [u8; 256] {
 pub struct RenderedBitmap {
     pub width: u32,
     pub height: u32,
+    pub baseline_y: u32,
     pub rgba: Vec<u8>,
 }
 
@@ -517,6 +518,7 @@ pub fn rasterize_text(
     Some(RenderedBitmap {
         width,
         height,
+        baseline_y: baseline_y.max(0) as u32,
         rgba,
     })
 }
@@ -574,6 +576,7 @@ mod tests {
                 RenderedBitmap {
                     width: 512,
                     height: 512,
+                    baseline_y: 400,
                     rgba: vec![0u8; 512 * 512 * 4], // 1 MiB each
                 },
             );

@@ -20,7 +20,7 @@ const FontManagerCore *g_core = nullptr;
 QThreadPool &previewPool() {
     static QThreadPool pool;
     static const bool inited = []() {
-        const int threads = qBound(2, QThread::idealThreadCount() / 4, 3);
+        const int threads = qBound(3, QThread::idealThreadCount() / 2, 6);
         pool.setMaxThreadCount(threads);
         return true;
     }();
@@ -46,7 +46,7 @@ class PreviewItemTask : public QRunnable {
 public:
     PreviewItemTask(QPointer<FontPreviewItem> target,
                     PreviewItemJob job,
-                    std::function<void(uint64_t, QImage, qreal)> deliver)
+                    std::function<void(uint64_t, QImage, qreal, int)> deliver)
         : m_target(std::move(target)),
           m_job(std::move(job)),
           m_deliver(std::move(deliver)) {
@@ -80,6 +80,7 @@ public:
         }
 
         QImage img;
+        int baselineY = 0;
         if (dto.ok && dto.width > 0 && dto.height > 0 &&
             dto.rgba.size() == static_cast<size_t>(dto.width) * dto.height * 4) {
             QImage rendered(static_cast<int>(dto.width),
@@ -87,6 +88,7 @@ public:
                             QImage::Format_RGBA8888_Premultiplied);
             std::memcpy(rendered.bits(), dto.rgba.data(), dto.rgba.size());
             img = std::move(rendered);
+            baselineY = static_cast<int>(dto.baseline_y);
         }
 
         QPointer<FontPreviewItem> tgt = m_target;
@@ -98,9 +100,9 @@ public:
         const qreal dpr = static_cast<qreal>(m_job.dpr);
         QMetaObject::invokeMethod(
             tgt.data(),
-            [tgt, deliver = std::move(deliver), gen, img = std::move(img), dpr]() mutable {
+            [tgt, deliver = std::move(deliver), gen, img = std::move(img), dpr, baselineY]() mutable {
                 if (tgt) {
-                    deliver(gen, std::move(img), dpr);
+                    deliver(gen, std::move(img), dpr, baselineY);
                 }
             },
             Qt::QueuedConnection);
@@ -109,7 +111,38 @@ public:
 private:
     QPointer<FontPreviewItem> m_target;
     PreviewItemJob m_job;
-    std::function<void(uint64_t, QImage, qreal)> m_deliver;
+    std::function<void(uint64_t, QImage, qreal, int)> m_deliver;
+};
+
+class PrefetchFaceTask : public QRunnable {
+public:
+    PrefetchFaceTask(PreviewItemJob job) : m_job(std::move(job)) {
+        setAutoDelete(true);
+    }
+
+    void run() override {
+        if (!m_job.core || !m_job.liveGen ||
+            m_job.liveGen->load(std::memory_order_acquire) != m_job.gen) {
+            return;
+        }
+        const std::string faceUtf8 = m_job.faceId.toStdString();
+        const std::string textUtf8 = m_job.text.toStdString();
+        const std::string varUtf8 = m_job.variation.toStdString();
+        const std::string featUtf8 = m_job.features.toStdString();
+        (void)render_preview_rgba(
+            *m_job.core,
+            rust::Str(faceUtf8.data(), faceUtf8.size()),
+            rust::Str(textUtf8.data(), textUtf8.size()),
+            m_job.sizePx,
+            m_job.dpr,
+            m_job.maxWidthPx,
+            m_job.colorRgba,
+            rust::Str(varUtf8.data(), varUtf8.size()),
+            rust::Str(featUtf8.data(), featUtf8.size()));
+    }
+
+private:
+    PreviewItemJob m_job;
 };
 
 uint32_t colorToRgbaU32(const QColor &c) {
@@ -133,14 +166,19 @@ void FontPreviewItem::shutdownPool() {
 
 FontPreviewItem::FontPreviewItem(QQuickItem *parent)
     : QQuickItem(parent),
-      m_gen(std::make_shared<std::atomic<uint64_t>>(0)) {
+      m_gen(std::make_shared<std::atomic<uint64_t>>(0)),
+      m_prefetchGen(std::make_shared<std::atomic<uint64_t>>(0)) {
     setFlag(ItemHasContents, true);
     setClip(true);
 }
 
 FontPreviewItem::~FontPreviewItem() {
+    m_destroying = true;
     if (m_gen) {
         m_gen->fetch_add(1, std::memory_order_acq_rel);
+    }
+    if (m_prefetchGen) {
+        m_prefetchGen->fetch_add(1, std::memory_order_acq_rel);
     }
     if (m_screenConn) {
         QObject::disconnect(m_screenConn);
@@ -148,10 +186,12 @@ FontPreviewItem::~FontPreviewItem() {
 }
 
 void FontPreviewItem::setFaceId(const QString &id) {
-    if (m_faceId == id) return;
+    if (m_destroying || m_faceId == id) return;
     m_faceId = id;
     emit paramsChanged();
-    scheduleRender();
+    if (!tryApplyCachedSync()) {
+        scheduleRender();
+    }
 }
 
 void FontPreviewItem::setText(const QString &t) {
@@ -204,6 +244,9 @@ void FontPreviewItem::componentComplete() {
 
 void FontPreviewItem::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
+    if (m_destroying || !window()) {
+        return;
+    }
     const uint32_t qW = m_centerAlign
         ? static_cast<uint32_t>(qMax(24.0, std::ceil(newGeometry.width())))
         : static_cast<uint32_t>(qMax(64.0, std::ceil(newGeometry.width() / 16.0) * 16.0));
@@ -216,6 +259,9 @@ void FontPreviewItem::geometryChange(const QRectF &newGeometry, const QRectF &ol
 
 void FontPreviewItem::itemChange(ItemChange change, const ItemChangeData &value) {
     QQuickItem::itemChange(change, value);
+    if (m_destroying) {
+        return;
+    }
     if (change == ItemSceneChange) {
         if (m_screenConn) {
             QObject::disconnect(m_screenConn);
@@ -236,8 +282,118 @@ void FontPreviewItem::itemChange(ItemChange change, const ItemChangeData &value)
     }
 }
 
+bool FontPreviewItem::tryApplyCachedSync() {
+    if (m_destroying || !isComponentComplete() || !g_core || m_faceId.isEmpty() ||
+        width() < 12.0 || height() < 8.0 || !window() || !window()->isVisible()) {
+        return false;
+    }
+
+    const qreal dpr = qBound(1.0, window()->effectiveDevicePixelRatio(), 4.0);
+    const uint32_t quantW = m_centerAlign
+        ? static_cast<uint32_t>(qMax(24.0, std::ceil(width())))
+        : static_cast<uint32_t>(qMax(64.0, std::ceil(width() / 16.0) * 16.0));
+    const QString effectiveText = m_text.isEmpty()
+        ? QStringLiteral("永和九年 FontManager 0123")
+        : m_text;
+
+    const std::string faceUtf8 = m_faceId.toStdString();
+    const std::string textUtf8 = effectiveText.toStdString();
+    const std::string varUtf8 = m_variation.toStdString();
+    const std::string featUtf8 = m_features.toStdString();
+
+    RasterImageDto dto = try_cached_preview_rgba(
+        *g_core,
+        rust::Str(faceUtf8.data(), faceUtf8.size()),
+        rust::Str(textUtf8.data(), textUtf8.size()),
+        static_cast<float>(m_fontSize),
+        static_cast<float>(dpr),
+        quantW,
+        colorToRgbaU32(m_color),
+        rust::Str(varUtf8.data(), varUtf8.size()),
+        rust::Str(featUtf8.data(), featUtf8.size()));
+
+    if (!dto.ok || dto.width == 0 || dto.height == 0 ||
+        dto.rgba.size() != static_cast<size_t>(dto.width) * dto.height * 4) {
+        return false;
+    }
+
+    // Synchronous cache hit: invalidate any in-flight async job and upload on the very next frame.
+    m_gen->fetch_add(1, std::memory_order_acq_rel);
+    m_lastQuantW = quantW;
+    m_lastRequestedDpr = dpr;
+
+    QImage rendered(static_cast<int>(dto.width),
+                    static_cast<int>(dto.height),
+                    QImage::Format_RGBA8888_Premultiplied);
+    std::memcpy(rendered.bits(), dto.rgba.data(), dto.rgba.size());
+
+    const bool wasLoading = m_loading;
+    const bool wasReady = !m_image.isNull();
+    const qreal oldW = m_contentWidth;
+    const qreal oldH = m_contentHeight;
+
+    m_loading = false;
+    m_image = std::move(rendered);
+    m_imageDpr = dpr > 0.0 ? dpr : 1.0;
+    m_baselineY = static_cast<int>(dto.baseline_y);
+    m_imageDirty = true;
+    m_contentWidth = static_cast<qreal>(m_image.width()) / m_imageDpr;
+    m_contentHeight = static_cast<qreal>(m_image.height()) / m_imageDpr;
+    update();
+
+    if (wasLoading != m_loading || wasReady != (!m_image.isNull()) ||
+        !qFuzzyCompare(oldW, m_contentWidth) || !qFuzzyCompare(oldH, m_contentHeight)) {
+        QPointer<FontPreviewItem> self(this);
+        QMetaObject::invokeMethod(
+            this,
+            [self]() {
+                if (self && !self->m_destroying && self->window()) {
+                    emit self->statusChanged();
+                }
+            },
+            Qt::QueuedConnection);
+    }
+    return true;
+}
+
+void FontPreviewItem::prefetchFaces(const QStringList &faceIds) {
+    if (m_destroying || !g_core || faceIds.isEmpty() || width() < 12.0 || height() < 8.0 || !window()) {
+        return;
+    }
+    const qreal dpr = qBound(1.0, window()->effectiveDevicePixelRatio(), 4.0);
+    const uint32_t quantW = m_centerAlign
+        ? static_cast<uint32_t>(qMax(24.0, std::ceil(width())))
+        : static_cast<uint32_t>(qMax(64.0, std::ceil(width() / 16.0) * 16.0));
+    const QString effectiveText = m_text.isEmpty()
+        ? QStringLiteral("永和九年 FontManager 0123")
+        : m_text;
+    const uint32_t rgba = colorToRgbaU32(m_color);
+    const uint64_t pGen = m_prefetchGen->fetch_add(1, std::memory_order_acq_rel) + 1;
+
+    const int limit = qMin(faceIds.size(), 24);
+    for (int i = 0; i < limit; ++i) {
+        const QString &fid = faceIds.at(i);
+        if (fid.isEmpty() || fid == m_faceId) {
+            continue;
+        }
+        PreviewItemJob job;
+        job.core = g_core;
+        job.gen = pGen;
+        job.liveGen = m_prefetchGen;
+        job.faceId = fid;
+        job.text = effectiveText;
+        job.sizePx = static_cast<float>(m_fontSize);
+        job.dpr = static_cast<float>(dpr);
+        job.maxWidthPx = quantW;
+        job.colorRgba = rgba;
+        job.variation = m_variation;
+        job.features = m_features;
+        previewPool().start(new PrefetchFaceTask(std::move(job)), -1);
+    }
+}
+
 void FontPreviewItem::scheduleRender() {
-    if (!isComponentComplete()) {
+    if (m_destroying || !isComponentComplete()) {
         return;
     }
     if (m_schedulePending.exchange(true, std::memory_order_acq_rel)) {
@@ -247,7 +403,7 @@ void FontPreviewItem::scheduleRender() {
     QMetaObject::invokeMethod(
         this,
         [self]() {
-            if (self) {
+            if (self && !self->m_destroying) {
                 self->dispatchRender();
             }
         },
@@ -256,17 +412,27 @@ void FontPreviewItem::scheduleRender() {
 
 void FontPreviewItem::dispatchRender() {
     m_schedulePending.store(false, std::memory_order_release);
+    if (m_destroying) {
+        return;
+    }
     if (!g_core || m_faceId.isEmpty() || width() < 12.0 || height() < 8.0 || !window()) {
         if (!m_image.isNull() || m_loading) {
             m_gen->fetch_add(1, std::memory_order_acq_rel);
             m_image = QImage();
+            m_baselineY = 0;
             m_imageDirty = true;
             m_loading = false;
             m_contentWidth = 0.0;
             m_contentHeight = 0.0;
-            emit statusChanged();
-            update();
+            if (window()) {
+                emit statusChanged();
+                update();
+            }
         }
+        return;
+    }
+
+    if (tryApplyCachedSync()) {
         return;
     }
 
@@ -300,21 +466,25 @@ void FontPreviewItem::dispatchRender() {
     previewPool().start(new PreviewItemTask(
         QPointer<FontPreviewItem>(this),
         std::move(job),
-        [this](uint64_t doneGen, QImage img, qreal usedDpr) {
-            applyRendered(doneGen, std::move(img), usedDpr);
+        [this](uint64_t doneGen, QImage img, qreal usedDpr, int baselineY) {
+            applyRendered(doneGen, std::move(img), usedDpr, baselineY);
         }));
 }
 
-void FontPreviewItem::applyRendered(uint64_t gen, QImage img, qreal dpr) {
-    if (!m_gen || m_gen->load(std::memory_order_acquire) != gen) {
+void FontPreviewItem::applyRendered(uint64_t gen, QImage img, qreal dpr, int baselineY) {
+    if (m_destroying || !window() || !m_gen ||
+        m_gen->load(std::memory_order_acquire) != gen) {
         return;
     }
     m_loading = false;
-    m_image = std::move(img);
-    m_imageDpr = dpr > 0.0 ? dpr : 1.0;
-    m_imageDirty = true;
-    m_contentWidth = m_image.isNull() ? 0.0 : (static_cast<qreal>(m_image.width()) / m_imageDpr);
-    m_contentHeight = m_image.isNull() ? 0.0 : (static_cast<qreal>(m_image.height()) / m_imageDpr);
+    if (!img.isNull()) {
+        m_image = std::move(img);
+        m_imageDpr = dpr > 0.0 ? dpr : 1.0;
+        m_baselineY = baselineY;
+        m_imageDirty = true;
+        m_contentWidth = static_cast<qreal>(m_image.width()) / m_imageDpr;
+        m_contentHeight = static_cast<qreal>(m_image.height()) / m_imageDpr;
+    }
     emit statusChanged();
     update();
 }
@@ -375,7 +545,15 @@ QSGNode *FontPreviewItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
 
     const QPointF sceneOrigin = mapToScene(QPointF(0.0, 0.0));
     const qreal targetLocalX = m_centerAlign ? (width() - exactLogW) * 0.5 : 0.0;
-    const qreal targetLocalY = (height() - exactLogH) * 0.5;
+    qreal targetLocalY = (height() - exactLogH) * 0.5;
+    if (m_baselineY > 0 && !m_centerAlign) {
+        // Lock the typographic baseline across weights/styles so hovering Thin -> Bold -> Italic
+        // never jumps vertically while still clamping tall calligraphy ink within the preview box.
+        const qreal effBaselineLogY = (static_cast<qreal>(m_baselineY) - srcY) / winDpr;
+        const qreal anchorBaselineY = height() * 0.5 + m_fontSize * 0.34;
+        const qreal maxTop = qMax(0.0, height() - exactLogH);
+        targetLocalY = qBound(0.0, anchorBaselineY - effBaselineLogY, maxTop);
+    }
 
     const qreal snappedX =
         std::round((sceneOrigin.x() + targetLocalX) * winDpr) / winDpr - sceneOrigin.x();

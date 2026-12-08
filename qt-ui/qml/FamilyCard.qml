@@ -33,6 +33,7 @@ Rectangle {
     property bool expanded: false
     property var expandedFaces: []
     property string hoveredFaceId: ""
+    property string copiedFaceId: ""
 
     readonly property bool partialActive: activeCount > 0 && activeCount < faceCount
     readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : displayName
@@ -46,16 +47,39 @@ Rectangle {
     signal clickedFamily(string name, int modifiers)
     signal contextMenuRequested(string name, real gx, real gy)
 
+    function prefetchExpandedFaces() {
+        if (!previewItem || !card.expandedFaces || card.expandedFaces.length <= 1) return
+        var ids = []
+        for (var i = 0; i < card.expandedFaces.length; ++i) {
+            if (card.expandedFaces[i] && card.expandedFaces[i].id) {
+                ids.push(card.expandedFaces[i].id)
+            }
+        }
+        if (ids.length > 0) {
+            previewItem.prefetchFaces(ids)
+        }
+    }
+
     function toggleExpand() {
         if (card.faceCount <= 1) return
         if (!card.expanded) {
             card.expandedFaces = Backend.familyFaces(card.familyName)
             card.expanded = true
+            card.prefetchExpandedFaces()
         } else {
             card.expanded = false
             card.hoveredFaceId = ""
         }
     }
+
+    onFamilyNameChanged: {
+        // Reset per-card transient state when ListView/GridView recycles a delegate
+        if (card.expanded) card.expanded = false
+        if (card.hoveredFaceId.length > 0) card.hoveredFaceId = ""
+        if (card.expandedFaces.length > 0) card.expandedFaces = []
+    }
+    onEffectiveSampleChanged: if (card.expanded || facePopover.visible) Qt.callLater(card.prefetchExpandedFaces)
+    onPreviewSizeChanged: if (card.expanded || facePopover.visible) Qt.callLater(card.prefetchExpandedFaces)
 
     function tagColorFor(tagName) {
         var list = Backend.tagList
@@ -70,18 +94,43 @@ Rectangle {
     implicitHeight: mainCol.implicitHeight + Theme.dp(24)
 
     radius: Theme.radius
-    color: selected ? Theme.cardSelected : (multiChecked ? Theme.accentSoft : (hoverArea.containsMouse ? Theme.cardHover : Theme.cardBg))
+    color: selected ? Theme.cardSelected : (multiChecked ? Theme.accentSoft : (cardHover.hovered ? Theme.cardHover : Theme.cardBg))
     border.width: selected ? Math.max(Theme.hairline() * 1.5, 1.0) : Theme.hairline()
-    border.color: selected ? Theme.accent : (multiChecked ? Theme.borderHover : (hoverArea.containsMouse ? Theme.borderHover : Theme.border))
+    border.color: selected ? Theme.accent : (multiChecked ? Theme.borderHover : (cardHover.hovered ? Theme.borderHover : Theme.border))
     opacity: (anyActive || source === "system") ? 1.0 : 0.92
 
     Behavior on color { ColorAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
     Behavior on border.color { ColorAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
 
+    // Non-grabbing HoverHandler stays continuously hovered over child controls & style rows,
+    // eliminating the card background/border flicker caused by nested MouseArea hover hand-offs.
+    HoverHandler {
+        id: cardHover
+    }
+
+    // Brief grace timer when pointer leaves the expanded style list so crossing row boundaries
+    // never flashes the main preview back to Regular.
+    Timer {
+        id: hoverClearTimer
+        interval: 45
+        repeat: false
+        onTriggered: {
+            if (!stylesAreaHover.hovered && !popAreaHover.hovered) {
+                card.hoveredFaceId = ""
+            }
+        }
+    }
+
+    Timer {
+        id: copiedResetTimer
+        interval: 1400
+        repeat: false
+        onTriggered: card.copiedFaceId = ""
+    }
+
     MouseArea {
         id: hoverArea
         anchors.fill: parent
-        hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.PointingHandCursor
         onClicked: function(mouse) {
@@ -116,7 +165,7 @@ Rectangle {
                 color: card.multiChecked ? Theme.accent : "transparent"
                 border.width: Theme.hairline()
                 border.color: card.multiChecked ? Theme.accent : Theme.borderHover
-                opacity: (card.multiChecked || hoverArea.containsMouse || Backend.selectionCount > 0) ? 1.0 : 0.3
+                opacity: (card.multiChecked || cardHover.hovered || Backend.selectionCount > 0) ? 1.0 : 0.3
 
                 LucideIcon {
                     visible: card.multiChecked
@@ -176,6 +225,7 @@ Rectangle {
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+                Layout.minimumWidth: Theme.dp(40)
                 Layout.alignment: Qt.AlignVCenter
             }
 
@@ -241,6 +291,7 @@ Rectangle {
                             card.toggleExpand()
                         } else {
                             card.expandedFaces = Backend.familyFaces(card.familyName)
+                            card.prefetchExpandedFaces()
                             facePopover.open()
                         }
                     }
@@ -447,7 +498,7 @@ Rectangle {
             }
 
             Rectangle {
-                visible: previewItem.loading && !previewItem.ready
+                visible: !!(previewItem && previewItem.loading && !previewItem.ready)
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(parent.width * 0.55, Theme.dp(260))
@@ -493,107 +544,176 @@ Rectangle {
             }
         }
 
-        // Inline expanded styles list (single-column mode)
-        ColumnLayout {
-            visible: card.allowInlineExpand && card.expanded && card.expandedFaces.length > 0
+        // Inline expanded styles list (matches original FaceListExpansion + FaceLine:
+        // smooth clipped height animation, zero-gap continuous HoverHandler, instant cached preview swap)
+        Item {
+            id: expandWrap
             Layout.fillWidth: true
-            Layout.topMargin: Theme.dp(4)
-            spacing: Theme.dp(4)
+            clip: true
+            visible: implicitHeight > 0.5
+            implicitHeight: (card.allowInlineExpand && card.expanded && card.expandedFaces.length > 0)
+                ? stylesInner.implicitHeight
+                : 0
+            opacity: (card.allowInlineExpand && card.expanded) ? 1.0 : 0.0
 
-            Rectangle {
-                Layout.fillWidth: true
-                height: Theme.hairline()
-                color: Theme.border
+            Behavior on implicitHeight {
+                NumberAnimation { duration: Theme.animMs(170); easing.type: Easing.OutCubic }
+            }
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.animMs(140); easing.type: Easing.OutCubic }
             }
 
-            Repeater {
-                model: (card.allowInlineExpand && card.expanded) ? card.expandedFaces : []
-                delegate: Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: Theme.dp(34)
-                    radius: Theme.dp(5)
-                    color: faceHover.containsMouse ? Theme.e2 : Theme.e1
+            ColumnLayout {
+                id: stylesInner
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 0
 
-                    MouseArea {
-                        id: faceHover
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onEntered: card.hoveredFaceId = modelData.id
-                        onExited: if (card.hoveredFaceId === modelData.id) card.hoveredFaceId = ""
-                        onClicked: function(mouse) {
-                            mouse.accepted = true
-                            Backend.copyText(
-                                card.familyName + " " + modelData.style,
-                                "已复制字重名：" + card.familyName + " " + modelData.style)
+                HoverHandler {
+                    id: stylesAreaHover
+                    onHoveredChanged: {
+                        if (hovered) {
+                            hoverClearTimer.stop()
+                        } else {
+                            hoverClearTimer.restart()
                         }
                     }
+                }
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: Theme.dp(10)
-                        anchors.rightMargin: Theme.dp(10)
-                        spacing: Theme.dp(10)
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.dp(8)
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: Theme.hairline()
+                        color: Theme.border
+                    }
+                }
 
-                        Rectangle {
-                            implicitWidth: Theme.dp(6)
-                            implicitHeight: Theme.dp(6)
-                            Layout.alignment: Qt.AlignVCenter
-                            radius: implicitWidth / 2
-                            color: modelData.active ? Theme.activeGreen : Theme.textDisabled
-                        }
+                Repeater {
+                    model: (card.allowInlineExpand && (card.expanded || expandWrap.implicitHeight > 0.5))
+                        ? card.expandedFaces
+                        : []
+                    delegate: Item {
+                        id: styleRowItem
+                        Layout.fillWidth: true
+                        implicitHeight: Theme.dp(28)
 
-                        Text {
-                            text: modelData.style
-                            color: Theme.textPrimary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
-                            Layout.preferredWidth: Theme.dp(110)
-                            Layout.alignment: Qt.AlignVCenter
-                            elide: Text.ElideRight
-                        }
+                        readonly property bool isRowHovered: card.hoveredFaceId === modelData.id
+                        readonly property bool isCopied: card.copiedFaceId === modelData.id
 
-                        FontPreview {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            faceId: modelData.id
-                            text: card.effectiveSample
-                            fontSize: Math.min(20, Math.max(14, Math.round(card.previewSize * 0.6)))
-                            color: Theme.previewColor
-                        }
-
-                        Text {
-                            text: modelData.format.toUpperCase()
-                            color: Theme.textTertiary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(9)
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-
-                        Rectangle {
-                            visible: modelData.source !== "system"
-                            implicitWidth: Theme.dp(28)
-                            implicitHeight: Theme.dp(15)
-                            Layout.alignment: Qt.AlignVCenter
-                            radius: implicitHeight / 2
-                            color: modelData.active ? Theme.activeGreen : Theme.e3
-                            border.width: Theme.hairline()
-                            border.color: Theme.border
-                            Rectangle {
-                                width: parent.height - Theme.dp(4)
-                                height: width
-                                radius: width / 2
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: modelData.active ? (parent.width - width - Theme.dp(2)) : Theme.dp(2)
-                                color: "#ffffff"
+                        // Zero dead-gap HoverHandler: stays active even when pointer moves onto Eye button
+                        HoverHandler {
+                            id: rowHover
+                            onHoveredChanged: {
+                                if (hovered) {
+                                    hoverClearTimer.stop()
+                                    if (card.hoveredFaceId !== modelData.id) {
+                                        card.hoveredFaceId = modelData.id
+                                    }
+                                }
                             }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.topMargin: Theme.dp(1)
+                            anchors.bottomMargin: Theme.dp(1)
+                            radius: Theme.dp(5)
+                            color: styleRowItem.isRowHovered ? Theme.e2 : "transparent"
+
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: function(m) {
-                                    m.accepted = true
-                                    Backend.setFaceActive(modelData.id, card.familyName, !modelData.active)
-                                    card.expandedFaces = Backend.familyFaces(card.familyName)
+                                onClicked: function(mouse) {
+                                    mouse.accepted = true
+                                    card.copiedFaceId = modelData.id
+                                    copiedResetTimer.restart()
+                                    Backend.copyText(
+                                        card.familyName + " " + modelData.style,
+                                        "已复制字重名：" + card.familyName + " " + modelData.style)
+                                }
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.dp(10)
+                                anchors.rightMargin: Theme.dp(8)
+                                spacing: Theme.dp(8)
+
+                                Rectangle {
+                                    implicitWidth: Theme.dp(6)
+                                    implicitHeight: Theme.dp(6)
+                                    Layout.alignment: Qt.AlignVCenter
+                                    radius: implicitWidth / 2
+                                    color: modelData.active ? Theme.activeGreen : Theme.textDisabled
+                                }
+
+                                Text {
+                                    text: modelData.style
+                                    color: styleRowItem.isRowHovered ? Theme.textPrimary : Theme.textSecondary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(11)
+                                    font.weight: styleRowItem.isRowHovered ? Font.Medium : Font.Normal
+                                    Layout.alignment: Qt.AlignVCenter
+                                    elide: Text.ElideRight
+                                    Layout.maximumWidth: Theme.dp(220)
+                                }
+
+                                Text {
+                                    text: "已复制"
+                                    color: Theme.activeGreen
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(10)
+                                    opacity: styleRowItem.isCopied ? 1.0 : 0.0
+                                    Layout.alignment: Qt.AlignVCenter
+                                    Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+                                }
+
+                                Item {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 1
+                                }
+
+                                Text {
+                                    text: modelData.format.toUpperCase()
+                                    color: Theme.textTertiary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(9)
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+
+                                // Original FaceLine Eye / EyeOff per-face activation button
+                                Rectangle {
+                                    visible: modelData.source !== "system"
+                                    implicitWidth: Theme.dp(22)
+                                    implicitHeight: Theme.dp(22)
+                                    Layout.alignment: Qt.AlignVCenter
+                                    radius: Theme.dp(4)
+                                    color: eyeMa.containsMouse ? Theme.e3 : "transparent"
+
+                                    LucideIcon {
+                                        anchors.centerIn: parent
+                                        name: modelData.active ? "eye" : "eye-off"
+                                        size: Theme.dp(12)
+                                        color: modelData.active ? Theme.activeGreen : Theme.textTertiary
+                                    }
+                                    MouseArea {
+                                        id: eyeMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(m) {
+                                            m.accepted = true
+                                            Backend.setFaceActive(modelData.id, card.familyName, !modelData.active)
+                                            card.expandedFaces = Backend.familyFaces(card.familyName)
+                                        }
+                                    }
+                                    ToolTip.visible: eyeMa.containsMouse
+                                    ToolTip.delay: 450
+                                    ToolTip.text: modelData.active ? "停用此字重" : "启用此字重"
                                 }
                             }
                         }
@@ -608,10 +728,11 @@ Rectangle {
         id: facePopover
         x: Theme.dp(12)
         y: Theme.dp(38)
-        width: Math.min(card.width - Theme.dp(24), Theme.dp(380))
-        height: Math.min(Theme.dp(280), facePopList.contentHeight + Theme.dp(16))
-        padding: Theme.dp(6)
+        width: Math.min(card.width - Theme.dp(24), Theme.dp(360))
+        height: Math.min(Theme.dp(280), facePopList.contentHeight + Theme.dp(14))
+        padding: Theme.dp(5)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: card.hoveredFaceId = ""
 
         background: Rectangle {
             radius: Theme.radius
@@ -623,67 +744,96 @@ Rectangle {
         contentItem: ListView {
             id: facePopList
             clip: true
-            spacing: Theme.dp(3)
+            spacing: 0
             model: card.expandedFaces
-            delegate: Rectangle {
-                width: facePopList.width
-                height: Theme.dp(30)
-                radius: Theme.dp(4)
-                color: popMa.containsMouse ? Theme.e2 : "transparent"
-                MouseArea {
-                    id: popMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: card.hoveredFaceId = modelData.id
-                    onExited: if (card.hoveredFaceId === modelData.id) card.hoveredFaceId = ""
-                    onClicked: Backend.copyText(card.familyName + " " + modelData.style, "已复制字重名")
+
+            HoverHandler {
+                id: popAreaHover
+                onHoveredChanged: {
+                    if (hovered) {
+                        hoverClearTimer.stop()
+                    } else {
+                        hoverClearTimer.restart()
+                    }
                 }
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.dp(8)
-                    anchors.rightMargin: Theme.dp(8)
-                    spacing: Theme.dp(6)
-                    Rectangle {
-                        implicitWidth: Theme.dp(6)
-                        implicitHeight: Theme.dp(6)
-                        Layout.alignment: Qt.AlignVCenter
-                        radius: implicitWidth / 2
-                        color: modelData.active ? Theme.activeGreen : Theme.textDisabled
-                    }
-                    Text {
-                        text: modelData.style
-                        color: Theme.textPrimary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(11)
-                        Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignVCenter
-                        elide: Text.ElideRight
-                    }
-                    Rectangle {
-                        visible: modelData.source !== "system"
-                        implicitWidth: Theme.dp(28)
-                        implicitHeight: Theme.dp(15)
-                        Layout.alignment: Qt.AlignVCenter
-                        radius: implicitHeight / 2
-                        color: modelData.active ? Theme.activeGreen : Theme.e3
-                        border.width: Theme.hairline()
-                        border.color: Theme.border
-                        Rectangle {
-                            width: parent.height - Theme.dp(4)
-                            height: width
-                            radius: width / 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: modelData.active ? (parent.width - width - Theme.dp(2)) : Theme.dp(2)
-                            color: "#ffffff"
+            }
+
+            delegate: Item {
+                id: popRowItem
+                width: facePopList.width
+                height: Theme.dp(28)
+
+                readonly property bool isPopHovered: card.hoveredFaceId === modelData.id
+
+                HoverHandler {
+                    onHoveredChanged: {
+                        if (hovered) {
+                            hoverClearTimer.stop()
+                            if (card.hoveredFaceId !== modelData.id) {
+                                card.hoveredFaceId = modelData.id
+                            }
                         }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: function(m) {
-                                m.accepted = true
-                                Backend.setFaceActive(modelData.id, card.familyName, !modelData.active)
-                                card.expandedFaces = Backend.familyFaces(card.familyName)
+                    }
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.topMargin: Theme.dp(1)
+                    anchors.bottomMargin: Theme.dp(1)
+                    radius: Theme.dp(4)
+                    color: popRowItem.isPopHovered ? Theme.e2 : "transparent"
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Backend.copyText(
+                            card.familyName + " " + modelData.style,
+                            "已复制字重名：" + card.familyName + " " + modelData.style)
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.dp(8)
+                        anchors.rightMargin: Theme.dp(6)
+                        spacing: Theme.dp(6)
+                        Rectangle {
+                            implicitWidth: Theme.dp(6)
+                            implicitHeight: Theme.dp(6)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: implicitWidth / 2
+                            color: modelData.active ? Theme.activeGreen : Theme.textDisabled
+                        }
+                        Text {
+                            text: modelData.style
+                            color: popRowItem.isPopHovered ? Theme.textPrimary : Theme.textSecondary
+                            font.family: Theme.fontUi
+                            font.pixelSize: Theme.fs(11)
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        Rectangle {
+                            visible: modelData.source !== "system"
+                            implicitWidth: Theme.dp(22)
+                            implicitHeight: Theme.dp(22)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: Theme.dp(4)
+                            color: popEyeMa.containsMouse ? Theme.e3 : "transparent"
+                            LucideIcon {
+                                anchors.centerIn: parent
+                                name: modelData.active ? "eye" : "eye-off"
+                                size: Theme.dp(12)
+                                color: modelData.active ? Theme.activeGreen : Theme.textTertiary
+                            }
+                            MouseArea {
+                                id: popEyeMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: function(m) {
+                                    m.accepted = true
+                                    Backend.setFaceActive(modelData.id, card.familyName, !modelData.active)
+                                    card.expandedFaces = Backend.familyFaces(card.familyName)
+                                }
                             }
                         }
                     }

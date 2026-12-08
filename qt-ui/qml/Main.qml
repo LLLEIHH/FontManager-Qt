@@ -7,8 +7,8 @@ ApplicationWindow {
     visible: !Backend.startMinimized
     width: 1400
     height: 880
-    minimumWidth: 960
-    minimumHeight: 640
+    minimumWidth: 820
+    minimumHeight: 600
     title: "FontManager"
     color: Theme.canvas
 
@@ -300,7 +300,7 @@ ApplicationWindow {
 
             Sidebar {
                 hostWindow: win
-                Layout.preferredWidth: Theme.dp(236)
+                Layout.preferredWidth: win.width < Theme.dp(1060) ? Theme.dp(204) : Theme.dp(236)
                 Layout.fillHeight: true
                 onOpenSettings: { win.closeAllOverlays(); win.settingsOpen = true }
                 onOpenCompare: { win.closeAllOverlays(); win.compareOpen = true }
@@ -412,7 +412,9 @@ ApplicationWindow {
                         id: detailLoader
                         active: win.isBrowsableNav && win.selectedFamily !== ""
                         visible: active
-                        Layout.preferredWidth: active ? Theme.dp(420) : 0
+                        Layout.preferredWidth: active
+                            ? Math.min(Theme.dp(420), Math.max(Theme.dp(300), Math.round(win.width * 0.34)))
+                            : 0
                         Layout.fillHeight: true
                         sourceComponent: DetailPanel {
                             hostWindow: win

@@ -1461,6 +1461,68 @@ impl FontManagerCore {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn build_raster_key(
+        face_id: &str,
+        text: &str,
+        size_px: f32,
+        dpr: f32,
+        max_width_px: u32,
+        color_rgba: u32,
+        variation_spec: &str,
+        features_spec: &str,
+    ) -> RasterKey {
+        RasterKey {
+            face_id: face_id.to_string(),
+            text: text.to_string(),
+            size_tenth_px: (size_px.clamp(8.0, 144.0) * 10.0).round() as u32,
+            dpr_hundredths: (dpr.clamp(1.0, 4.0) * 100.0).round() as u32,
+            max_width_px: max_width_px.clamp(24, 4096),
+            color_rgba,
+            variation_spec: variation_spec.to_string(),
+            features_spec: features_spec.to_string(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_cached_preview_rgba(
+        &self,
+        face_id: &str,
+        text: &str,
+        size_px: f32,
+        dpr: f32,
+        max_width_px: u32,
+        color_rgba: u32,
+        variation_spec: &str,
+        features_spec: &str,
+    ) -> RasterImageDto {
+        let key = Self::build_raster_key(
+            face_id,
+            text,
+            size_px,
+            dpr,
+            max_width_px,
+            color_rgba,
+            variation_spec,
+            features_spec,
+        );
+        if let Some(hit) = self
+            .cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+        {
+            return RasterImageDto {
+                width: hit.width,
+                height: hit.height,
+                baseline_y: hit.baseline_y,
+                rgba: hit.rgba.clone(),
+                ok: true,
+            };
+        }
+        RasterImageDto::default()
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn render_preview_rgba(
         &self,
         face_id: &str,
@@ -1472,16 +1534,16 @@ impl FontManagerCore {
         variation_spec: &str,
         features_spec: &str,
     ) -> RasterImageDto {
-        let key = RasterKey {
-            face_id: face_id.to_string(),
-            text: text.to_string(),
-            size_tenth_px: (size_px.clamp(8.0, 144.0) * 10.0).round() as u32,
-            dpr_hundredths: (dpr.clamp(1.0, 4.0) * 100.0).round() as u32,
-            max_width_px: max_width_px.clamp(24, 4096),
+        let key = Self::build_raster_key(
+            face_id,
+            text,
+            size_px,
+            dpr,
+            max_width_px,
             color_rgba,
-            variation_spec: variation_spec.to_string(),
-            features_spec: features_spec.to_string(),
-        };
+            variation_spec,
+            features_spec,
+        );
 
         if let Some(hit) = self
             .cache
@@ -1492,6 +1554,7 @@ impl FontManagerCore {
             return RasterImageDto {
                 width: hit.width,
                 height: hit.height,
+                baseline_y: hit.baseline_y,
                 rgba: hit.rgba.clone(),
                 ok: true,
             };
@@ -1543,6 +1606,7 @@ impl FontManagerCore {
         RasterImageDto {
             width: stored.width,
             height: stored.height,
+            baseline_y: stored.baseline_y,
             rgba: stored.rgba.clone(),
             ok: true,
         }

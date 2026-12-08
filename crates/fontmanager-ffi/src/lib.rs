@@ -135,6 +135,7 @@ pub mod ffi {
     struct RasterImageDto {
         width: u32,
         height: u32,
+        baseline_y: u32,
         rgba: Vec<u8>,
         ok: bool,
     }
@@ -403,6 +404,18 @@ pub mod ffi {
         fn library_stats(core: &FontManagerCore) -> LibraryStatsDto;
         #[allow(clippy::too_many_arguments)]
         fn render_preview_rgba(
+            core: &FontManagerCore,
+            face_id: &str,
+            text: &str,
+            size_px: f32,
+            dpr: f32,
+            max_width_px: u32,
+            color_rgba: u32,
+            variation_spec: &str,
+            features_spec: &str,
+        ) -> RasterImageDto;
+        #[allow(clippy::too_many_arguments)]
+        fn try_cached_preview_rgba(
             core: &FontManagerCore,
             face_id: &str,
             text: &str,
@@ -778,6 +791,30 @@ fn render_preview_rgba(
     features_spec: &str,
 ) -> ffi::RasterImageDto {
     core.render_preview_rgba(
+        face_id,
+        text,
+        size_px,
+        dpr,
+        max_width_px,
+        color_rgba,
+        variation_spec,
+        features_spec,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_cached_preview_rgba(
+    core: &FontManagerCore,
+    face_id: &str,
+    text: &str,
+    size_px: f32,
+    dpr: f32,
+    max_width_px: u32,
+    color_rgba: u32,
+    variation_spec: &str,
+    features_spec: &str,
+) -> ffi::RasterImageDto {
+    core.try_cached_preview_rgba(
         face_id,
         text,
         size_px,

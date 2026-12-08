@@ -5,6 +5,7 @@
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QString>
+#include <QStringList>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -67,6 +68,10 @@ public:
     qreal contentWidth() const { return m_contentWidth; }
     qreal contentHeight() const { return m_contentHeight; }
 
+    // Pre-warm the Rust preview cache in the background for a family's expanded styles
+    // so hovering across weights hits the synchronous 0ms fast-path without flicker or lag.
+    Q_INVOKABLE void prefetchFaces(const QStringList &faceIds);
+
 signals:
     void paramsChanged();
     void statusChanged();
@@ -78,9 +83,10 @@ protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
 
 private:
+    bool tryApplyCachedSync();
     void scheduleRender();
     void dispatchRender();
-    void applyRendered(uint64_t gen, QImage img, qreal dpr);
+    void applyRendered(uint64_t gen, QImage img, qreal dpr, int baselineY);
 
     QString m_faceId;
     QString m_text;
@@ -91,13 +97,16 @@ private:
     bool m_centerAlign = false;
 
     std::shared_ptr<std::atomic<uint64_t>> m_gen;
+    std::shared_ptr<std::atomic<uint64_t>> m_prefetchGen;
     std::atomic<bool> m_schedulePending{false};
+    bool m_destroying = false;
     bool m_loading = false;
     uint32_t m_lastQuantW = 0;
     qreal m_lastRequestedDpr = 0.0;
 
     QImage m_image;
     qreal m_imageDpr = 1.0;
+    int m_baselineY = 0;
     bool m_imageDirty = false;
     qreal m_contentWidth = 0.0;
     qreal m_contentHeight = 0.0;

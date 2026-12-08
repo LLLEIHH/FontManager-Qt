@@ -53,16 +53,19 @@ Item {
                 var _c = Backend.selectionCount
                 return Backend.isSelected(model.familyName)
             }
-            color: isDetail ? Theme.cardSelected : (checked ? Theme.accentSoft : (rowHover.containsMouse ? Theme.cardHover : Theme.cardBg))
+            color: isDetail ? Theme.cardSelected : (checked ? Theme.accentSoft : (rowHoverHandler.hovered ? Theme.cardHover : Theme.cardBg))
             border.width: Theme.hairline()
-            border.color: isDetail ? Theme.accent : (rowHover.containsMouse ? Theme.borderHover : Theme.border)
+            border.color: isDetail ? Theme.accent : (rowHoverHandler.hovered ? Theme.borderHover : Theme.border)
 
             Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
+
+            HoverHandler {
+                id: rowHoverHandler
+            }
 
             MouseArea {
                 id: rowHover
                 anchors.fill: parent
-                hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
                 onClicked: function(mouse) {
