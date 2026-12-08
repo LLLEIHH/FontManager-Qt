@@ -110,14 +110,35 @@ QtObject {
     }
 
     function copyrightLabel(cls, expired) {
-        if (expired) return "已过期"
+        if (expired) return "版权已到期"
         switch (cls) {
         case "free":
         case "free_commercial": return "商用免费"
         case "free_personal":   return "个人免费"
-        case "paid":            return "商业收费"
-        case "timelimited":     return "限时/已购"
+        case "paid":            return "收费"
+        case "timelimited":     return "有时间限制"
         default:                return "未知"
+        }
+    }
+
+    function copyrightBadgeLabel(cls, overrideStatus, expiry, expired) {
+        if (expired) return "版权已到期"
+        var ov = (overrideStatus || "auto")
+        if (ov === "paid") return "永久授权"
+        if (ov === "timelimited") {
+            return (expiry && expiry.length > 0) ? ("已购买（" + expiry + "）") : "已购买"
+        }
+        return copyrightLabel(cls, false)
+    }
+
+    function autoLicenseLabel(cls) {
+        switch (cls) {
+        case "free":
+        case "free_commercial": return "可能是开放许可"
+        case "free_personal":   return "免费，但仅限个人使用"
+        case "paid":            return "可能有使用限制"
+        case "timelimited":     return "有时间限制"
+        default:                return "许可未识别"
         }
     }
 

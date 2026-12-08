@@ -850,6 +850,17 @@ void FontBackend::recordExportPackNow() {
     }
 }
 
+void FontBackend::setDetailPanelWidth(int width) {
+    const int clamped = qBound(280, width, 680);
+    if (m_detailPanelWidth == clamped) return;
+    m_detailPanelWidth = clamped;
+    emit settingsChanged();
+    try {
+        set_detail_panel_width(*m_core, static_cast<uint32_t>(clamped));
+    } catch (...) {
+    }
+}
+
 void FontBackend::importLibraryAuto(const QString &srcPath) {
     const QFileInfo fi(srcPath);
     if (!fi.exists()) {

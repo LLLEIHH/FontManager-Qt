@@ -21,6 +21,8 @@ ApplicationWindow {
     property bool duplicateOpen: false
     property bool standaloneQuickBarOpen: false
     property bool quitting: false
+    property int detailWidthDp: Backend.detailPanelWidth
+    property bool detailResizing: false
     property bool trayHintShown: false
 
     readonly property bool isBrowsableNav:
@@ -261,7 +263,10 @@ ApplicationWindow {
         target: Backend
         function onUiScalePrefChanged() { win.syncDisplayMetrics() }
         function onThemePrefChanged() { win.syncDisplayMetrics() }
-        function onSettingsChanged() { win.syncDisplayMetrics() }
+        function onSettingsChanged() {
+            win.syncDisplayMetrics()
+            if (!win.detailResizing) win.detailWidthDp = Backend.detailPanelWidth
+        }
         function onToast(msg, kind) { toastBanner.show(msg, kind) }
     }
 
@@ -416,7 +421,7 @@ ApplicationWindow {
                         active: win.isBrowsableNav && win.selectedFamily !== ""
                         visible: active
                         Layout.preferredWidth: active
-                            ? Math.min(Theme.dp(420), Math.max(Theme.dp(300), Math.round(win.width * 0.34)))
+                            ? Math.max(Theme.dp(280), Math.min(Theme.dp(win.detailWidthDp), Math.round(win.width * 0.62)))
                             : 0
                         Layout.fillHeight: true
                         sourceComponent: DetailPanel {
@@ -426,6 +431,13 @@ ApplicationWindow {
                             onCloseRequested: win.selectedFamily = ""
                             onOpenCompare: { win.closeAllOverlays(); win.compareOpen = true }
                             onRequestConfirm: function(t, m, b, cb) { confirmDlg.ask(t, m, b, true, cb) }
+                            onResizeStarted: win.detailResizing = true
+                            onResizeChanged: function(widthDp) { win.detailWidthDp = widthDp }
+                            onResizeCommitted: function(widthDp) {
+                                win.detailResizing = false
+                                win.detailWidthDp = widthDp
+                                Backend.detailPanelWidth = widthDp
+                            }
                         }
                     }
                 }

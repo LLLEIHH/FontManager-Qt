@@ -243,10 +243,7 @@ impl FontManagerCore {
                 classification: classification_str(primary.classification).into(),
                 format: format_str(primary.format).into(),
                 formats,
-                copyright_class: primary
-                    .copyright_class
-                    .clone()
-                    .unwrap_or_else(|| "unknown".into()),
+                copyright_class: parity::effective_face_copyright(primary),
                 source: source_str(primary.source).into(),
                 face_indices: idxs,
                 primary_face_idx,
@@ -440,15 +437,10 @@ impl FontManagerCore {
                     let effective = cpy_overrides
                         .get(&fam.name)
                         .map(|s| normalize_copyright_status(s))
+                        .filter(|s| *s != "auto")
                         .unwrap_or_else(|| {
-                            let raw = fam.copyright_class.to_lowercase();
-                            match raw.as_str() {
-                                "free" | "free_commercial" => "free_commercial",
-                                "free_personal" => "free_personal",
-                                "paid" => "paid",
-                                "timelimited" => "timelimited",
-                                _ => "unknown",
-                            }
+                            let norm = normalize_copyright_status(&fam.copyright_class);
+                            if norm == "auto" { "unknown" } else { norm }
                         });
                     let cpy_ok = match cpy.as_str() {
                         "free" => effective == "free_commercial" || effective == "free_personal",
@@ -626,7 +618,9 @@ impl FontManagerCore {
                 .get("copyrightStatus")
                 .and_then(|v| v.get(&fam.name))
                 .and_then(|v| v.as_str())
-                .map(|s| normalize_copyright_status(s).to_string());
+                .map(normalize_copyright_status)
+                .filter(|s| *s != "auto")
+                .map(str::to_string);
             let exp = st
                 .prefs
                 .get("copyrightExpiry")
@@ -836,13 +830,14 @@ impl FontManagerCore {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        let auto_copyright_class = primary
+            .as_ref()
+            .map(parity::effective_face_copyright)
+            .unwrap_or_else(|| "unknown".into());
         let eff_copyright_class = if copyright_override != "auto" {
             copyright_override.clone()
         } else {
-            primary
-                .as_ref()
-                .and_then(|f| f.copyright_class.clone())
-                .unwrap_or_else(|| "unknown".into())
+            auto_copyright_class.clone()
         };
         let copyright_expired =
             eff_copyright_class == "timelimited" && is_expiry_past(&copyright_expiry);
@@ -857,6 +852,7 @@ impl FontManagerCore {
                 .and_then(|f| f.copyright.clone())
                 .unwrap_or_default(),
             copyright_class: eff_copyright_class,
+            auto_copyright_class,
             copyright_override,
             copyright_expiry,
             copyright_expired,
@@ -1826,6 +1822,12 @@ impl FontManagerCore {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        let detail_panel_width = st
+            .prefs
+            .get("panelWidth")
+            .and_then(|v| v.as_u64())
+            .map(|w| (w as u32).clamp(280, 680))
+            .unwrap_or(348);
         SettingsDto {
             library_dir: managed.to_string_lossy().into_owned(),
             default_library_dir: default_lib.to_string_lossy().into_owned(),
@@ -1853,6 +1855,7 @@ impl FontManagerCore {
             update_check_auto,
             export_fonts,
             last_pack_at,
+            detail_panel_width,
             autostart: parity::get_autostart(),
             import_mode,
         }
@@ -1937,6 +1940,18 @@ impl FontManagerCore {
         }
         if let Some(map) = st.prefs.as_object_mut() {
             map.insert("closeToTray".into(), serde_json::json!(on));
+        }
+        store::save(&st)
+    }
+
+    pub fn set_detail_panel_width(&self, width: u32) -> Result<(), String> {
+        let clamped = width.clamp(280, 680);
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        if !st.prefs.is_object() {
+            st.prefs = serde_json::Value::Object(serde_json::Map::new());
+        }
+        if let Some(map) = st.prefs.as_object_mut() {
+            map.insert("panelWidth".into(), serde_json::json!(clamped));
         }
         store::save(&st)
     }

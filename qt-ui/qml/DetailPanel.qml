@@ -18,12 +18,16 @@ Rectangle {
     property var charset: []
     property bool showAllGlyphs: false
     property string hoveredGlyphHex: ""
+    property bool licenseExpanded: false
 
     readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : (familyName || "永和九年 FontManager 0123")
 
     signal closeRequested()
     signal openCompare()
     signal requestConfirm(string title, string msg, string btnLabel, var callback)
+    signal resizeStarted()
+    signal resizeChanged(int widthDp)
+    signal resizeCommitted(int widthDp)
 
     function reloadAll() {
         if (!familyName) {
@@ -43,6 +47,8 @@ Rectangle {
     onFamilyNameChanged: {
         selectedFaceIndex = 0
         showAllGlyphs = false
+        licenseExpanded = false
+        bodyFlick.contentY = 0
         reloadAll()
     }
 
@@ -121,7 +127,92 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         width: Theme.hairline()
-        color: Theme.border
+        color: resizeMa.containsMouse || resizeMa.pressed ? Theme.blueAccent : Theme.border
+        z: 19
+    }
+
+    // Left-edge drag handle to resize DetailPanel width (double-click resets to 348dp)
+    Item {
+        id: resizeHandle
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        width: Theme.dp(10)
+        z: 20
+
+        Rectangle {
+            anchors.fill: parent
+            opacity: resizeMa.pressed ? 0.24 : (resizeMa.containsMouse ? 0.14 : 0.0)
+            Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: Theme.blueAccent }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
+
+        LucideIcon {
+            anchors.centerIn: parent
+            name: "grip-vertical"
+            size: Theme.dp(12)
+            strokeWidth: 1.5
+            color: resizeMa.pressed ? Theme.textPrimary : Theme.textTertiary
+            opacity: resizeMa.containsMouse || resizeMa.pressed ? 0.95 : 0.0
+            Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+        }
+
+        MouseArea {
+            id: resizeMa
+            anchors.fill: parent
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: Qt.SizeHorCursor
+
+            property real startSceneX: 0
+            property real startWidthDp: 348
+            property int lastWidthDp: 348
+            property bool dragged: false
+
+            onPressed: function(mouse) {
+                startSceneX = mapToItem(null, mouse.x, 0).x
+                startWidthDp = panel.width / Math.max(0.5, Theme.uiScale)
+                lastWidthDp = Math.round(startWidthDp)
+                dragged = false
+                panel.resizeStarted()
+            }
+
+            onPositionChanged: function(mouse) {
+                if (!pressed) return
+                var curSceneX = mapToItem(null, mouse.x, 0).x
+                var deltaPx = startSceneX - curSceneX
+                if (Math.abs(deltaPx) > 1) dragged = true
+                var maxDp = panel.hostWindow
+                    ? Math.min(680, Math.round((panel.hostWindow.width * 0.62) / Math.max(0.5, Theme.uiScale)))
+                    : 680
+                var nextDp = Math.max(280, Math.min(maxDp, Math.round(startWidthDp + deltaPx / Math.max(0.5, Theme.uiScale))))
+                if (nextDp !== lastWidthDp) {
+                    lastWidthDp = nextDp
+                    panel.resizeChanged(nextDp)
+                }
+            }
+
+            onReleased: {
+                panel.resizeCommitted(lastWidthDp)
+            }
+
+            onCanceled: {
+                panel.resizeCommitted(lastWidthDp)
+            }
+
+            onDoubleClicked: {
+                lastWidthDp = 348
+                panel.resizeCommitted(348)
+            }
+        }
+
+        ToolTip.visible: resizeMa.containsMouse && !resizeMa.pressed
+        ToolTip.delay: 500
+        ToolTip.text: "拖动调整详情栏宽度（双击恢复默认）"
     }
 
     component SmallBtn: Rectangle {
@@ -158,20 +249,25 @@ Rectangle {
         }
     }
 
-    ScrollView {
+    Item {
+        id: scrollHost
         anchors.fill: parent
-        anchors.margins: Theme.dp(14)
         clip: true
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical: ScrollBar {
-            policy: ScrollBar.AsNeeded
-            width: Theme.dp(5)
-            contentItem: Rectangle { radius: width / 2; color: Theme.borderHover }
-        }
 
-        ColumnLayout {
-            width: panel.width - Theme.dp(34)
-            spacing: Theme.dp(14)
+        Flickable {
+            id: bodyFlick
+            anchors.fill: parent
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentWidth: width
+            contentHeight: detailCol.implicitHeight + Theme.dp(28)
+
+            ColumnLayout {
+                id: detailCol
+                x: Theme.dp(14)
+                y: Theme.dp(14)
+                width: Math.max(Theme.dp(220), bodyFlick.width - Theme.dp(28))
+                spacing: Theme.dp(14)
 
             // Header + Copy Name + Favorite + Close
             RowLayout {
@@ -283,7 +379,11 @@ Rectangle {
                     Text {
                         id: cpyMetaLbl
                         anchors.centerIn: parent
-                        text: Theme.copyrightLabel(panel.meta.copyrightClass || "unknown", !!panel.meta.copyrightExpired)
+                        text: Theme.copyrightBadgeLabel(
+                            panel.meta.copyrightClass || "unknown",
+                            panel.meta.copyrightOverride || "auto",
+                            panel.meta.copyrightExpiry || "",
+                            !!panel.meta.copyrightExpired)
                         color: Theme.copyrightFg(panel.meta.copyrightClass || "unknown", !!panel.meta.copyrightExpired)
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
@@ -632,7 +732,7 @@ Rectangle {
                 spacing: Theme.dp(6)
 
                 Text {
-                    text: "版权状态手动标记"
+                    text: "版权状态"
                     color: Theme.textTertiary
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fs(10)
@@ -643,32 +743,32 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: Theme.dp(5)
                     Repeater {
-                        model: ListModel {
-                            ListElement { key: "auto"; label: "自动识别" }
-                            ListElement { key: "free_commercial"; label: "商用免费" }
-                            ListElement { key: "free_personal"; label: "个人免费" }
-                            ListElement { key: "timelimited"; label: "限时/已购" }
-                            ListElement { key: "paid"; label: "商业收费" }
-                        }
+                        model: [
+                            { key: "auto", text: "自动识别" },
+                            { key: "free_commercial", text: "商用免费" },
+                            { key: "free_personal", text: "个人免费" },
+                            { key: "timelimited", text: "已购买（到期日期）" }
+                        ]
                         delegate: SmallBtn {
-                            required property string key
-                            required property string label
-                            active: (panel.meta.copyrightOverride || "auto") === key
-                            onClicked: Backend.setCopyrightStatus(panel.familyName, key)
+                            required property var modelData
+                            label: modelData.text
+                            active: (panel.meta.copyrightOverride || "auto") === modelData.key
+                            onClicked: Backend.setCopyrightStatus(panel.familyName, modelData.key)
                         }
                     }
                 }
 
-                // Expiry date input when set to timelimited
+                // Expiry date input when set to timelimited (purchased)
                 RowLayout {
                     visible: (panel.meta.copyrightOverride || "auto") === "timelimited"
                     Layout.fillWidth: true
                     spacing: Theme.dp(6)
                     Text {
-                        text: "授权到期日:"
+                        text: "到期日期"
                         color: Theme.textSecondary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
+                        Layout.alignment: Qt.AlignVCenter
                     }
                     Rectangle {
                         Layout.preferredWidth: Theme.dp(116)
@@ -699,23 +799,157 @@ Rectangle {
                         }
                     }
                     Text {
-                        visible: !!panel.meta.copyrightExpired
-                        text: "已过期"
-                        color: Theme.expiryRed
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(10)
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        visible: !!(panel.meta.copyrightExpiry)
-                        text: "清除"
+                        visible: !(panel.meta.copyrightExpiry)
+                        text: "留空 = 永久"
                         color: Theme.textTertiary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                    Rectangle {
+                        visible: !!(panel.meta.copyrightExpiry)
+                        implicitWidth: Theme.dp(20)
+                        implicitHeight: Theme.dp(20)
+                        radius: Theme.dp(4)
+                        color: clrExpMa.containsMouse ? Theme.e2 : "transparent"
+                        Layout.alignment: Qt.AlignVCenter
+                        LucideIcon {
+                            anchors.centerIn: parent
+                            name: "x"
+                            size: Theme.dp(11)
+                            color: clrExpMa.containsMouse ? Theme.textPrimary : Theme.textTertiary
+                        }
                         MouseArea {
+                            id: clrExpMa
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: Backend.setCopyrightExpiry(panel.familyName, "")
+                        }
+                        ToolTip.visible: clrExpMa.containsMouse
+                        ToolTip.delay: 300
+                        ToolTip.text: "清除到期日期"
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                Text {
+                    visible: !!panel.meta.copyrightExpired
+                    text: "版权已到期"
+                    color: Theme.expiryRed
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(10)
+                    font.weight: Font.DemiBold
+                }
+
+                // Original LicenseSection card: manual verdict takes priority + shows auto recognition
+                Rectangle {
+                    id: licCard
+                    property bool hasManual: (panel.meta.copyrightOverride || "auto") !== "auto"
+                    property string rawLicText: panel.meta.license || panel.meta.licenseNote || ""
+                    visible: hasManual || rawLicText.length > 0 || !!(panel.meta.licenseUrl)
+                    Layout.fillWidth: true
+                    implicitHeight: licCol.implicitHeight + Theme.dp(18)
+                    radius: Theme.radiusSm
+                    color: Theme.e1
+                    border.width: Theme.hairline()
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: licCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: Theme.dp(9)
+                        spacing: Theme.dp(5)
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.dp(6)
+                            LucideIcon {
+                                name: "scale"
+                                size: Theme.dp(13)
+                                strokeWidth: 1.5
+                                color: Theme.copyrightFg(panel.meta.copyrightClass || "unknown", !!panel.meta.copyrightExpired)
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Text {
+                                text: licCard.hasManual
+                                    ? Theme.copyrightBadgeLabel(
+                                        panel.meta.copyrightClass || "unknown",
+                                        panel.meta.copyrightOverride || "auto",
+                                        panel.meta.copyrightExpiry || "",
+                                        !!panel.meta.copyrightExpired)
+                                    : Theme.autoLicenseLabel(panel.meta.autoCopyrightClass || panel.meta.copyrightClass || "unknown")
+                                color: Theme.textPrimary
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(11)
+                                font.weight: Font.Medium
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Rectangle {
+                                visible: !!(panel.meta.licenseUrl)
+                                implicitWidth: Theme.dp(22)
+                                implicitHeight: Theme.dp(22)
+                                radius: Theme.dp(4)
+                                color: licLinkMa.containsMouse ? Theme.e2 : "transparent"
+                                Layout.alignment: Qt.AlignVCenter
+                                LucideIcon {
+                                    anchors.centerIn: parent
+                                    name: "external-link"
+                                    size: Theme.dp(12)
+                                    color: licLinkMa.containsMouse ? Theme.blueAccent : Theme.textTertiary
+                                }
+                                MouseArea {
+                                    id: licLinkMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: WinHelper.openExternalUrl(panel.meta.licenseUrl)
+                                }
+                                ToolTip.visible: licLinkMa.containsMouse
+                                ToolTip.delay: 300
+                                ToolTip.text: "打开许可页面"
+                            }
+                        }
+
+                        Text {
+                            visible: licCard.hasManual && (licCard.rawLicText.length > 0 || !!(panel.meta.licenseUrl))
+                            text: "自动识别：" + Theme.autoLicenseLabel(panel.meta.autoCopyrightClass || "unknown")
+                            color: Theme.textTertiary
+                            font.family: Theme.fontUi
+                            font.pixelSize: Theme.fs(10)
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            property string fullText: licCard.rawLicText
+                            visible: fullText.length > 0
+                            text: (panel.licenseExpanded || fullText.length <= 180)
+                                ? fullText
+                                : (fullText.slice(0, 180) + "… 点击展开")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontUi
+                            font.pixelSize: Theme.fs(10)
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: parent.fullText.length > 180
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: panel.licenseExpanded = !panel.licenseExpanded
+                            }
+                        }
+
+                        Text {
+                            text: "基于内嵌元数据的尽力解读，不构成法律意见"
+                            color: Theme.textTertiary
+                            font.family: Theme.fontUi
+                            font.pixelSize: Theme.fs(9)
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
                         }
                     }
                 }
@@ -1146,6 +1380,39 @@ Rectangle {
                             })
                     }
                 }
+            }
+            }
+        }
+
+        // Flush-right 4dp ScrollBar (padding: 0 avoids Basic style 1px squeeze)
+        ScrollBar {
+            id: detailVScroll
+            orientation: Qt.Vertical
+            policy: ScrollBar.AsNeeded
+            hoverEnabled: true
+            padding: 0
+            width: Theme.dp(4)
+            anchors.top: scrollHost.top
+            anchors.bottom: scrollHost.bottom
+            anchors.right: scrollHost.right
+            anchors.topMargin: Theme.dp(4)
+            anchors.bottomMargin: Theme.dp(4)
+            anchors.rightMargin: Theme.dp(2)
+            size: bodyFlick.contentHeight > 0 ? Math.min(1.0, bodyFlick.height / bodyFlick.contentHeight) : 1.0
+            position: bodyFlick.contentHeight > bodyFlick.height
+                ? (bodyFlick.contentY / bodyFlick.contentHeight) : 0.0
+            onPositionChanged: {
+                if (pressed && bodyFlick.contentHeight > bodyFlick.height) {
+                    bodyFlick.contentY = position * bodyFlick.contentHeight
+                }
+            }
+            background: Item {}
+            contentItem: Rectangle {
+                implicitWidth: Theme.dp(4)
+                radius: Theme.dp(2)
+                color: detailVScroll.pressed ? Theme.textTertiary : Theme.borderHover
+                opacity: detailVScroll.size < 0.999 ? (detailVScroll.hovered || detailVScroll.pressed ? 0.95 : 0.65) : 0.0
+                Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
             }
         }
     }

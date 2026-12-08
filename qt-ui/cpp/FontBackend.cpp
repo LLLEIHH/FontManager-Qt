@@ -377,6 +377,7 @@ QVariantMap FontBackend::familyDetailMeta(const QString &familyName) const {
     out.insert(QStringLiteral("note"), toQString(dto.note));
     out.insert(QStringLiteral("copyright"), toQString(dto.copyright));
     out.insert(QStringLiteral("copyrightClass"), toQString(dto.copyright_class));
+    out.insert(QStringLiteral("autoCopyrightClass"), toQString(dto.auto_copyright_class));
     out.insert(QStringLiteral("copyrightOverride"), toQString(dto.copyright_override));
     out.insert(QStringLiteral("copyrightExpiry"), toQString(dto.copyright_expiry));
     out.insert(QStringLiteral("copyrightExpired"), dto.copyright_expired);
@@ -1059,6 +1060,7 @@ void FontBackend::refreshSettings() {
     m_updateCheckAuto = s.update_check_auto;
     m_exportFonts = s.export_fonts;
     m_lastPackAt = toQString(s.last_pack_at);
+    m_detailPanelWidth = static_cast<int>(s.detail_panel_width);
     m_autostart = s.autostart;
     m_importMode = toQString(s.import_mode);
 

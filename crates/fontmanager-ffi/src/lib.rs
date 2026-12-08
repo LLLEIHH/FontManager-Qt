@@ -76,6 +76,7 @@ pub mod ffi {
         note: String,
         copyright: String,
         copyright_class: String,
+        auto_copyright_class: String,
         copyright_override: String,
         copyright_expiry: String,
         copyright_expired: bool,
@@ -220,6 +221,7 @@ pub mod ffi {
         update_check_auto: bool,
         export_fonts: bool,
         last_pack_at: String,
+        detail_panel_width: u32,
         autostart: bool,
         import_mode: String,
     }
@@ -461,6 +463,7 @@ pub mod ffi {
         fn set_online_fonts_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
         fn set_affinity_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
         fn set_close_to_tray(core: &FontManagerCore, on: bool) -> Result<()>;
+        fn set_detail_panel_width(core: &FontManagerCore, width: u32) -> Result<()>;
         fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<()>;
         fn poll_watcher_dirty(core: &FontManagerCore) -> bool;
         fn check_for_update(force: bool) -> Result<UpdateInfoDto>;
@@ -918,6 +921,10 @@ fn set_affinity_enabled(core: &FontManagerCore, on: bool) -> Result<(), String> 
 
 fn set_close_to_tray(core: &FontManagerCore, on: bool) -> Result<(), String> {
     core.set_close_to_tray(on)
+}
+
+fn set_detail_panel_width(core: &FontManagerCore, width: u32) -> Result<(), String> {
+    core.set_detail_panel_width(width)
 }
 
 fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<(), String> {

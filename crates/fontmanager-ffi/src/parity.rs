@@ -62,16 +62,37 @@ pub(crate) fn is_expiry_past(expiry: &str) -> bool {
     (y, m, d) < (cur_y, cur_m, cur_d)
 }
 
-/// Normalize legacy `"free"` copyright status to `"free_commercial"`.
+/// Normalize legacy `"free"` and camelCase/alias copyright statuses to canonical keys.
 pub(crate) fn normalize_copyright_status(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "free" | "free_commercial" => "free_commercial",
-        "free_personal" => "free_personal",
+        "free" | "commercial" | "free_commercial" | "freecommercial" => "free_commercial",
+        "personal" | "free_personal" | "freepersonal" => "free_personal",
         "paid" => "paid",
-        "timelimited" => "timelimited",
+        "timelimited" | "time_limited" => "timelimited",
         "unknown" => "unknown",
         _ => "auto",
     }
+}
+
+/// Effective automatic copyright class for a representative font face (matching original `license.ts`):
+/// 1. Trust scanner's `copyright_class` when present and not legacy `"free"` / `"unknown"`.
+/// 2. Otherwise inspect embedded `license` / `license_url` / `copyright` metadata via `copyright::inspect_face`.
+pub(crate) fn effective_face_copyright(face: &fontmanager_core::font_types::FontFace) -> String {
+    if let Some(raw) = face.copyright_class.as_deref() {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("free") {
+            let norm = normalize_copyright_status(trimmed);
+            if norm != "auto" && norm != "unknown" {
+                return norm.to_string();
+            }
+        }
+    }
+    let (cls, _) = copyright::inspect_face(
+        face.license.as_deref(),
+        face.license_url.as_deref(),
+        face.copyright.as_deref(),
+    );
+    cls.as_str().to_string()
 }
 
 pub(crate) fn face_portable_key(
