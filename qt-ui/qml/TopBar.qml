@@ -16,6 +16,77 @@ Rectangle {
     signal openQuickBar()
     signal openPalette()
     signal openSettings()
+    signal openDuplicates()
+
+    component StyledCombo: ComboBox {
+        id: cb
+        font.family: Theme.fontUi
+        font.pixelSize: Theme.fs(11)
+        leftPadding: Theme.dp(8)
+        rightPadding: Theme.dp(20)
+        background: Rectangle {
+            radius: Theme.radiusSm
+            color: cb.hovered ? Theme.e2 : Theme.e1
+            border.width: Theme.hairline()
+            border.color: cb.activeFocus || cb.hovered ? Theme.borderHover : Theme.border
+        }
+        contentItem: Text {
+            text: cb.displayText
+            color: Theme.textPrimary
+            font: cb.font
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        indicator: Text {
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.dp(6)
+            anchors.verticalCenter: parent.verticalCenter
+            text: "▾"
+            color: Theme.textTertiary
+            font.pixelSize: Theme.fs(9)
+        }
+        popup: Popup {
+            y: cb.height + Theme.dp(3)
+            width: Math.max(cb.width, Theme.dp(100))
+            implicitHeight: Math.min(contentItem.implicitHeight + Theme.dp(8), Theme.dp(260))
+            padding: Theme.dp(4)
+            background: Rectangle {
+                radius: Theme.radiusSm
+                color: Theme.panelBg
+                border.width: Theme.hairline()
+                border.color: Theme.borderHover
+            }
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: cb.popup.visible ? cb.delegateModel : null
+                currentIndex: cb.highlightedIndex
+            }
+        }
+        delegate: ItemDelegate {
+            width: ListView.view ? ListView.view.width : cb.width
+            height: Theme.dp(26)
+            highlighted: cb.highlightedIndex === index
+            background: Rectangle {
+                radius: Theme.dp(4)
+                color: parent.highlighted ? Theme.e3 : (parent.hovered ? Theme.e2 : "transparent")
+            }
+            contentItem: Text {
+                text: {
+                    if (!cb.textRole) return String(modelData)
+                    if (typeof modelData === "object" && modelData !== null && modelData[cb.textRole] !== undefined)
+                        return String(modelData[cb.textRole])
+                    if (typeof model !== "undefined" && model !== null && model[cb.textRole] !== undefined)
+                        return String(model[cb.textRole])
+                    return String(modelData)
+                }
+                color: parent.highlighted ? Theme.textPrimary : Theme.textSecondary
+                font: cb.font
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+        }
+    }
 
     function t(key, fallback) {
         var _rev = Backend.localeRev
@@ -113,12 +184,41 @@ Rectangle {
                     horizontalAlignment: Text.AlignRight
                 }
                 Slider {
+                    id: sizeSlider
                     from: root.viewMode === "specimen" ? 8 : 14
                     to: 96
                     stepSize: 2
                     value: root.previewSize
-                    implicitWidth: Theme.dp(92)
+                    implicitWidth: Theme.dp(96)
+                    implicitHeight: Theme.dp(20)
                     onMoved: root.previewSize = Math.round(value)
+
+                    background: Rectangle {
+                        x: sizeSlider.leftPadding
+                        y: sizeSlider.topPadding + sizeSlider.availableHeight / 2 - height / 2
+                        width: sizeSlider.availableWidth
+                        height: Theme.dp(3)
+                        radius: height / 2
+                        color: Theme.e3
+
+                        Rectangle {
+                            width: sizeSlider.visualPosition * parent.width
+                            height: parent.height
+                            radius: height / 2
+                            color: Theme.accent
+                        }
+                    }
+
+                    handle: Rectangle {
+                        x: sizeSlider.leftPadding + sizeSlider.visualPosition * (sizeSlider.availableWidth - width)
+                        y: sizeSlider.topPadding + sizeSlider.availableHeight / 2 - height / 2
+                        width: Theme.dp(12)
+                        height: Theme.dp(12)
+                        radius: width / 2
+                        color: sizeSlider.pressed ? Theme.textPrimary : Theme.accent
+                        border.width: Theme.hairline()
+                        border.color: Theme.canvas
+                    }
                 }
             }
 
@@ -237,12 +337,10 @@ Rectangle {
             }
 
             // Sort selector
-            ComboBox {
+            StyledCombo {
                 id: sortCombo
-                implicitWidth: Theme.dp(92)
+                implicitWidth: Theme.dp(94)
                 implicitHeight: Theme.ctlSmH
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(11)
                 model: ListModel {
                     ListElement { key: "name"; label: "按名称" }
                     ListElement { key: "styles"; label: "按样式数" }
@@ -286,6 +384,31 @@ Rectangle {
             }
 
             Item { Layout.fillWidth: true }
+
+            // Duplicate check button
+            Rectangle {
+                height: Theme.ctlSmH
+                width: dupBtnTxt.implicitWidth + Theme.dp(12)
+                radius: Theme.radiusSm
+                color: dupBtnMa.containsMouse ? Theme.e2 : Theme.e1
+                border.width: Theme.hairline()
+                border.color: dupBtnMa.containsMouse ? Theme.borderHover : Theme.border
+                Text {
+                    id: dupBtnTxt
+                    anchors.centerIn: parent
+                    text: "查重"
+                    color: Theme.textPrimary
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(11)
+                }
+                MouseArea {
+                    id: dupBtnMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openDuplicates()
+                }
+            }
 
             // Compare button
             Rectangle {
@@ -380,12 +503,11 @@ Rectangle {
             }
 
             // 4K UI Scale Selector (Auto / 90% .. 200%)
-            ComboBox {
+            StyledCombo {
                 id: scaleCombo
-                implicitWidth: Theme.dp(78)
+                implicitWidth: Theme.dp(74)
                 implicitHeight: Theme.ctlSmH
                 font.family: Theme.fontMono
-                font.pixelSize: Theme.fs(11)
                 model: ListModel {
                     ListElement { label: "自动"; val: 0.0 }
                     ListElement { label: "90%"; val: 0.9 }
@@ -411,11 +533,9 @@ Rectangle {
             }
 
             // 9-Language Switcher (directly backed by src/locales/*.json)
-            ComboBox {
+            StyledCombo {
                 implicitWidth: Theme.dp(106)
                 implicitHeight: Theme.ctlSmH
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(11)
                 model: Backend.availableLocales
                 textRole: "label"
                 currentIndex: {

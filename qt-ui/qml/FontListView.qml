@@ -22,11 +22,18 @@ Item {
         model: Backend.familyModel
         cacheBuffer: root.rowH * 4
 
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+            width: Theme.dp(6)
+            contentItem: Rectangle {
+                radius: width / 2
+                color: Theme.borderHover
+            }
+        }
 
         delegate: Rectangle {
             id: row
-            width: listView.width - Theme.dp(8)
+            width: listView.width - Theme.dp(10)
             height: root.rowH
             radius: Theme.radiusSm
             property bool isDetail: root.selectedFamily === model.familyName
@@ -34,9 +41,11 @@ Item {
                 var _c = Backend.selectionCount
                 return Backend.isSelected(model.familyName)
             }
-            color: isDetail ? Theme.e3 : (checked ? Theme.accentSoft : (rowHover.containsMouse ? Theme.e2 : Theme.e1))
+            color: isDetail ? Theme.cardSelected : (checked ? Theme.accentSoft : (rowHover.containsMouse ? Theme.cardHover : Theme.cardBg))
             border.width: Theme.hairline()
-            border.color: isDetail ? Theme.accent : Theme.border
+            border.color: isDetail ? Theme.accent : (rowHover.containsMouse ? Theme.borderHover : Theme.border)
+
+            Behavior on color { ColorAnimation { duration: 110 } }
 
             MouseArea {
                 id: rowHover
@@ -135,15 +144,22 @@ Item {
                     }
                 }
 
-                // Copyright tag
-                Text {
-                    text: model.copyrightClass === "free" ? "免费"
-                          : (model.copyrightClass === "paid" ? "收费" : "未知")
-                    color: model.copyrightClass === "free" ? Theme.activeGreen : Theme.textTertiary
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(10)
-                    Layout.preferredWidth: Theme.dp(30)
-                    horizontalAlignment: Text.AlignHCenter
+                // Copyright pill
+                Rectangle {
+                    height: Theme.dp(18)
+                    width: Theme.dp(34)
+                    radius: Theme.dp(4)
+                    color: model.copyrightClass === "free" ? Theme.greenBg
+                         : (model.copyrightClass === "paid" ? Theme.amberBg : Theme.e2)
+                    Text {
+                        anchors.centerIn: parent
+                        text: model.copyrightClass === "free" ? "免费"
+                              : (model.copyrightClass === "paid" ? "收费" : "未知")
+                        color: model.copyrightClass === "free" ? Theme.activeGreen
+                             : (model.copyrightClass === "paid" ? Theme.starAmber : Theme.textTertiary)
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(9)
+                    }
                 }
 
                 // Favorite star

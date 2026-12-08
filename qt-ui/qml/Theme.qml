@@ -25,28 +25,38 @@ QtObject {
         return 1.0 / ratio
     }
 
-    // Design tokens aligned with src/design/tokens.css
-    readonly property color canvas: dark ? "#0e0e0e" : "#ffffff"
-    readonly property color sidebarBg: dark ? "#121214" : "#f7f7f9"
-    readonly property color panelBg: dark ? "#161618" : "#fcfcfd"
-    readonly property color e1: dark ? "#0affffff" : "#0a161620"
-    readonly property color e2: dark ? "#12ffffff" : "#12161620"
-    readonly property color e3: dark ? "#1affffff" : "#a8fdfdff"
-    readonly property color e4: dark ? "#22ffffff" : "#c8fdfdff"
+    // Refined 4K HiDPI surface & semantic tokens (dark + crisp neutral light mode)
+    readonly property color canvas: dark ? "#0c0d10" : "#f8f9fb"
+    readonly property color sidebarBg: dark ? "#111216" : "#f1f3f6"
+    readonly property color panelBg: dark ? "#15171c" : "#ffffff"
+    readonly property color cardBg: dark ? "#14161b" : "#ffffff"
+    readonly property color cardHover: dark ? "#1a1d24" : "#f5f7fa"
+    readonly property color cardSelected: dark ? "#1e222b" : "#eef2f8"
+    readonly property color scrim: dark ? "#c8060709" : "#b8e6e9ef"
 
-    readonly property color textPrimary: dark ? "#e8e8e8" : "#1c1c24"
-    readonly property color textSecondary: dark ? "#99e8e8e8" : "#9e1c1c26"
-    readonly property color textTertiary: dark ? "#66e8e8e8" : "#701c1c26"
-    readonly property color textDisabled: dark ? "#40e8e8e8" : "#471c1c26"
-    readonly property string previewHex: dark ? "#e8e8e8" : "#1c1c24"
+    readonly property color e1: dark ? "#0dffffff" : "#08141a24"
+    readonly property color e2: dark ? "#14ffffff" : "#0f141a24"
+    readonly property color e3: dark ? "#1effffff" : "#18141a24"
+    readonly property color e4: dark ? "#28ffffff" : "#24141a24"
 
-    readonly property color border: dark ? "#17ffffff" : "#1a000000"
-    readonly property color borderHover: dark ? "#2effffff" : "#2e000000"
-    readonly property color accent: dark ? "#d4d4d8" : "#3f3f46"
-    readonly property color accentSoft: dark ? "#38d4d4d8" : "#283f3f46"
-    readonly property color activeGreen: dark ? "#4ade80" : "#16a34a"
-    readonly property color starAmber: dark ? "#fbbf24" : "#d97706"
-    readonly property color expiryRed: dark ? "#e5484d" : "#d13438"
+    readonly property color textPrimary: dark ? "#ededf0" : "#14161f"
+    readonly property color textSecondary: dark ? "#a8ededf0" : "#b014161f"
+    readonly property color textTertiary: dark ? "#6ee8e8ef" : "#7814161f"
+    readonly property color textDisabled: dark ? "#42e8e8ef" : "#4814161f"
+    readonly property string previewHex: dark ? "#ededf0" : "#14161f"
+
+    readonly property color border: dark ? "#1affffff" : "#160f172a"
+    readonly property color borderHover: dark ? "#34ffffff" : "#2c0f172a"
+    readonly property color accent: dark ? "#e4e4ec" : "#272732"
+    readonly property color accentSoft: dark ? "#2cd4d4e0" : "#1f272732"
+    readonly property color activeGreen: dark ? "#4ade80" : "#15803d"
+    readonly property color greenBg: dark ? "#224ade80" : "#1a16a34a"
+    readonly property color starAmber: dark ? "#fbbf24" : "#b45309"
+    readonly property color amberBg: dark ? "#22fbbf24" : "#1ad97706"
+    readonly property color expiryRed: dark ? "#f05252" : "#c81e1e"
+    readonly property color redBg: dark ? "#24f05252" : "#18dc2626"
+    readonly property color blueAccent: dark ? "#60a5fa" : "#2563eb"
+    readonly property color blueBg: dark ? "#2260a5fa" : "#182563eb"
 
     readonly property string fontUi: Qt.platform.os === "windows"
         ? "Segoe UI, Microsoft YaHei UI, Inter, sans-serif"
@@ -55,6 +65,7 @@ QtObject {
 
     readonly property int ctlH: dp(30)
     readonly property int ctlSmH: dp(24)
+    readonly property int radiusLg: dp(11)
     readonly property int radius: dp(8)
     readonly property int radiusSm: dp(5)
 }

@@ -83,6 +83,24 @@ class FontBackend : public QObject {
     Q_PROPERTY(QString onlineCategory READ onlineCategory WRITE setOnlineCategory NOTIFY onlineChanged)
     Q_PROPERTY(QVariantList onlineFiltered READ onlineFiltered NOTIFY onlineChanged)
 
+    // Phase 5: Local HTTP API & Duplicate Font Detection / Cleanup
+    Q_PROPERTY(bool apiEnabled READ apiEnabled WRITE setApiEnabled NOTIFY apiChanged)
+    Q_PROPERTY(bool apiRunning READ apiRunning NOTIFY apiChanged)
+    Q_PROPERTY(int apiPort READ apiPort NOTIFY apiChanged)
+    Q_PROPERTY(int apiRequestedPort READ apiRequestedPort NOTIFY apiChanged)
+    Q_PROPERTY(QString apiToken READ apiToken NOTIFY apiChanged)
+    Q_PROPERTY(QString apiBaseUrl READ apiBaseUrl NOTIFY apiChanged)
+    Q_PROPERTY(QString apiJsonPath READ apiJsonPath NOTIFY apiChanged)
+    Q_PROPERTY(bool apiDangerous READ apiDangerous WRITE setApiDangerous NOTIFY apiChanged)
+
+    Q_PROPERTY(bool duplicateScanning READ duplicateScanning NOTIFY duplicatesChanged)
+    Q_PROPERTY(QVariantList duplicateGroups READ duplicateGroups NOTIFY duplicatesChanged)
+    Q_PROPERTY(int duplicateGroupCount READ duplicateGroupCount NOTIFY duplicatesChanged)
+    Q_PROPERTY(int duplicateExtraFiles READ duplicateExtraFiles NOTIFY duplicatesChanged)
+    Q_PROPERTY(double duplicateReclaimableMb READ duplicateReclaimableMb NOTIFY duplicatesChanged)
+    Q_PROPERTY(bool systemDedupeBusy READ systemDedupeBusy NOTIFY duplicatesChanged)
+    Q_PROPERTY(QVariantMap systemDedupeReport READ systemDedupeReport NOTIFY duplicatesChanged)
+
 public:
     explicit FontBackend(QObject *parent = nullptr);
     ~FontBackend() override = default;
@@ -175,6 +193,26 @@ public:
     void setOnlineCategory(const QString &cat);
     QVariantList onlineFiltered() const { return m_onlineFiltered; }
 
+    // Phase 5 getters/setters
+    bool apiEnabled() const { return m_apiEnabled; }
+    void setApiEnabled(bool enabled);
+    bool apiRunning() const { return m_apiRunning; }
+    int apiPort() const { return m_apiPort; }
+    int apiRequestedPort() const { return m_apiRequestedPort; }
+    QString apiToken() const { return m_apiToken; }
+    QString apiBaseUrl() const { return m_apiBaseUrl; }
+    QString apiJsonPath() const { return m_apiJsonPath; }
+    bool apiDangerous() const { return m_apiDangerous; }
+    void setApiDangerous(bool dangerous);
+
+    bool duplicateScanning() const { return m_duplicateScanning; }
+    QVariantList duplicateGroups() const { return m_duplicateGroups; }
+    int duplicateGroupCount() const { return static_cast<int>(m_duplicateGroups.size()); }
+    int duplicateExtraFiles() const { return m_duplicateExtraFiles; }
+    double duplicateReclaimableMb() const { return m_duplicateReclaimableMb; }
+    bool systemDedupeBusy() const { return m_systemDedupeBusy; }
+    QVariantMap systemDedupeReport() const { return m_systemDedupeReport; }
+
     // 9-language translation lookup (directly backed by src/locales/*.json)
     Q_INVOKABLE QString trKey(const QString &key, const QString &fallback = QString()) const;
 
@@ -243,6 +281,15 @@ public:
     Q_INVOKABLE void installOnlineFamily(const QString &id);
     Q_INVOKABLE void checkForUpdate(bool force = true);
 
+    // Phase 5: Local HTTP API & Duplicate Detection / Cleanup
+    Q_INVOKABLE void refreshApiStatus();
+    Q_INVOKABLE void setApiPort(int port);
+    Q_INVOKABLE void resetApiToken();
+    Q_INVOKABLE void scanDuplicates();
+    Q_INVOKABLE void trashDuplicatePaths(const QStringList &paths);
+    Q_INVOKABLE void runSystemDedupe(bool dryRun);
+    Q_INVOKABLE void restoreSystemDeduped();
+
 signals:
     void scanningChanged();
     void busyChanged();
@@ -259,6 +306,8 @@ signals:
     void appsChanged();
     void onlineChanged();
     void updateChanged();
+    void apiChanged();
+    void duplicatesChanged();
     void detailMutated(const QString &familyName);
     void toast(const QString &message, const QString &kind);
     void errorMessage(const QString &message);
@@ -267,6 +316,7 @@ private:
     void applyFilterNow();
     void refreshSidebarLists();
     void refreshSettings();
+    void applyApiStatus(const ApiStatusDto &st);
     void rebuildOnlineFiltered();
     void loadLocaleBundle(const QString &code);
     void setBusy(bool b);
@@ -332,6 +382,23 @@ private:
     QString m_onlineCategory;
     QVariantList m_onlineAll;
     QVariantList m_onlineFiltered;
+
+    // Phase 5 state
+    bool m_apiEnabled = false;
+    bool m_apiRunning = false;
+    int m_apiPort = 0;
+    int m_apiRequestedPort = 0;
+    QString m_apiToken;
+    QString m_apiBaseUrl;
+    QString m_apiJsonPath;
+    bool m_apiDangerous = false;
+
+    bool m_duplicateScanning = false;
+    QVariantList m_duplicateGroups;
+    int m_duplicateExtraFiles = 0;
+    double m_duplicateReclaimableMb = 0.0;
+    bool m_systemDedupeBusy = false;
+    QVariantMap m_systemDedupeReport;
 };
 
 } // namespace zfm

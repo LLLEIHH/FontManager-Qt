@@ -51,6 +51,7 @@ FontBackend::FontBackend(QObject *parent)
     refreshSidebarLists();
     refreshTrash();
     refreshSettings();
+    refreshApiStatus();
     refreshStats();
 }
 
@@ -1413,6 +1414,306 @@ void FontBackend::installOnlineFamily(const QString &id) {
                     emit self->toast(okMsg, QStringLiteral("success"));
                     self->startScan();
                 }
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+// ── Phase 5: Local HTTP API & Duplicate Font Detection / Cleanup ──
+
+void FontBackend::applyApiStatus(const ApiStatusDto &st) {
+    m_apiEnabled = st.enabled;
+    m_apiRunning = st.running;
+    m_apiPort = static_cast<int>(st.port);
+    m_apiRequestedPort = static_cast<int>(st.requested_port);
+    m_apiToken = toQString(st.token);
+    m_apiBaseUrl = toQString(st.base_url);
+    m_apiJsonPath = toQString(st.api_json_path);
+    m_apiDangerous = st.dangerous;
+    emit apiChanged();
+}
+
+void FontBackend::refreshApiStatus() {
+    applyApiStatus(get_api_status(*m_core));
+}
+
+void FontBackend::setApiEnabled(bool enabled) {
+    if (m_apiEnabled == enabled && (!enabled || m_apiRunning)) {
+        return;
+    }
+    try {
+        const ApiStatusDto st = set_api_enabled(*m_core, enabled);
+        applyApiStatus(st);
+        if (st.running) {
+            emit toast(
+                QStringLiteral("本地 HTTP API 已启动：http://127.0.0.1:%1/api/v1").arg(st.port),
+                QStringLiteral("success"));
+        } else {
+            emit toast(QStringLiteral("本地 HTTP API 已关闭"), QStringLiteral("info"));
+        }
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setApiPort(int port) {
+    if (port != 0 && (port < 1024 || port > 65535)) {
+        emit toast(QStringLiteral("端口号需为 0（自动）或 1024～65535"), QStringLiteral("error"));
+        return;
+    }
+    try {
+        const ApiStatusDto st = set_api_port(*m_core, static_cast<uint16_t>(port));
+        applyApiStatus(st);
+        if (st.running) {
+            emit toast(QStringLiteral("本地 API 端口已更新为 %1").arg(st.port), QStringLiteral("success"));
+        } else {
+            emit toast(QStringLiteral("本地 API 端口偏好已保存"), QStringLiteral("info"));
+        }
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setApiDangerous(bool dangerous) {
+    if (m_apiDangerous == dangerous) {
+        return;
+    }
+    try {
+        const ApiStatusDto st = set_api_dangerous(*m_core, dangerous);
+        applyApiStatus(st);
+        emit toast(
+            dangerous ? QStringLiteral("已允许本地 API 执行清空回收站等危险操作")
+                      : QStringLiteral("已关闭本地 API 危险操作授权"),
+            QStringLiteral("info"));
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::resetApiToken() {
+    try {
+        const ApiStatusDto st = reset_api_token(*m_core);
+        applyApiStatus(st);
+        emit toast(QStringLiteral("Bearer 访问令牌已重置，旧客户端需重新读取 api.json"), QStringLiteral("success"));
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::scanDuplicates() {
+    if (m_duplicateScanning) {
+        return;
+    }
+    m_duplicateScanning = true;
+    emit duplicatesChanged();
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core]() {
+        QVariantList groupsOut;
+        int extraFiles = 0;
+        quint64 reclaimBytes = 0;
+        try {
+            const rust::Vec<DuplicateGroupDto> groups = scan_library_duplicates(*core);
+            groupsOut.reserve(static_cast<qsizetype>(groups.size()));
+            for (const auto &g : groups) {
+                QVariantMap gm;
+                gm.insert(QStringLiteral("groupId"), toQString(g.group_id));
+                gm.insert(QStringLiteral("kind"), toQString(g.kind));
+                gm.insert(QStringLiteral("title"), toQString(g.title));
+                gm.insert(QStringLiteral("subtitle"), toQString(g.subtitle));
+                gm.insert(QStringLiteral("reclaimableBytes"), static_cast<qulonglong>(g.reclaimable_bytes));
+                reclaimBytes += g.reclaimable_bytes;
+
+                QVariantList items;
+                items.reserve(static_cast<qsizetype>(g.items.size()));
+                for (const auto &it : g.items) {
+                    QVariantMap im;
+                    im.insert(QStringLiteral("path"), toQString(it.path));
+                    im.insert(QStringLiteral("fileName"), toQString(it.file_name));
+                    im.insert(QStringLiteral("family"), toQString(it.family));
+                    im.insert(QStringLiteral("style"), toQString(it.style));
+                    im.insert(QStringLiteral("format"), toQString(it.format));
+                    im.insert(QStringLiteral("fileSize"), static_cast<qulonglong>(it.file_size));
+                    im.insert(QStringLiteral("active"), it.active);
+                    im.insert(QStringLiteral("inManaged"), it.in_managed);
+                    im.insert(QStringLiteral("recommendedKeep"), it.recommended_keep);
+                    if (!it.recommended_keep) {
+                        extraFiles += 1;
+                    }
+                    items.push_back(im);
+                }
+                gm.insert(QStringLiteral("items"), items);
+                groupsOut.push_back(gm);
+            }
+        } catch (...) {
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, groupsOut = std::move(groupsOut), extraFiles, reclaimBytes]() mutable {
+                if (!self) {
+                    return;
+                }
+                self->m_duplicateScanning = false;
+                self->m_duplicateGroups = std::move(groupsOut);
+                self->m_duplicateExtraFiles = extraFiles;
+                self->m_duplicateReclaimableMb = static_cast<double>(reclaimBytes) / (1024.0 * 1024.0);
+                emit self->duplicatesChanged();
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::trashDuplicatePaths(const QStringList &paths) {
+    if (paths.isEmpty() || m_busy) {
+        return;
+    }
+    setBusy(true);
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, paths]() {
+        uint32_t moved = 0;
+        QString err;
+        try {
+            const rust::Vec<rust::String> vec = toRustVec(paths);
+            moved = trash_duplicate_files(*core, rust::Slice<const rust::String>(vec.data(), vec.size()));
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, moved, err]() {
+                if (!self) {
+                    return;
+                }
+                self->setBusy(false);
+                if (!err.isEmpty()) {
+                    emit self->toast(err, QStringLiteral("error"));
+                } else if (moved > 0) {
+                    emit self->toast(
+                        QStringLiteral("已安全将 %1 个重复字体文件移入回收站（可随时还原）").arg(moved),
+                        QStringLiteral("success"));
+                    self->refreshTrash();
+                    self->startScan();
+                    QTimer::singleShot(900, self.data(), &FontBackend::scanDuplicates);
+                } else {
+                    emit self->toast(QStringLiteral("未移动任何文件（可能已被移除或无权访问）"), QStringLiteral("info"));
+                }
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::runSystemDedupe(bool dryRun) {
+    if (m_systemDedupeBusy) {
+        return;
+    }
+    m_systemDedupeBusy = true;
+    emit duplicatesChanged();
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, dryRun]() {
+        QVariantMap repMap;
+        QString err;
+        try {
+            const SystemDedupeReportDto rep = dedupe_against_system(*core, dryRun);
+            repMap.insert(QStringLiteral("moved"), static_cast<int>(rep.moved));
+            repMap.insert(QStringLiteral("failed"), static_cast<int>(rep.failed));
+            repMap.insert(QStringLiteral("bytes"), static_cast<qulonglong>(rep.bytes));
+            repMap.insert(QStringLiteral("dest"), toQString(rep.dest));
+            repMap.insert(QStringLiteral("dryRun"), rep.dry_run);
+            repMap.insert(QStringLiteral("skippedDifferent"), static_cast<int>(rep.skipped_different));
+            repMap.insert(QStringLiteral("skippedPartial"), static_cast<int>(rep.skipped_partial));
+            QStringList samples;
+            for (const auto &s : rep.samples) {
+                samples.push_back(toQString(s));
+            }
+            repMap.insert(QStringLiteral("samples"), samples);
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, repMap, dryRun, err]() {
+                if (!self) {
+                    return;
+                }
+                self->m_systemDedupeBusy = false;
+                if (!err.isEmpty()) {
+                    emit self->toast(err, QStringLiteral("error"));
+                } else {
+                    self->m_systemDedupeReport = repMap;
+                    const int moved = repMap.value(QStringLiteral("moved")).toInt();
+                    if (dryRun) {
+                        emit self->toast(
+                            moved > 0 ? QStringLiteral("试算完成：发现 %1 个与系统字体完全一致的冗余文件").arg(moved)
+                                      : QStringLiteral("试算完成：字库中没有与系统重复的字体文件"),
+                            QStringLiteral("info"));
+                    } else if (moved > 0) {
+                        emit self->toast(
+                            QStringLiteral("已归置 %1 个与系统重复的字体到 _重复字体 目录").arg(moved),
+                            QStringLiteral("success"));
+                        self->startScan();
+                    } else {
+                        emit self->toast(QStringLiteral("无需归置：未发现可安全归置的系统重复字体"), QStringLiteral("info"));
+                    }
+                }
+                emit self->duplicatesChanged();
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::restoreSystemDeduped() {
+    if (m_systemDedupeBusy) {
+        return;
+    }
+    m_systemDedupeBusy = true;
+    emit duplicatesChanged();
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core]() {
+        int moved = 0;
+        int failed = 0;
+        QString err;
+        try {
+            const SystemDedupeReportDto rep = restore_system_deduped(*core);
+            moved = static_cast<int>(rep.moved);
+            failed = static_cast<int>(rep.failed);
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, moved, failed, err]() {
+                if (!self) {
+                    return;
+                }
+                self->m_systemDedupeBusy = false;
+                if (!err.isEmpty()) {
+                    emit self->toast(err, QStringLiteral("error"));
+                } else if (moved > 0) {
+                    emit self->toast(
+                        QStringLiteral("已原路还原 %1 个归置字体%2")
+                            .arg(moved)
+                            .arg(failed > 0 ? QStringLiteral("（%1 个跳过）").arg(failed) : QString()),
+                        QStringLiteral("success"));
+                    self->startScan();
+                } else {
+                    emit self->toast(QStringLiteral("没有可还原的已归置重复字体"), QStringLiteral("info"));
+                }
+                emit self->duplicatesChanged();
             },
             Qt::QueuedConnection);
     }).detach();

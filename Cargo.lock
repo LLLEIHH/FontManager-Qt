@@ -1454,10 +1454,13 @@ dependencies = [
 name = "fontmanager-ffi"
 version = "2.9.3"
 dependencies = [
+ "axum",
  "cxx",
  "cxx-build",
  "fontmanager-core",
+ "serde",
  "serde_json",
+ "sha2",
  "swash",
  "sysinfo",
  "tokio",

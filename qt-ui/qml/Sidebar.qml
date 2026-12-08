@@ -11,6 +11,7 @@ Rectangle {
 
     signal openSettings()
     signal openCompare()
+    signal openDuplicates()
 
     Rectangle {
         anchors.top: parent.top
@@ -32,6 +33,20 @@ Rectangle {
         color: active ? Theme.e3 : (hoverArea.containsMouse ? Theme.e2 : "transparent")
         border.width: active ? Theme.hairline() : 0
         border.color: Theme.borderHover
+
+        Behavior on color { ColorAnimation { duration: 110 } }
+
+        // Crisp left active indicator bar
+        Rectangle {
+            visible: active
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: Theme.dp(2)
+            width: Theme.dp(3)
+            height: Theme.dp(14)
+            radius: Theme.dp(2)
+            color: Theme.accent
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -72,6 +87,14 @@ Rectangle {
         anchors.margins: Theme.dp(10)
         clip: true
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+            width: Theme.dp(5)
+            contentItem: Rectangle {
+                radius: width / 2
+                color: Theme.borderHover
+            }
+        }
 
         ColumnLayout {
             width: root.width - Theme.dp(20)
@@ -501,24 +524,26 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.dp(16)
-                spacing: Theme.dp(6)
+                spacing: Theme.dp(5)
 
                 Rectangle {
                     Layout.fillWidth: true
                     height: Theme.dp(28)
                     radius: Theme.radiusSm
-                    color: Backend.compareCount > 0 ? Theme.accentSoft : Theme.e1
+                    color: Backend.compareCount > 0 ? Theme.accentSoft : (cmpSideMa.containsMouse ? Theme.e2 : Theme.e1)
                     border.width: Theme.hairline()
-                    border.color: Theme.border
+                    border.color: cmpSideMa.containsMouse ? Theme.borderHover : Theme.border
                     Text {
                         anchors.centerIn: parent
-                        text: "对比 (" + Backend.compareCount + ")"
+                        text: Backend.compareCount > 0 ? ("对比 " + Backend.compareCount) : "对比"
                         color: Theme.textPrimary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
+                        id: cmpSideMa
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.openCompare()
                     }
@@ -528,9 +553,32 @@ Rectangle {
                     Layout.fillWidth: true
                     height: Theme.dp(28)
                     radius: Theme.radiusSm
-                    color: Theme.e1
+                    color: dupSideMa.containsMouse ? Theme.e2 : Theme.e1
                     border.width: Theme.hairline()
-                    border.color: Theme.border
+                    border.color: dupSideMa.containsMouse ? Theme.borderHover : Theme.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: "查重"
+                        color: Theme.textPrimary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(11)
+                    }
+                    MouseArea {
+                        id: dupSideMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.openDuplicates()
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: Theme.dp(28)
+                    radius: Theme.radiusSm
+                    color: setSideMa.containsMouse ? Theme.e2 : Theme.e1
+                    border.width: Theme.hairline()
+                    border.color: setSideMa.containsMouse ? Theme.borderHover : Theme.border
                     Text {
                         anchors.centerIn: parent
                         text: "设置"
@@ -539,7 +587,9 @@ Rectangle {
                         font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
+                        id: setSideMa
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.openSettings()
                     }

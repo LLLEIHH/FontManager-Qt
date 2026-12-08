@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: scOverlay
-    color: Theme.dark ? "#c808080a" : "#c8f4f4f6"
+    color: Theme.scrim
 
     signal closeRequested()
 
@@ -57,7 +57,9 @@ Rectangle {
                 model: ListModel {
                     ListElement { keys: "Ctrl + K"; desc: "打开命令面板（快捷跳转 / 搜索字族）" }
                     ListElement { keys: "Ctrl + Shift + C"; desc: "打开多字族并排对比" }
+                    ListElement { keys: "Ctrl + Shift + D"; desc: "打开字体重复检测与清理" }
                     ListElement { keys: "Ctrl + Shift + Q"; desc: "打开速览选字浮窗 (QuickBar)" }
+                    ListElement { keys: "Alt + `"; desc: "全局跨软件呼出速览选字浮窗" }
                     ListElement { keys: "Ctrl + ,"; desc: "打开设置与字库管理" }
                     ListElement { keys: "Ctrl + A"; desc: "全选当前筛选结果" }
                     ListElement { keys: "Ctrl + Click"; desc: "多选 / 取消勾选字族卡片" }

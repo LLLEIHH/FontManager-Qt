@@ -1,10 +1,12 @@
 //! Single-source-of-truth FontManager runtime state exposed to Qt 6 via `cxx`.
 
 use crate::ffi::{
-    ApplyReportDto, FaceSummaryDto, FamilyDetailMetaDto, FamilyRowDto, FilterQueryDto,
-    ImportReportDto, LibraryStatsDto, OnlineFamilyDto, RasterImageDto, RunningAppsDto,
-    SettingsDto, SnapshotSummaryDto, TagCountDto, TrashEntryDto, UpdateInfoDto, VariationAxisDto,
+    ApiStatusDto, ApplyReportDto, DuplicateFileDto, DuplicateGroupDto, FaceSummaryDto,
+    FamilyDetailMetaDto, FamilyRowDto, FilterQueryDto, ImportReportDto, LibraryStatsDto,
+    OnlineFamilyDto, RasterImageDto, RunningAppsDto, SettingsDto, SnapshotSummaryDto,
+    SystemDedupeReportDto, TagCountDto, TrashEntryDto, UpdateInfoDto, VariationAxisDto,
 };
+use crate::http_api::{ApiStatus, LocalHttpApi};
 use crate::i18n;
 use crate::raster::{rasterize_text, PreviewCache, RasterKey, DEFAULT_CACHE_LIMIT_BYTES};
 use fontmanager_core::event::{EventSink, NullEventSink};
@@ -86,6 +88,7 @@ pub struct FontManagerCore {
     trash_count: AtomicU32,
     watcher_handle: watcher::WatchHandle,
     watcher_dirty: Arc<AtomicBool>,
+    http_api: LocalHttpApi,
     #[cfg(not(windows))]
     sys: Mutex<System>,
 }
@@ -95,13 +98,16 @@ impl FontManagerCore {
         let initial_state = store::load();
         let watch_on = initial_state.watch_enabled;
         let store = Store(Arc::new(Mutex::new(initial_state)));
+        let watcher_dirty = Arc::new(AtomicBool::new(false));
+        let http_api = LocalHttpApi::new(store.clone(), Arc::clone(&watcher_dirty));
         let core = Self {
             store,
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
             trash_count: AtomicU32::new(0),
             watcher_handle: watcher::WatchHandle(Mutex::new(None)),
-            watcher_dirty: Arc::new(AtomicBool::new(false)),
+            watcher_dirty,
+            http_api,
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
@@ -1511,6 +1517,373 @@ impl FontManagerCore {
         online::github::clear_staging(id);
         Ok(format!("已下载并导入「{}」（{}）", dl.family, rep.summary))
     }
+
+    // ── Phase 5: Local HTTP API & Duplicate Detection / Cleanup ──
+
+    pub fn get_api_status(&self) -> ApiStatusDto {
+        api_status_to_dto(self.http_api.status())
+    }
+
+    pub fn set_api_enabled(&self, enabled: bool) -> Result<ApiStatusDto, String> {
+        self.http_api.set_enabled(enabled).map(api_status_to_dto)
+    }
+
+    pub fn set_api_port(&self, port: u16) -> Result<ApiStatusDto, String> {
+        self.http_api.set_port(port).map(api_status_to_dto)
+    }
+
+    pub fn set_api_dangerous(&self, dangerous: bool) -> Result<ApiStatusDto, String> {
+        self.http_api.set_dangerous(dangerous).map(api_status_to_dto)
+    }
+
+    pub fn reset_api_token(&self) -> Result<ApiStatusDto, String> {
+        self.http_api.reset_token().map(api_status_to_dto)
+    }
+
+    /// Scan all non-system font files in the library for:
+    /// 1) Exact byte-identical duplicates (grouped by file size + SHA-256).
+    /// 2) Same PostScript name / Family+Style duplicates across distinct files.
+    pub fn scan_library_duplicates(&self) -> Vec<DuplicateGroupDto> {
+        let managed_root = {
+            let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+            scanner::effective_managed_dir(st.active_library_dir())
+        };
+        let managed_lower = managed_root.to_string_lossy().to_ascii_lowercase();
+
+        struct FileEntry {
+            path: String,
+            file_name: String,
+            family: String,
+            style: String,
+            postscript: String,
+            format: String,
+            file_size: u64,
+            active: bool,
+            in_managed: bool,
+        }
+
+        let mut files: Vec<FileEntry> = Vec::new();
+        {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            let mut by_path: HashMap<String, usize> = HashMap::new();
+            for f in &idx.faces {
+                if f.source == FontSource::System {
+                    continue;
+                }
+                let key = f.path.to_ascii_lowercase();
+                if let Some(&pos) = by_path.get(&key) {
+                    if f.active {
+                        files[pos].active = true;
+                    }
+                    continue;
+                }
+                let size = fs::metadata(&f.path).map(|m| m.len()).unwrap_or(f.file_size);
+                if size == 0 {
+                    continue;
+                }
+                let file_name = Path::new(&f.path)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&f.path)
+                    .to_string();
+                let in_managed = f.source == FontSource::Managed
+                    || key.starts_with(&managed_lower);
+                let ps = f
+                    .postscript_name
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                by_path.insert(key, files.len());
+                files.push(FileEntry {
+                    path: f.path.clone(),
+                    file_name,
+                    family: preferred_display_name(f),
+                    style: f.style.clone(),
+                    postscript: ps,
+                    format: format_str(f.format).to_string(),
+                    file_size: size,
+                    active: f.active,
+                    in_managed,
+                });
+            }
+        }
+
+        let mut groups: Vec<DuplicateGroupDto> = Vec::new();
+        let mut exact_paths: HashSet<String> = HashSet::new();
+
+        // Phase A: Exact byte duplicates (pre-bucket by file_size, hash only buckets with >=2 files)
+        let mut by_size: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (i, f) in files.iter().enumerate() {
+            by_size.entry(f.file_size).or_default().push(i);
+        }
+
+        let mut by_hash: HashMap<[u8; 32], Vec<usize>> = HashMap::new();
+        for (_sz, idxs) in by_size {
+            if idxs.len() < 2 {
+                continue;
+            }
+            for i in idxs {
+                if let Ok(digest) = sha256_file(Path::new(&files[i].path)) {
+                    by_hash.entry(digest).or_default().push(i);
+                }
+            }
+        }
+
+        for (digest, mut idxs) in by_hash {
+            if idxs.len() < 2 {
+                continue;
+            }
+            idxs.sort_by(|&a, &b| {
+                let fa = &files[a];
+                let fb = &files[b];
+                fb.active
+                    .cmp(&fa.active)
+                    .then_with(|| fb.in_managed.cmp(&fa.in_managed))
+                    .then_with(|| fa.path.len().cmp(&fb.path.len()))
+                    .then_with(|| fa.path.cmp(&fb.path))
+            });
+            let reclaimable = files[idxs[0]].file_size * (idxs.len() as u64 - 1);
+            let title = if files[idxs[0]].style.is_empty() {
+                files[idxs[0]].family.clone()
+            } else {
+                format!("{} · {}", files[idxs[0]].family, files[idxs[0]].style)
+            };
+            let subtitle = format!(
+                "{} 份逐字节完全相同 · 可释放 {}",
+                idxs.len(),
+                format_bytes(reclaimable)
+            );
+            let mut items = Vec::with_capacity(idxs.len());
+            for (rank, &i) in idxs.iter().enumerate() {
+                let f = &files[i];
+                exact_paths.insert(f.path.to_ascii_lowercase());
+                items.push(DuplicateFileDto {
+                    path: f.path.clone(),
+                    file_name: f.file_name.clone(),
+                    family: f.family.clone(),
+                    style: f.style.clone(),
+                    format: f.format.clone(),
+                    file_size: f.file_size,
+                    active: f.active,
+                    in_managed: f.in_managed,
+                    recommended_keep: rank == 0,
+                });
+            }
+            let hash_tag = format!(
+                "exact:{:02x}{:02x}{:02x}{:02x}",
+                digest[0], digest[1], digest[2], digest[3]
+            );
+            groups.push(DuplicateGroupDto {
+                group_id: hash_tag,
+                kind: "exact".into(),
+                title,
+                subtitle,
+                reclaimable_bytes: reclaimable,
+                items,
+            });
+        }
+
+        // Phase B: Same PostScript name / Family+Style across different files
+        let mut by_face_key: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, f) in files.iter().enumerate() {
+            if exact_paths.contains(&f.path.to_ascii_lowercase()) {
+                continue;
+            }
+            let key = if !f.postscript.is_empty() {
+                format!("ps:{}", f.postscript.to_ascii_lowercase())
+            } else {
+                format!(
+                    "fam:{}::{}",
+                    f.family.to_ascii_lowercase(),
+                    f.style.to_ascii_lowercase()
+                )
+            };
+            by_face_key.entry(key).or_default().push(i);
+        }
+
+        for (key, mut idxs) in by_face_key {
+            if idxs.len() < 2 {
+                continue;
+            }
+            idxs.sort_by(|&a, &b| {
+                let fa = &files[a];
+                let fb = &files[b];
+                fb.active
+                    .cmp(&fa.active)
+                    .then_with(|| fb.in_managed.cmp(&fa.in_managed))
+                    .then_with(|| fb.file_size.cmp(&fa.file_size))
+                    .then_with(|| fa.path.cmp(&fb.path))
+            });
+            let reclaimable: u64 = idxs.iter().skip(1).map(|&i| files[i].file_size).sum();
+            let title = if files[idxs[0]].style.is_empty() {
+                files[idxs[0]].family.clone()
+            } else {
+                format!("{} · {}", files[idxs[0]].family, files[idxs[0]].style)
+            };
+            let subtitle = format!(
+                "{} 份同名同字重（可能为不同版本/格式）· 预计可释放 {}",
+                idxs.len(),
+                format_bytes(reclaimable)
+            );
+            let mut items = Vec::with_capacity(idxs.len());
+            for (rank, &i) in idxs.iter().enumerate() {
+                let f = &files[i];
+                items.push(DuplicateFileDto {
+                    path: f.path.clone(),
+                    file_name: f.file_name.clone(),
+                    family: f.family.clone(),
+                    style: f.style.clone(),
+                    format: f.format.clone(),
+                    file_size: f.file_size,
+                    active: f.active,
+                    in_managed: f.in_managed,
+                    recommended_keep: rank == 0,
+                });
+            }
+            groups.push(DuplicateGroupDto {
+                group_id: format!("face:{key}"),
+                kind: "same_face".into(),
+                title,
+                subtitle,
+                reclaimable_bytes: reclaimable,
+                items,
+            });
+        }
+
+        groups.sort_by(|a, b| {
+            let ka = if a.kind == "exact" { 0 } else { 1 };
+            let kb = if b.kind == "exact" { 0 } else { 1 };
+            ka.cmp(&kb)
+                .then_with(|| b.reclaimable_bytes.cmp(&a.reclaimable_bytes))
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        groups
+    }
+
+    pub fn trash_duplicate_files(&self, paths: &[String]) -> Result<u32, String> {
+        let mut unique: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for p in paths {
+            let trimmed = p.trim();
+            if !trimmed.is_empty() && seen.insert(trimmed.to_ascii_lowercase()) {
+                unique.push(trimmed.to_string());
+            }
+        }
+        if unique.is_empty() {
+            return Ok(0);
+        }
+
+        let path_to_family: HashMap<String, String> = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            idx.faces
+                .iter()
+                .map(|f| (f.path.to_ascii_lowercase(), f.family.clone()))
+                .collect()
+        };
+
+        let mut moved = 0u32;
+        for path in &unique {
+            let fam = path_to_family
+                .get(&path.to_ascii_lowercase())
+                .cloned()
+                .unwrap_or_else(|| "Duplicate".to_string());
+            {
+                let mut st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = activation::sync(&mut st, path, false, true);
+            }
+            if installer::uninstall_quiet(path, &fam).is_ok() {
+                moved += 1;
+            }
+        }
+        if moved > 0 {
+            installer::refresh_system_font_cache();
+            if let Ok(st) = self.store.0.lock() {
+                let _ = store::save(&st);
+            }
+            self.trash_count
+                .store(installer::list_trash().len() as u32, Ordering::Relaxed);
+        }
+        Ok(moved)
+    }
+
+    pub fn dedupe_against_system(&self, dry_run: bool) -> Result<SystemDedupeReportDto, String> {
+        let lib = {
+            let st = self.store.0.lock().map_err(|e| e.to_string())?;
+            scanner::effective_managed_dir(st.active_library_dir())
+        };
+        let rep = scanner::dedupe_library(&lib, dry_run);
+        Ok(SystemDedupeReportDto {
+            moved: rep.moved as u32,
+            failed: rep.failed as u32,
+            bytes: rep.bytes,
+            dest: rep.dest,
+            dry_run: rep.dry_run,
+            skipped_different: rep.skipped_different as u32,
+            skipped_partial: rep.skipped_partial as u32,
+            samples: rep.samples,
+        })
+    }
+
+    pub fn restore_system_deduped(&self) -> Result<SystemDedupeReportDto, String> {
+        let lib = {
+            let st = self.store.0.lock().map_err(|e| e.to_string())?;
+            scanner::effective_managed_dir(st.active_library_dir())
+        };
+        let rep = scanner::restore_deduped(&lib);
+        Ok(SystemDedupeReportDto {
+            moved: rep.moved as u32,
+            failed: rep.failed as u32,
+            bytes: rep.bytes,
+            dest: rep.dest,
+            dry_run: rep.dry_run,
+            skipped_different: rep.skipped_different as u32,
+            skipped_partial: rep.skipped_partial as u32,
+            samples: rep.samples,
+        })
+    }
+}
+
+fn api_status_to_dto(st: ApiStatus) -> ApiStatusDto {
+    ApiStatusDto {
+        enabled: st.enabled,
+        running: st.running,
+        port: st.port,
+        requested_port: st.requested_port,
+        token: st.token,
+        base_url: st.base_url,
+        api_json_path: st.api_json_path,
+        dangerous: st.dangerous,
+    }
+}
+
+fn sha256_file(path: &Path) -> Result<[u8; 32], std::io::Error> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let res = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&res);
+    Ok(out)
+}
+
+fn format_bytes(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 fn preferred_display_name(face: &FontFace) -> String {
@@ -1611,13 +1984,16 @@ mod tests {
         let mut st = store::AppState::default();
         st.tags.insert("Inter".into(), vec!["ui".into(), "clean".into()]);
         st.collections.insert("Web".into(), vec!["Inter".into()]);
+        let store = Store(Arc::new(Mutex::new(st)));
+        let watcher_dirty = Arc::new(AtomicBool::new(false));
         let core = FontManagerCore {
-            store: Store(Arc::new(Mutex::new(st))),
+            http_api: LocalHttpApi::new(store.clone(), Arc::clone(&watcher_dirty)),
+            store,
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
             trash_count: AtomicU32::new(0),
             watcher_handle: watcher::WatchHandle(Mutex::new(None)),
-            watcher_dirty: Arc::new(AtomicBool::new(false)),
+            watcher_dirty,
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
@@ -1659,13 +2035,16 @@ mod tests {
         st.auto_activate_imports = true;
         st.watch_enabled = false;
         st.online_fonts_enabled = true;
+        let store = Store(Arc::new(Mutex::new(st)));
+        let watcher_dirty = Arc::new(AtomicBool::new(false));
         let core = FontManagerCore {
-            store: Store(Arc::new(Mutex::new(st))),
+            http_api: LocalHttpApi::new(store.clone(), Arc::clone(&watcher_dirty)),
+            store,
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
             trash_count: AtomicU32::new(0),
             watcher_handle: watcher::WatchHandle(Mutex::new(None)),
-            watcher_dirty: Arc::new(AtomicBool::new(false)),
+            watcher_dirty,
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
@@ -1680,5 +2059,62 @@ mod tests {
         sink.emit_json("fonts:changed", serde_json::Value::Null);
         assert!(core.poll_watcher_dirty());
         assert!(!core.poll_watcher_dirty());
+    }
+
+    #[test]
+    fn duplicate_scanner_detects_exact_and_same_face_duplicates() {
+        let tmp = std::env::temp_dir().join(format!("zfm_dup_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let f1 = tmp.join("alpha_1.ttf");
+        let f2 = tmp.join("alpha_2.ttf");
+        let f3 = tmp.join("beta_v1.ttf");
+        let f4 = tmp.join("beta_v2.ttf");
+        fs::write(&f1, b"IDENTICAL_FONT_BYTES_1234567890").unwrap();
+        fs::write(&f2, b"IDENTICAL_FONT_BYTES_1234567890").unwrap();
+        fs::write(&f3, b"BETA_VERSION_ONE_SHORT").unwrap();
+        fs::write(&f4, b"BETA_VERSION_TWO_LONGER_GLYPH_SET").unwrap();
+
+        let st = store::AppState::default();
+        let store = Store(Arc::new(Mutex::new(st)));
+        let watcher_dirty = Arc::new(AtomicBool::new(false));
+        let core = FontManagerCore {
+            http_api: LocalHttpApi::new(store.clone(), Arc::clone(&watcher_dirty)),
+            store,
+            index: RwLock::new(IndexState::default()),
+            cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
+            trash_count: AtomicU32::new(0),
+            watcher_handle: watcher::WatchHandle(Mutex::new(None)),
+            watcher_dirty,
+            #[cfg(not(windows))]
+            sys: Mutex::new(System::new()),
+        };
+
+        let mut a1 = sample_face("a1", "Alpha", "Regular", 400, true, "free");
+        a1.path = f1.to_string_lossy().into_owned();
+        let mut a2 = sample_face("a2", "Alpha", "Regular", 400, false, "free");
+        a2.path = f2.to_string_lossy().into_owned();
+        let mut b1 = sample_face("b1", "Beta", "Bold", 700, false, "free");
+        b1.path = f3.to_string_lossy().into_owned();
+        let mut b2 = sample_face("b2", "Beta", "Bold", 700, false, "free");
+        b2.path = f4.to_string_lossy().into_owned();
+
+        core.rebuild_index(vec![a1, a2, b1, b2]);
+        let groups = core.scan_library_duplicates();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].kind, "exact");
+        assert_eq!(groups[0].items.len(), 2);
+        assert!(groups[0].items[0].recommended_keep);
+        assert!(groups[0].items[0].active);
+        assert!(!groups[0].items[1].recommended_keep);
+
+        assert_eq!(groups[1].kind, "same_face");
+        assert_eq!(groups[1].items.len(), 2);
+        assert!(groups[1].items[0].recommended_keep);
+        // Larger file is recommended to keep when neither is active
+        assert!(groups[1].items[0].file_size >= groups[1].items[1].file_size);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

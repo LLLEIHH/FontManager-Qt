@@ -7,9 +7,9 @@ Rectangle {
 
     visible: opacity > 0.01
     opacity: 0
-    height: Theme.dp(34)
-    width: Math.min(Theme.dp(480), msgTxt.implicitWidth + Theme.dp(28))
-    radius: Theme.radiusSm
+    height: Theme.dp(36)
+    width: Math.min(Theme.dp(500), toastRow.implicitWidth + Theme.dp(28))
+    radius: Theme.radius
     color: Theme.panelBg
     border.width: Theme.hairline()
     border.color: kind === "error" ? Theme.expiryRed
@@ -17,15 +17,30 @@ Rectangle {
 
     Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-    Text {
-        id: msgTxt
+    Row {
+        id: toastRow
         anchors.centerIn: parent
-        text: banner.message
-        color: Theme.textPrimary
-        font.family: Theme.fontUi
-        font.pixelSize: Theme.fs(12)
-        elide: Text.ElideRight
-        width: Math.min(implicitWidth, Theme.dp(450))
+        spacing: Theme.dp(8)
+
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.dp(7)
+            height: Theme.dp(7)
+            radius: width / 2
+            color: banner.kind === "error" ? Theme.expiryRed
+                 : (banner.kind === "success" ? Theme.activeGreen : Theme.blueAccent)
+        }
+
+        Text {
+            id: msgTxt
+            anchors.verticalCenter: parent.verticalCenter
+            text: banner.message
+            color: Theme.textPrimary
+            font.family: Theme.fontUi
+            font.pixelSize: Theme.fs(12)
+            elide: Text.ElideRight
+            width: Math.min(implicitWidth, Theme.dp(440))
+        }
     }
 
     Timer {

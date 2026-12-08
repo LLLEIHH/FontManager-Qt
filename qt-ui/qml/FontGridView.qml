@@ -34,6 +34,11 @@ Item {
 
         ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AsNeeded
+            width: Theme.dp(6)
+            contentItem: Rectangle {
+                radius: width / 2
+                color: Theme.borderHover
+            }
         }
 
         delegate: Item {
@@ -70,12 +75,47 @@ Item {
     }
 
     // Empty / initial scanning overlay
-    Text {
+    Column {
         visible: Backend.familyModel.count === 0
         anchors.centerIn: parent
-        text: Backend.scanning ? "正在扫描本地字体库..." : "当前筛选条件下没有匹配的字体"
-        color: Theme.textTertiary
-        font.family: Theme.fontUi
-        font.pixelSize: Theme.fs(14)
+        spacing: Theme.dp(10)
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: Backend.scanning ? "正在扫描本地字体库..." : "当前筛选条件下没有匹配的字体"
+            color: Theme.textSecondary
+            font.family: Theme.fontUi
+            font.pixelSize: Theme.fs(14)
+            font.weight: Font.Medium
+        }
+
+        Rectangle {
+            visible: !Backend.scanning && (Backend.searchQuery !== "" || Backend.classificationFilter !== "" || Backend.copyrightFilter !== "" || Backend.navMode !== "all")
+            anchors.horizontalCenter: parent.horizontalCenter
+            height: Theme.ctlSmH
+            width: rstGridTxt.implicitWidth + Theme.dp(18)
+            radius: Theme.radiusSm
+            color: Theme.e2
+            border.width: Theme.hairline()
+            border.color: Theme.borderHover
+            Text {
+                id: rstGridTxt
+                anchors.centerIn: parent
+                text: "重置全部筛选"
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    Backend.searchQuery = ""
+                    Backend.classificationFilter = ""
+                    Backend.copyrightFilter = ""
+                    Backend.navMode = "all"
+                }
+            }
+        }
     }
 }

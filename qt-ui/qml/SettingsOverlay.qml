@@ -4,10 +4,12 @@ import QtQuick.Layouts
 
 Rectangle {
     id: settingsOverlay
-    color: Theme.dark ? "#d008080a" : "#d0f4f4f6"
+    color: Theme.scrim
 
     required property var hostWindow
+    property bool tokenRevealed: false
     signal closeRequested()
+    signal openDuplicates()
 
     MouseArea {
         anchors.fill: parent
@@ -58,6 +60,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 x: checked ? (parent.width - width - Theme.dp(2)) : Theme.dp(2)
                 color: "#ffffff"
+                Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
             }
             MouseArea {
                 anchors.fill: parent
@@ -71,7 +74,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.dp(48), Theme.dp(740))
         height: Math.min(parent.height - Theme.dp(48), Theme.dp(700))
-        radius: Theme.radius
+        radius: Theme.radiusLg
         color: Theme.panelBg
         border.width: Theme.hairline()
         border.color: Theme.borderHover
@@ -120,6 +123,14 @@ Rectangle {
                 Layout.fillHeight: true
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                    width: Theme.dp(6)
+                    contentItem: Rectangle {
+                        radius: width / 2
+                        color: Theme.borderHover
+                    }
+                }
 
                 ColumnLayout {
                     width: settingsOverlay.width > 0
@@ -142,12 +153,37 @@ Rectangle {
                             anchors.margins: Theme.dp(12)
                             spacing: Theme.dp(10)
 
-                            Text {
-                                text: "字体库与扫描目录"
-                                color: Theme.textTertiary
-                                font.family: Theme.fontUi
-                                font.pixelSize: Theme.fs(11)
-                                font.weight: Font.DemiBold
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    text: "字体库与扫描目录"
+                                    color: Theme.textTertiary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(11)
+                                    font.weight: Font.DemiBold
+                                    Layout.fillWidth: true
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: dupEntryTxt.implicitWidth + Theme.dp(14)
+                                    radius: Theme.radiusSm
+                                    color: Theme.e2
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.borderHover
+                                    Text {
+                                        id: dupEntryTxt
+                                        anchors.centerIn: parent
+                                        text: "重复字体检测与清理..."
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(10)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: settingsOverlay.openDuplicates()
+                                    }
+                                }
                             }
 
                             RowLayout {
@@ -358,6 +394,329 @@ Rectangle {
                                 subtitle: "隐藏到托盘后自动清空光栅缓存与显存，支持全局快捷键 Alt+` 跨软件呼出速览选字"
                                 checked: Backend.closeToTray
                                 onToggled: function(v) { Backend.closeToTray = v }
+                            }
+                        }
+                    }
+
+                    // Section 2.5: Local Loopback HTTP API (127.0.0.1)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: apiCol.implicitHeight + Theme.dp(24)
+                        radius: Theme.radiusSm
+                        color: Theme.e1
+                        border.width: Theme.hairline()
+                        border.color: Backend.apiRunning ? Theme.activeGreen : Theme.border
+
+                        ColumnLayout {
+                            id: apiCol
+                            anchors.fill: parent
+                            anchors.margins: Theme.dp(12)
+                            spacing: Theme.dp(10)
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.dp(8)
+                                Text {
+                                    text: "本地 HTTP API（127.0.0.1 回环接口）"
+                                    color: Theme.textTertiary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(11)
+                                    font.weight: Font.DemiBold
+                                    Layout.fillWidth: true
+                                }
+                                Rectangle {
+                                    height: Theme.dp(18)
+                                    width: apiBadgeRow.implicitWidth + Theme.dp(10)
+                                    radius: Theme.dp(4)
+                                    color: Backend.apiRunning ? Theme.greenBg : Theme.e2
+                                    RowLayout {
+                                        id: apiBadgeRow
+                                        anchors.centerIn: parent
+                                        spacing: Theme.dp(4)
+                                        Rectangle {
+                                            width: Theme.dp(6)
+                                            height: Theme.dp(6)
+                                            radius: width / 2
+                                            color: Backend.apiRunning ? Theme.activeGreen : Theme.textTertiary
+                                        }
+                                        Text {
+                                            text: Backend.apiRunning
+                                                ? ("监听中 :" + Backend.apiPort)
+                                                : "未启用"
+                                            color: Backend.apiRunning ? Theme.activeGreen : Theme.textTertiary
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: Theme.fs(9)
+                                        }
+                                    }
+                                }
+                            }
+
+                            ToggleRow {
+                                title: "启用本地 HTTP API 服务"
+                                subtitle: "仅绑定 127.0.0.1 回环与 Bearer 令牌鉴权，自动写入 api.json 供外部脚本 / MCP / 设计插件连接"
+                                checked: Backend.apiEnabled
+                                onToggled: function(v) { Backend.apiEnabled = v }
+                            }
+
+                            // Endpoint Base URL + Copy
+                            RowLayout {
+                                visible: Backend.apiRunning
+                                Layout.fillWidth: true
+                                spacing: Theme.dp(8)
+                                Text {
+                                    text: "接口地址"
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(11)
+                                    Layout.preferredWidth: Theme.dp(64)
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: Theme.ctlSmH
+                                    radius: Theme.dp(4)
+                                    color: Theme.canvas
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.border
+                                    Text {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: Theme.dp(8)
+                                        anchors.rightMargin: Theme.dp(8)
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: Backend.apiBaseUrl
+                                        color: Theme.activeGreen
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: Theme.fs(10)
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: cpUrlTxt.implicitWidth + Theme.dp(12)
+                                    radius: Theme.radiusSm
+                                    color: Theme.e2
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.borderHover
+                                    Text {
+                                        id: cpUrlTxt
+                                        anchors.centerIn: parent
+                                        text: "复制"
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(10)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Backend.copyText(Backend.apiBaseUrl, "已复制本地 API 地址")
+                                    }
+                                }
+                            }
+
+                            // Port configuration
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.dp(8)
+                                Text {
+                                    text: "监听端口"
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(11)
+                                    Layout.preferredWidth: Theme.dp(64)
+                                }
+                                Rectangle {
+                                    width: Theme.dp(120)
+                                    height: Theme.ctlSmH
+                                    radius: Theme.dp(4)
+                                    color: Theme.canvas
+                                    border.width: Theme.hairline()
+                                    border.color: apiPortInput.activeFocus ? Theme.accent : Theme.border
+                                    TextInput {
+                                        id: apiPortInput
+                                        anchors.fill: parent
+                                        anchors.leftMargin: Theme.dp(8)
+                                        anchors.rightMargin: Theme.dp(8)
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: Theme.fs(10)
+                                        text: Backend.apiRequestedPort > 0 ? String(Backend.apiRequestedPort) : ""
+                                        validator: IntValidator { bottom: 0; top: 65535 }
+                                        onAccepted: {
+                                            var p = text.trim() === "" ? 0 : parseInt(text.trim(), 10)
+                                            Backend.setApiPort(isNaN(p) ? 0 : p)
+                                        }
+                                        Text {
+                                            visible: !apiPortInput.text
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "0 = 自动随机"
+                                            color: Theme.textTertiary
+                                            font: apiPortInput.font
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: savePortTxt.implicitWidth + Theme.dp(12)
+                                    radius: Theme.radiusSm
+                                    color: Theme.e2
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.borderHover
+                                    Text {
+                                        id: savePortTxt
+                                        anchors.centerIn: parent
+                                        text: "应用端口"
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(10)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            var p = apiPortInput.text.trim() === "" ? 0 : parseInt(apiPortInput.text.trim(), 10)
+                                            Backend.setApiPort(isNaN(p) ? 0 : p)
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: "留空或填 0 表示自动分配空闲端口（1024–65535）"
+                                    color: Theme.textTertiary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(10)
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            // Bearer Token
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.dp(8)
+                                Text {
+                                    text: "访问令牌"
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(11)
+                                    Layout.preferredWidth: Theme.dp(64)
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: Theme.ctlSmH
+                                    radius: Theme.dp(4)
+                                    color: Theme.canvas
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.border
+                                    Text {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: Theme.dp(8)
+                                        anchors.rightMargin: Theme.dp(8)
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: settingsOverlay.tokenRevealed
+                                            ? Backend.apiToken
+                                            : (Backend.apiToken.length > 8
+                                               ? (Backend.apiToken.slice(0, 6) + "••••••••••••••••••••" + Backend.apiToken.slice(-4))
+                                               : "未生成")
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: Theme.fs(10)
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: showTokTxt.implicitWidth + Theme.dp(10)
+                                    radius: Theme.radiusSm
+                                    color: Theme.e2
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.border
+                                    Text {
+                                        id: showTokTxt
+                                        anchors.centerIn: parent
+                                        text: settingsOverlay.tokenRevealed ? "隐藏" : "显示"
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(10)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: settingsOverlay.tokenRevealed = !settingsOverlay.tokenRevealed
+                                    }
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: cpTokTxt.implicitWidth + Theme.dp(10)
+                                    radius: Theme.radiusSm
+                                    color: Theme.e2
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.borderHover
+                                    Text {
+                                        id: cpTokTxt
+                                        anchors.centerIn: parent
+                                        text: "复制"
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(10)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Backend.copyText(Backend.apiToken, "已复制 Bearer 访问令牌")
+                                    }
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: rstTokTxt.implicitWidth + Theme.dp(10)
+                                    radius: Theme.radiusSm
+                                    color: Theme.e2
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.border
+                                    Text {
+                                        id: rstTokTxt
+                                        anchors.centerIn: parent
+                                        text: "重置"
+                                        color: Theme.starAmber
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(10)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Backend.resetApiToken()
+                                    }
+                                }
+                            }
+
+                            ToggleRow {
+                                title: "允许 API 执行危险写操作"
+                                subtitle: "默认拒绝清空回收站等不可逆请求；仅在信任本地脚本或自动化工具时开启"
+                                checked: Backend.apiDangerous
+                                onToggled: function(v) { Backend.apiDangerous = v }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.dp(8)
+                                Text {
+                                    text: "发现文件：" + Backend.apiJsonPath
+                                    color: Theme.textTertiary
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.fs(9)
+                                    elide: Text.ElideMiddle
+                                    Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: "复制路径"
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(10)
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        anchors.margins: -Theme.dp(3)
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Backend.copyText(Backend.apiJsonPath, "已复制 api.json 路径")
+                                    }
+                                }
                             }
                         }
                     }

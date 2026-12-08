@@ -1,6 +1,7 @@
 //! C++ / Qt 6 `cxx` bridge exposing `fontmanager-core` and the 4K Rust rasterizer.
 
 mod engine;
+mod http_api;
 mod i18n;
 mod raster;
 
@@ -193,6 +194,53 @@ pub mod ffi {
         installed: bool,
     }
 
+    #[derive(Default)]
+    struct ApiStatusDto {
+        enabled: bool,
+        running: bool,
+        port: u16,
+        requested_port: u16,
+        token: String,
+        base_url: String,
+        api_json_path: String,
+        dangerous: bool,
+    }
+
+    #[derive(Default)]
+    struct DuplicateFileDto {
+        path: String,
+        file_name: String,
+        family: String,
+        style: String,
+        format: String,
+        file_size: u64,
+        active: bool,
+        in_managed: bool,
+        recommended_keep: bool,
+    }
+
+    #[derive(Default)]
+    struct DuplicateGroupDto {
+        group_id: String,
+        kind: String,
+        title: String,
+        subtitle: String,
+        reclaimable_bytes: u64,
+        items: Vec<DuplicateFileDto>,
+    }
+
+    #[derive(Default)]
+    struct SystemDedupeReportDto {
+        moved: u32,
+        failed: u32,
+        bytes: u64,
+        dest: String,
+        dry_run: bool,
+        skipped_different: u32,
+        skipped_partial: u32,
+        samples: Vec<String>,
+    }
+
     extern "Rust" {
         type FontManagerCore;
 
@@ -336,6 +384,21 @@ pub mod ffi {
             force: bool,
         ) -> Result<Vec<OnlineFamilyDto>>;
         fn install_online_family(core: &FontManagerCore, id: &str) -> Result<String>;
+
+        // Phase 5: Local HTTP API & Duplicate Detection / Cleanup
+        fn get_api_status(core: &FontManagerCore) -> ApiStatusDto;
+        fn set_api_enabled(core: &FontManagerCore, enabled: bool) -> Result<ApiStatusDto>;
+        fn set_api_port(core: &FontManagerCore, port: u16) -> Result<ApiStatusDto>;
+        fn set_api_dangerous(core: &FontManagerCore, dangerous: bool) -> Result<ApiStatusDto>;
+        fn reset_api_token(core: &FontManagerCore) -> Result<ApiStatusDto>;
+
+        fn scan_library_duplicates(core: &FontManagerCore) -> Vec<DuplicateGroupDto>;
+        fn trash_duplicate_files(core: &FontManagerCore, paths: &[String]) -> Result<u32>;
+        fn dedupe_against_system(
+            core: &FontManagerCore,
+            dry_run: bool,
+        ) -> Result<SystemDedupeReportDto>;
+        fn restore_system_deduped(core: &FontManagerCore) -> Result<SystemDedupeReportDto>;
     }
 }
 
@@ -663,4 +726,43 @@ fn fetch_online_catalogue(
 
 fn install_online_family(core: &FontManagerCore, id: &str) -> Result<String, String> {
     core.install_online_family(id)
+}
+
+fn get_api_status(core: &FontManagerCore) -> ffi::ApiStatusDto {
+    core.get_api_status()
+}
+
+fn set_api_enabled(core: &FontManagerCore, enabled: bool) -> Result<ffi::ApiStatusDto, String> {
+    core.set_api_enabled(enabled)
+}
+
+fn set_api_port(core: &FontManagerCore, port: u16) -> Result<ffi::ApiStatusDto, String> {
+    core.set_api_port(port)
+}
+
+fn set_api_dangerous(core: &FontManagerCore, dangerous: bool) -> Result<ffi::ApiStatusDto, String> {
+    core.set_api_dangerous(dangerous)
+}
+
+fn reset_api_token(core: &FontManagerCore) -> Result<ffi::ApiStatusDto, String> {
+    core.reset_api_token()
+}
+
+fn scan_library_duplicates(core: &FontManagerCore) -> Vec<ffi::DuplicateGroupDto> {
+    core.scan_library_duplicates()
+}
+
+fn trash_duplicate_files(core: &FontManagerCore, paths: &[String]) -> Result<u32, String> {
+    core.trash_duplicate_files(paths)
+}
+
+fn dedupe_against_system(
+    core: &FontManagerCore,
+    dry_run: bool,
+) -> Result<ffi::SystemDedupeReportDto, String> {
+    core.dedupe_against_system(dry_run)
+}
+
+fn restore_system_deduped(core: &FontManagerCore) -> Result<ffi::SystemDedupeReportDto, String> {
+    core.restore_system_deduped()
 }

@@ -4,13 +4,16 @@ import QtQuick.Layouts
 
 Rectangle {
     id: bar
-    visible: Backend.selectionCount > 0
+    visible: opacity > 0.01
+    opacity: Backend.selectionCount > 0 ? 1.0 : 0.0
     width: barRow.implicitWidth + Theme.dp(28)
     height: Theme.dp(46)
-    radius: Theme.radius
+    radius: Theme.radiusLg
     color: Theme.panelBg
     border.width: Theme.hairline()
     border.color: Theme.borderHover
+
+    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
     property bool tagPromptOpen: false
     property bool colPromptOpen: false

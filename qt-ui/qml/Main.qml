@@ -18,6 +18,7 @@ ApplicationWindow {
     property bool settingsOpen: false
     property bool quickBarOpen: false
     property bool shortcutsOpen: false
+    property bool duplicateOpen: false
     property bool standaloneQuickBarOpen: false
     property bool quitting: false
     property bool trayHintShown: false
@@ -46,6 +47,7 @@ ApplicationWindow {
         settingsOpen = false
         quickBarOpen = false
         shortcutsOpen = false
+        duplicateOpen = false
     }
 
     function dispatchCommand(cmdId, arg) {
@@ -57,6 +59,7 @@ ApplicationWindow {
         else if (cmdId === "open:quickbar") { closeAllOverlays(); quickBarOpen = true }
         else if (cmdId === "open:settings") { closeAllOverlays(); settingsOpen = true }
         else if (cmdId === "open:shortcuts") { closeAllOverlays(); shortcutsOpen = true }
+        else if (cmdId === "open:duplicates") { closeAllOverlays(); duplicateOpen = true }
         else if (cmdId === "action:rescan") { Backend.startScan() }
         else if (cmdId === "action:theme") { Backend.themePref = Theme.dark ? "light" : "dark" }
         else if (cmdId === "action:openLibrary") { WinHelper.openPathInExplorer(Backend.libraryDir) }
@@ -74,13 +77,14 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+K"; onActivated: { var next = !win.paletteOpen; win.closeAllOverlays(); win.paletteOpen = next } }
     Shortcut { sequence: "Ctrl+Shift+C"; onActivated: { var next = !win.compareOpen; win.closeAllOverlays(); win.compareOpen = next } }
     Shortcut { sequence: "Ctrl+Shift+Q"; onActivated: { var next = !win.quickBarOpen; win.closeAllOverlays(); win.quickBarOpen = next } }
+    Shortcut { sequence: "Ctrl+Shift+D"; onActivated: { var next = !win.duplicateOpen; win.closeAllOverlays(); win.duplicateOpen = next } }
     Shortcut { sequence: "Ctrl+,"; onActivated: { var next = !win.settingsOpen; win.closeAllOverlays(); win.settingsOpen = next } }
     Shortcut { sequence: "F5"; onActivated: Backend.startScan() }
     Shortcut { sequence: "F1"; onActivated: { var next = !win.shortcutsOpen; win.closeAllOverlays(); win.shortcutsOpen = next } }
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (win.compareOpen || win.paletteOpen || win.settingsOpen || win.quickBarOpen || win.shortcutsOpen) {
+            if (win.compareOpen || win.paletteOpen || win.settingsOpen || win.quickBarOpen || win.shortcutsOpen || win.duplicateOpen) {
                 win.closeAllOverlays()
             } else if (win.selectedFamily !== "") {
                 win.selectedFamily = ""
@@ -145,10 +149,11 @@ ApplicationWindow {
             spacing: 0
 
             Sidebar {
-                Layout.preferredWidth: Theme.dp(230)
+                Layout.preferredWidth: Theme.dp(236)
                 Layout.fillHeight: true
                 onOpenSettings: { win.closeAllOverlays(); win.settingsOpen = true }
                 onOpenCompare: { win.closeAllOverlays(); win.compareOpen = true }
+                onOpenDuplicates: { win.closeAllOverlays(); win.duplicateOpen = true }
             }
 
             ColumnLayout {
@@ -164,6 +169,7 @@ ApplicationWindow {
                     onOpenQuickBar: { win.closeAllOverlays(); win.quickBarOpen = true }
                     onOpenPalette: { win.closeAllOverlays(); win.paletteOpen = true }
                     onOpenSettings: { win.closeAllOverlays(); win.settingsOpen = true }
+                    onOpenDuplicates: { win.closeAllOverlays(); win.duplicateOpen = true }
                 }
 
                 RowLayout {
@@ -301,15 +307,56 @@ ApplicationWindow {
 
                 Item { Layout.fillWidth: true }
 
-                Text {
+                // Live Local HTTP API pill (clickable to open Settings)
+                Rectangle {
+                    visible: Backend.apiRunning
+                    height: Theme.dp(18)
+                    width: apiStatRow.implicitWidth + Theme.dp(10)
+                    radius: Theme.dp(4)
+                    color: Theme.greenBg
+                    RowLayout {
+                        id: apiStatRow
+                        anchors.centerIn: parent
+                        spacing: Theme.dp(4)
+                        Rectangle {
+                            width: Theme.dp(6)
+                            height: Theme.dp(6)
+                            radius: width / 2
+                            color: Theme.activeGreen
+                        }
+                        Text {
+                            text: "API :" + Backend.apiPort
+                            color: Theme.activeGreen
+                            font.family: Theme.fontMono
+                            font.pixelSize: Theme.fs(10)
+                            font.weight: Font.Medium
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { win.closeAllOverlays(); win.settingsOpen = true }
+                    }
+                }
+
+                Rectangle {
                     visible: Backend.psRunning || Backend.aiRunning || Backend.cdrRunning
-                    text: "就绪: "
-                          + (Backend.psRunning ? "PS " : "")
-                          + (Backend.aiRunning ? "AI " : "")
-                          + (Backend.cdrRunning ? "CDR" : "")
-                    color: Theme.activeGreen
-                    font.family: Theme.fontMono
-                    font.pixelSize: Theme.fs(10)
+                    height: Theme.dp(18)
+                    width: appsStatTxt.implicitWidth + Theme.dp(10)
+                    radius: Theme.dp(4)
+                    color: Theme.blueBg
+                    Text {
+                        id: appsStatTxt
+                        anchors.centerIn: parent
+                        text: "就绪 "
+                              + (Backend.psRunning ? "PS " : "")
+                              + (Backend.aiRunning ? "AI " : "")
+                              + (Backend.cdrRunning ? "CDR" : "")
+                        color: Theme.blueAccent
+                        font.family: Theme.fontMono
+                        font.pixelSize: Theme.fs(10)
+                        font.weight: Font.Medium
+                    }
                 }
 
                 Text {
@@ -455,6 +502,16 @@ ApplicationWindow {
         sourceComponent: SettingsOverlay {
             hostWindow: win
             onCloseRequested: win.settingsOpen = false
+            onOpenDuplicates: { win.closeAllOverlays(); win.duplicateOpen = true }
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 62
+        active: win.duplicateOpen
+        sourceComponent: DuplicateOverlay {
+            onCloseRequested: win.duplicateOpen = false
         }
     }
 

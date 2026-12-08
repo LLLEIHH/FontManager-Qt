@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: palette
-    color: Theme.dark ? "#b808080a" : "#b8f4f4f6"
+    color: Theme.scrim
 
     signal closeRequested()
     signal runAction(string actionId, string arg)
@@ -24,6 +24,7 @@ Rectangle {
         ListElement { cmdId: "nav:online"; title: "浏览在线字体库 (Google Fonts)"; hint: ""; category: "导航" }
         ListElement { cmdId: "nav:trash"; title: "打开回收站"; hint: ""; category: "导航" }
         ListElement { cmdId: "open:compare"; title: "打开多字族并排对比"; hint: "Ctrl+Shift+C"; category: "工具" }
+        ListElement { cmdId: "open:duplicates"; title: "字体重复检测与清理"; hint: "Ctrl+Shift+D"; category: "工具" }
         ListElement { cmdId: "open:quickbar"; title: "打开速览选字浮窗 (QuickBar)"; hint: "Alt+`"; category: "工具" }
         ListElement { cmdId: "open:settings"; title: "打开设置与字库管理"; hint: "Ctrl+,"; category: "设置" }
         ListElement { cmdId: "open:shortcuts"; title: "查看快捷键说明"; hint: "?"; category: "帮助" }
@@ -98,7 +99,7 @@ Rectangle {
         anchors.topMargin: Theme.dp(84)
         width: Math.min(parent.width - Theme.dp(40), Theme.dp(560))
         height: Math.min(parent.height - Theme.dp(140), Theme.dp(460))
-        radius: Theme.radius
+        radius: Theme.radiusLg
         color: Theme.panelBg
         border.width: Theme.hairline()
         border.color: Theme.borderHover

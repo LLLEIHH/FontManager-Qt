@@ -107,6 +107,7 @@ qt_add_qml_module(FontManagerQt
         qml/QuickBar.qml
         qml/QuickBarWindow.qml
         qml/ShortcutsOverlay.qml
+        qml/DuplicateOverlay.qml
 )
 
 target_include_directories(FontManagerQt PRIVATE

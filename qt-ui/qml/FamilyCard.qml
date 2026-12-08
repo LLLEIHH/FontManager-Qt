@@ -29,9 +29,12 @@ Rectangle {
     signal clickedFamily(string name)
 
     radius: Theme.radius
-    color: selected ? Theme.e3 : (multiChecked ? Theme.accentSoft : (hoverArea.containsMouse ? Theme.e2 : Theme.e1))
-    border.width: Theme.hairline()
+    color: selected ? Theme.cardSelected : (multiChecked ? Theme.accentSoft : (hoverArea.containsMouse ? Theme.cardHover : Theme.cardBg))
+    border.width: selected ? Math.max(Theme.hairline() * 1.5, 1.0) : Theme.hairline()
     border.color: selected ? Theme.accent : (multiChecked ? Theme.borderHover : (hoverArea.containsMouse ? Theme.borderHover : Theme.border))
+
+    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
     MouseArea {
         id: hoverArea
@@ -86,12 +89,21 @@ Rectangle {
                 }
             }
 
+            // Active status dot
+            Rectangle {
+                visible: card.anyActive
+                width: Theme.dp(6)
+                height: Theme.dp(6)
+                radius: width / 2
+                color: Theme.activeGreen
+            }
+
             Text {
                 text: card.displayName
                 color: Theme.textPrimary
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.fs(13)
-                font.weight: Font.Medium
+                font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }
@@ -132,13 +144,24 @@ Rectangle {
                 }
             }
 
-            // Copyright badge
-            Text {
-                text: card.copyrightClass === "free" ? "免费"
-                      : (card.copyrightClass === "paid" ? "收费" : "未知")
-                color: card.copyrightClass === "free" ? Theme.activeGreen : Theme.textTertiary
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(10)
+            // Copyright badge pill
+            Rectangle {
+                height: Theme.dp(18)
+                width: cpyTagTxt.implicitWidth + Theme.dp(10)
+                radius: Theme.dp(4)
+                color: card.copyrightClass === "free" ? Theme.greenBg
+                     : (card.copyrightClass === "paid" ? Theme.amberBg : Theme.e2)
+                Text {
+                    id: cpyTagTxt
+                    anchors.centerIn: parent
+                    text: card.copyrightClass === "free" ? "免费"
+                          : (card.copyrightClass === "paid" ? "收费" : "未知")
+                    color: card.copyrightClass === "free" ? Theme.activeGreen
+                         : (card.copyrightClass === "paid" ? Theme.starAmber : Theme.textTertiary)
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(9)
+                    font.weight: Font.Medium
+                }
             }
 
             // Style count
