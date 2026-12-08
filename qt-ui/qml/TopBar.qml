@@ -12,6 +12,11 @@ Rectangle {
     property string viewMode: "grid" // "grid" | "list" | "specimen"
     property bool multiColumn: true
 
+    signal openCompare()
+    signal openQuickBar()
+    signal openPalette()
+    signal openSettings()
+
     function t(key, fallback) {
         var _rev = Backend.localeRev
         return Backend.trKey(key, fallback)
@@ -281,6 +286,75 @@ Rectangle {
             }
 
             Item { Layout.fillWidth: true }
+
+            // Compare button
+            Rectangle {
+                height: Theme.ctlSmH
+                width: cmpBtnTxt.implicitWidth + Theme.dp(12)
+                radius: Theme.radiusSm
+                color: Backend.compareCount > 0 ? Theme.accentSoft : Theme.e1
+                border.width: Theme.hairline()
+                border.color: Theme.border
+                Text {
+                    id: cmpBtnTxt
+                    anchors.centerIn: parent
+                    text: Backend.compareCount > 0 ? ("对比 " + Backend.compareCount) : "对比"
+                    color: Theme.textPrimary
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(11)
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openCompare()
+                }
+            }
+
+            // QuickBar launcher
+            Rectangle {
+                height: Theme.ctlSmH
+                width: qbBtnTxt.implicitWidth + Theme.dp(12)
+                radius: Theme.radiusSm
+                color: Theme.e1
+                border.width: Theme.hairline()
+                border.color: Theme.border
+                Text {
+                    id: qbBtnTxt
+                    anchors.centerIn: parent
+                    text: "速览"
+                    color: Theme.textPrimary
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(11)
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openQuickBar()
+                }
+            }
+
+            // Command Palette button
+            Rectangle {
+                height: Theme.ctlSmH
+                width: cmdBtnTxt.implicitWidth + Theme.dp(12)
+                radius: Theme.radiusSm
+                color: Theme.e1
+                border.width: Theme.hairline()
+                border.color: Theme.border
+                Text {
+                    id: cmdBtnTxt
+                    anchors.centerIn: parent
+                    text: "Ctrl+K"
+                    color: Theme.textSecondary
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.fs(10)
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openPalette()
+                }
+            }
 
             // Multi-column toggle (Grid mode)
             Rectangle {

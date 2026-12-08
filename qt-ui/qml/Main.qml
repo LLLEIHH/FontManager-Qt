@@ -13,7 +13,61 @@ ApplicationWindow {
     color: Theme.canvas
 
     property string selectedFamily: ""
-    property string dropMode: "copy" // "copy" | "move" | "link"
+    property bool compareOpen: false
+    property bool paletteOpen: false
+    property bool settingsOpen: false
+    property bool quickBarOpen: false
+    property bool shortcutsOpen: false
+
+    function closeAllOverlays() {
+        compareOpen = false
+        paletteOpen = false
+        settingsOpen = false
+        quickBarOpen = false
+        shortcutsOpen = false
+    }
+
+    function dispatchCommand(cmdId, arg) {
+        if (cmdId === "view:grid") { Backend.navMode = "all"; topBar.viewMode = "grid" }
+        else if (cmdId === "view:list") { Backend.navMode = "all"; topBar.viewMode = "list" }
+        else if (cmdId === "view:specimen") { Backend.navMode = "all"; topBar.viewMode = "specimen" }
+        else if (cmdId.indexOf("nav:") === 0) { Backend.navMode = cmdId.slice(4) }
+        else if (cmdId === "open:compare") { closeAllOverlays(); compareOpen = true }
+        else if (cmdId === "open:quickbar") { closeAllOverlays(); quickBarOpen = true }
+        else if (cmdId === "open:settings") { closeAllOverlays(); settingsOpen = true }
+        else if (cmdId === "open:shortcuts") { closeAllOverlays(); shortcutsOpen = true }
+        else if (cmdId === "action:rescan") { Backend.startScan() }
+        else if (cmdId === "action:theme") { Backend.themePref = Theme.dark ? "light" : "dark" }
+        else if (cmdId === "action:openLibrary") { WinHelper.openPathInExplorer(Backend.libraryDir) }
+        else if (cmdId === "action:clearCache") {
+            Backend.clearPreviewCache()
+            WinHelper.releaseGpuResources(win)
+        }
+        else if (cmdId === "family:open" && arg) {
+            if (Backend.navMode === "trash" || Backend.navMode === "online") Backend.navMode = "all"
+            win.selectedFamily = arg
+        }
+    }
+
+    // Global Keyboard Shortcuts
+    Shortcut { sequence: "Ctrl+K"; onActivated: { var next = !win.paletteOpen; win.closeAllOverlays(); win.paletteOpen = next } }
+    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: { var next = !win.compareOpen; win.closeAllOverlays(); win.compareOpen = next } }
+    Shortcut { sequence: "Ctrl+Shift+Q"; onActivated: { var next = !win.quickBarOpen; win.closeAllOverlays(); win.quickBarOpen = next } }
+    Shortcut { sequence: "Ctrl+,"; onActivated: { var next = !win.settingsOpen; win.closeAllOverlays(); win.settingsOpen = next } }
+    Shortcut { sequence: "F5"; onActivated: Backend.startScan() }
+    Shortcut { sequence: "F1"; onActivated: { var next = !win.shortcutsOpen; win.closeAllOverlays(); win.shortcutsOpen = next } }
+    Shortcut {
+        sequence: "Escape"
+        onActivated: {
+            if (win.compareOpen || win.paletteOpen || win.settingsOpen || win.quickBarOpen || win.shortcutsOpen) {
+                win.closeAllOverlays()
+            } else if (win.selectedFamily !== "") {
+                win.selectedFamily = ""
+            } else if (Backend.selectionCount > 0) {
+                Backend.clearSelection()
+            }
+        }
+    }
 
     function syncDisplayMetrics() {
         Theme.dark = Backend.themePref !== "light"
@@ -47,6 +101,8 @@ ApplicationWindow {
             Sidebar {
                 Layout.preferredWidth: Theme.dp(230)
                 Layout.fillHeight: true
+                onOpenSettings: { win.closeAllOverlays(); win.settingsOpen = true }
+                onOpenCompare: { win.closeAllOverlays(); win.compareOpen = true }
             }
 
             ColumnLayout {
@@ -56,8 +112,12 @@ ApplicationWindow {
 
                 TopBar {
                     id: topBar
-                    visible: Backend.navMode !== "trash"
+                    visible: Backend.navMode !== "trash" && Backend.navMode !== "online"
                     Layout.fillWidth: true
+                    onOpenCompare: { win.closeAllOverlays(); win.compareOpen = true }
+                    onOpenQuickBar: { win.closeAllOverlays(); win.quickBarOpen = true }
+                    onOpenPalette: { win.closeAllOverlays(); win.paletteOpen = true }
+                    onOpenSettings: { win.closeAllOverlays(); win.settingsOpen = true }
                 }
 
                 RowLayout {
@@ -65,7 +125,7 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     spacing: 0
 
-                    // Main Content Area: Lazy-loaded TrashView / Grid / List / Specimen
+                    // Main Content Area: Lazy-loaded TrashView / OnlineView / Grid / List / Specimen
                     // Only the active view is instantiated so off-mode views consume zero RAM/GPU.
                     Item {
                         Layout.fillWidth: true
@@ -76,6 +136,7 @@ ApplicationWindow {
                             anchors.fill: parent
                             sourceComponent: {
                                 if (Backend.navMode === "trash") return trashComp
+                                if (Backend.navMode === "online") return onlineComp
                                 if (topBar.viewMode === "list") return listComp
                                 if (topBar.viewMode === "specimen") return specimenComp
                                 return gridComp
@@ -85,6 +146,11 @@ ApplicationWindow {
                         Component {
                             id: trashComp
                             TrashView {}
+                        }
+
+                        Component {
+                            id: onlineComp
+                            OnlineView {}
                         }
 
                         Component {
@@ -135,14 +201,16 @@ ApplicationWindow {
 
                     Loader {
                         id: detailLoader
-                        active: Backend.navMode !== "trash" && win.selectedFamily !== ""
+                        active: Backend.navMode !== "trash" && Backend.navMode !== "online" && win.selectedFamily !== ""
                         visible: active
                         Layout.preferredWidth: active ? Theme.dp(420) : 0
                         Layout.fillHeight: true
                         sourceComponent: DetailPanel {
+                            hostWindow: win
                             familyName: win.selectedFamily
                             sampleText: topBar.sampleText
                             onCloseRequested: win.selectedFamily = ""
+                            onOpenCompare: { win.closeAllOverlays(); win.compareOpen = true }
                         }
                     }
                 }
@@ -188,7 +256,18 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
 
                 Text {
-                    text: "拖拽字体/ZIP到窗口导入"
+                    visible: Backend.psRunning || Backend.aiRunning || Backend.cdrRunning
+                    text: "就绪: "
+                          + (Backend.psRunning ? "PS " : "")
+                          + (Backend.aiRunning ? "AI " : "")
+                          + (Backend.cdrRunning ? "CDR" : "")
+                    color: Theme.activeGreen
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.fs(10)
+                }
+
+                Text {
+                    text: "Ctrl+K 命令 · 拖拽导入(" + Backend.importMode + ")"
                     color: Theme.textTertiary
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fs(10)
@@ -256,7 +335,7 @@ ApplicationWindow {
         }
         onDropped: function(drop) {
             if (drop.hasUrls) {
-                Backend.importDroppedUrls(drop.urls, win.dropMode)
+                Backend.importDroppedUrls(drop.urls, Backend.importMode)
                 drop.acceptProposedAction()
             }
         }
@@ -288,13 +367,66 @@ ApplicationWindow {
                     }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: "支持 .ttf / .otf / .ttc / .woff / .zip 与字体文件夹（复制模式）"
+                        text: "支持 .ttf / .otf / .ttc / .woff / .zip 与字体文件夹（当前模式：" + Backend.importMode + "）"
                         color: Theme.textSecondary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(11)
                     }
                 }
             }
+        }
+    }
+
+    // Lazy-loaded Phase 3 Modal Overlays (0 bytes RAM when closed)
+    Loader {
+        anchors.fill: parent
+        z: 50
+        active: win.compareOpen
+        sourceComponent: CompareOverlay {
+            sampleText: topBar.sampleText
+            previewSize: Math.max(24, topBar.previewSize)
+            onCloseRequested: win.compareOpen = false
+            onOpenDetail: function(fam) { win.selectedFamily = fam }
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 55
+        active: win.quickBarOpen
+        sourceComponent: QuickBar {
+            sampleText: topBar.sampleText
+            onCloseRequested: win.quickBarOpen = false
+            onOpenDetail: function(fam) { win.selectedFamily = fam }
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 60
+        active: win.settingsOpen
+        sourceComponent: SettingsOverlay {
+            hostWindow: win
+            onCloseRequested: win.settingsOpen = false
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 65
+        active: win.paletteOpen
+        sourceComponent: CommandPalette {
+            onCloseRequested: win.paletteOpen = false
+            onRunAction: function(cmdId, arg) { win.dispatchCommand(cmdId, arg) }
+        }
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 70
+        active: win.shortcutsOpen
+        sourceComponent: ShortcutsOverlay {
+            onCloseRequested: win.shortcutsOpen = false
         }
     }
 }

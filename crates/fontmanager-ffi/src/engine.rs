@@ -2,23 +2,35 @@
 
 use crate::ffi::{
     ApplyReportDto, FaceSummaryDto, FamilyDetailMetaDto, FamilyRowDto, FilterQueryDto,
-    ImportReportDto, LibraryStatsDto, RasterImageDto, SnapshotSummaryDto, TagCountDto,
-    TrashEntryDto, VariationAxisDto,
+    ImportReportDto, LibraryStatsDto, OnlineFamilyDto, RasterImageDto, RunningAppsDto,
+    SettingsDto, SnapshotSummaryDto, TagCountDto, TrashEntryDto, VariationAxisDto,
 };
 use crate::i18n;
 use crate::raster::{rasterize_text, PreviewCache, RasterKey, DEFAULT_CACHE_LIMIT_BYTES};
-use fontmanager_core::event::NullEventSink;
+use fontmanager_core::event::{EventSink, NullEventSink};
 use fontmanager_core::font_types::{Classification, FontFace, FontFormat, FontSource};
 use fontmanager_core::services::scan::{scan_library, ScanSink};
 use fontmanager_core::services::snapshot::ApplyMode;
 use fontmanager_core::store::{self, Store};
-use fontmanager_core::{activation, installer, scanner, services};
+use fontmanager_core::{
+    activation, adobe, folder_export, installer, net, online, scanner, services, watcher,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 #[cfg(not(windows))]
 use sysinfo::{Pid, ProcessesToUpdate, System};
+
+struct DirtyFlagSink(Arc<AtomicBool>);
+impl EventSink for DirtyFlagSink {
+    fn emit_json(&self, event: &str, _payload: serde_json::Value) {
+        if event == "fonts:changed" {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+}
 
 struct NullScanSink;
 impl ScanSink for NullScanSink {
@@ -72,6 +84,8 @@ pub struct FontManagerCore {
     index: RwLock<IndexState>,
     cache: Mutex<PreviewCache>,
     trash_count: AtomicU32,
+    watcher_handle: watcher::WatchHandle,
+    watcher_dirty: Arc<AtomicBool>,
     #[cfg(not(windows))]
     sys: Mutex<System>,
 }
@@ -79,15 +93,22 @@ pub struct FontManagerCore {
 impl FontManagerCore {
     pub fn new() -> Self {
         let initial_state = store::load();
+        let watch_on = initial_state.watch_enabled;
         let store = Store(Arc::new(Mutex::new(initial_state)));
-        Self {
+        let core = Self {
             store,
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
             trash_count: AtomicU32::new(0),
+            watcher_handle: watcher::WatchHandle(Mutex::new(None)),
+            watcher_dirty: Arc::new(AtomicBool::new(false)),
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
+        };
+        if watch_on {
+            core.restart_watcher_if_enabled();
         }
+        core
     }
 
     pub fn scan_library_sync(&self) -> Result<u32, String> {
@@ -368,6 +389,8 @@ impl FontManagerCore {
                             max: a.max,
                         })
                         .collect(),
+                    scripts: f.scripts.clone(),
+                    features: f.features.clone(),
                 }
             })
             .collect()
@@ -1141,6 +1164,320 @@ impl FontManagerCore {
         }
         store::save(&st)
     }
+
+    // ── Phase 3: Settings, Watcher, Export/Pack, Design Apps & Online Fonts ──
+
+    pub fn get_settings(&self) -> SettingsDto {
+        let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+        let managed = scanner::effective_managed_dir(st.active_library_dir());
+        let data_root = store::data_root();
+        let import_mode = st
+            .prefs
+            .get("importMode")
+            .and_then(|v| v.as_str())
+            .filter(|m| matches!(*m, "copy" | "move" | "link"))
+            .unwrap_or("copy")
+            .to_string();
+        SettingsDto {
+            library_dir: managed.to_string_lossy().into_owned(),
+            data_root: data_root.to_string_lossy().into_owned(),
+            extra_dirs: st.extra_dirs.clone(),
+            auto_activate_imports: st.auto_activate_imports,
+            watch_enabled: st.watch_enabled,
+            online_fonts_enabled: st.online_fonts_enabled,
+            affinity_enabled: st.affinity_enabled,
+            affinity_deactivate_on_quit: st.affinity_deactivate_on_quit,
+            import_mode,
+        }
+    }
+
+    pub fn add_extra_dir(&self, dir: &str) -> Result<bool, String> {
+        let clean = dir.trim();
+        if clean.is_empty() || !Path::new(clean).is_dir() {
+            return Err(format!("目录不存在：{clean}"));
+        }
+        let added = {
+            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+            let exists = st
+                .extra_dirs
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(clean));
+            if exists {
+                false
+            } else {
+                st.extra_dirs.push(clean.to_string());
+                store::save(&st)?;
+                true
+            }
+        };
+        if added {
+            self.restart_watcher_if_enabled();
+        }
+        Ok(added)
+    }
+
+    pub fn remove_extra_dir(&self, dir: &str) -> Result<bool, String> {
+        let clean = dir.trim();
+        let removed = {
+            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+            let before = st.extra_dirs.len();
+            st.extra_dirs.retain(|d| !d.eq_ignore_ascii_case(clean));
+            if st.extra_dirs.len() != before {
+                store::save(&st)?;
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            self.restart_watcher_if_enabled();
+        }
+        Ok(removed)
+    }
+
+    pub fn set_auto_activate_imports(&self, on: bool) -> Result<(), String> {
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        st.auto_activate_imports = on;
+        store::save(&st)
+    }
+
+    pub fn set_watch_enabled(&self, on: bool) -> Result<(), String> {
+        {
+            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+            st.watch_enabled = on;
+            store::save(&st)?;
+        }
+        self.restart_watcher_if_enabled();
+        Ok(())
+    }
+
+    pub fn set_online_fonts_enabled(&self, on: bool) -> Result<(), String> {
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        st.online_fonts_enabled = on;
+        store::save(&st)
+    }
+
+    pub fn set_affinity_enabled(&self, on: bool) -> Result<(), String> {
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        st.affinity_enabled = on;
+        store::save(&st)
+    }
+
+    pub fn set_import_mode(&self, mode: &str) -> Result<(), String> {
+        let norm = match mode.trim().to_ascii_lowercase().as_str() {
+            "copy" => "copy",
+            "move" => "move",
+            "link" => "link",
+            other => return Err(format!("不支持的导入模式：{other}")),
+        };
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        if !st.prefs.is_object() {
+            st.prefs = serde_json::Value::Object(serde_json::Map::new());
+        }
+        if let Some(map) = st.prefs.as_object_mut() {
+            map.insert("importMode".into(), serde_json::json!(norm));
+        }
+        store::save(&st)
+    }
+
+    fn restart_watcher_if_enabled(&self) {
+        let (enabled, dirs) = {
+            let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut dirs = vec![scanner::effective_managed_dir(st.active_library_dir())];
+            for d in &st.extra_dirs {
+                dirs.push(PathBuf::from(d));
+            }
+            (st.watch_enabled, dirs)
+        };
+        let mut guard = self
+            .watcher_handle
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+        if enabled {
+            let sink: Arc<dyn EventSink> = Arc::new(DirtyFlagSink(Arc::clone(&self.watcher_dirty)));
+            if let Ok(w) = watcher::start(sink, dirs) {
+                *guard = Some(w);
+            }
+        }
+    }
+
+    pub fn poll_watcher_dirty(&self) -> bool {
+        self.watcher_dirty.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn export_family_zip(&self, family_name: &str, dest_zip: &str) -> Result<String, String> {
+        let (primary_path, family_paths) = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            let fam = idx
+                .families
+                .iter()
+                .find(|f| f.name == family_name)
+                .ok_or_else(|| format!("找不到字族：{family_name}"))?;
+            let primary = idx.faces[fam.primary_face_idx].path.clone();
+            let all: Vec<String> = fam
+                .face_indices
+                .iter()
+                .map(|&fi| idx.faces[fi].path.clone())
+                .collect();
+            (primary, all)
+        };
+        let report =
+            folder_export::export_folder(Path::new(&primary_path), Path::new(dest_zip), &family_paths)?;
+        Ok(format!(
+            "已导出 {} 个文件（{:.1} MB）到 {}",
+            report.files,
+            report.zip_bytes as f64 / (1024.0 * 1024.0),
+            report.dest
+        ))
+    }
+
+    pub fn export_library_pack(&self, dest_path: &str) -> Result<String, String> {
+        let curation = {
+            let st = self.store.0.lock().map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&serde_json::json!({
+                "favorites": st.favorites,
+                "tags": st.tags,
+                "collections": st.collections,
+                "notes": st.notes,
+                "snapshots": st.snapshots,
+            }))
+            .map_err(|e| e.to_string())?
+        };
+        let created_at = format!("{}", services::now_secs());
+        let rep = services::pack::export(
+            &self.store,
+            Path::new(dest_path),
+            &curation,
+            &created_at,
+            &|_| {},
+        )?;
+        Ok(format!(
+            "字库整包导出完成：{} 个文件，{} 个分卷，总大小 {:.1} MB",
+            rep.files,
+            rep.parts,
+            rep.bytes as f64 / (1024.0 * 1024.0)
+        ))
+    }
+
+    pub fn import_library_pack(&self, src_path: &str) -> Result<String, String> {
+        let rep = services::pack::import(&self.store, Path::new(src_path), &|_| {})?;
+        Ok(format!(
+            "字库整包导入完成：新增 {} 个文件，跳过 {} 个重复",
+            rep.added, rep.skipped
+        ))
+    }
+
+    pub fn running_design_apps() -> RunningAppsDto {
+        #[cfg(target_os = "windows")]
+        {
+            let (ps, ai, cdr) = fontmanager_core::procs::targets_running();
+            RunningAppsDto {
+                photoshop: ps,
+                illustrator: ai,
+                coreldraw: cdr,
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            RunningAppsDto::default()
+        }
+    }
+
+    pub fn apply_face_to_app(&self, face_id: &str, target_app: &str) -> Result<String, String> {
+        let target = adobe::Target::parse(target_app)?;
+        let (path, active, postscript, family, label, aliases) = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            let &fi = idx
+                .face_by_id
+                .get(face_id)
+                .ok_or_else(|| "找不到指定的字面".to_string())?;
+            let f = &idx.faces[fi];
+            let ps = f.postscript_name.clone().unwrap_or_default();
+            let disp = preferred_display_name(f);
+            let aliases: Vec<String> = f
+                .localized_names
+                .iter()
+                .map(|n| n.name.clone())
+                .filter(|n| !n.trim().is_empty())
+                .collect();
+            (f.path.clone(), f.active, ps, f.family.clone(), disp, aliases)
+        };
+        if !active {
+            let _ = self.set_face_active(face_id, true);
+        }
+        let outcome = adobe::apply(target, &postscript, &label, &family, &aliases)?;
+        let msg = match outcome.as_str() {
+            "not-running" => format!("目标软件 {target_app} 当前未运行"),
+            "no-document" => format!("{target_app} 中没有打开的文档"),
+            "font-not-found" => format!("{target_app} 尚未识别到字体「{label}」（如刚启用，请稍候或重启软件）"),
+            "app-no-response" => format!("{target_app} 暂时无响应（可能正处于模态弹窗中）"),
+            "created" => format!("已在 {target_app} 新建文字图层并应用「{label}」"),
+            other if other.starts_with("applied") => {
+                format!("已将「{label}」应用到 {target_app} 选中文字（{other}）")
+            }
+            other => format!("{target_app} 返回：{other}"),
+        };
+        let _ = path;
+        Ok(msg)
+    }
+
+    pub fn fetch_online_catalogue(&self, force: bool) -> Result<Vec<OnlineFamilyDto>, String> {
+        let client = {
+            let st = self.store.0.lock().map_err(|e| e.to_string())?;
+            net::client(&st)?
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = rt.block_on(online::fontsource::catalogue(&client, force))?;
+        let installed_names: HashSet<String> = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            idx.families
+                .iter()
+                .map(|f| f.name.to_ascii_lowercase())
+                .collect()
+        };
+        Ok(resp
+            .families
+            .into_iter()
+            .map(|f| {
+                let installed = installed_names.contains(&f.family.to_ascii_lowercase());
+                OnlineFamilyDto {
+                    id: f.id,
+                    family: f.family,
+                    category: f.category,
+                    license: f.license,
+                    variable: f.variable,
+                    weight_count: f.weights.len() as u32,
+                    subsets: f.subsets.join(", "),
+                    installed,
+                }
+            })
+            .collect())
+    }
+
+    pub fn install_online_family(&self, id: &str) -> Result<String, String> {
+        let client = {
+            let st = self.store.0.lock().map_err(|e| e.to_string())?;
+            net::client(&st)?
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let sink = NullEventSink;
+        let dl = rt.block_on(online::github::download(&sink, &client, id, None, true))?;
+        let mut import_paths = dl.paths.clone();
+        if let Some(lic) = dl.license_path {
+            import_paths.push(lic);
+        }
+        let rep = self.import_font_paths(&import_paths, "copy")?;
+        online::github::clear_staging(id);
+        Ok(format!("已下载并导入「{}」（{}）", dl.family, rep.summary))
+    }
 }
 
 fn preferred_display_name(face: &FontFace) -> String {
@@ -1246,6 +1583,8 @@ mod tests {
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
             trash_count: AtomicU32::new(0),
+            watcher_handle: watcher::WatchHandle(Mutex::new(None)),
+            watcher_dirty: Arc::new(AtomicBool::new(false)),
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
@@ -1279,5 +1618,34 @@ mod tests {
             sort_by: "name".into(),
         });
         assert_eq!(by_collection, 1);
+    }
+
+    #[test]
+    fn settings_and_watcher_dirty_flag_behave_cleanly() {
+        let mut st = store::AppState::default();
+        st.auto_activate_imports = true;
+        st.watch_enabled = false;
+        st.online_fonts_enabled = true;
+        let core = FontManagerCore {
+            store: Store(Arc::new(Mutex::new(st))),
+            index: RwLock::new(IndexState::default()),
+            cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
+            trash_count: AtomicU32::new(0),
+            watcher_handle: watcher::WatchHandle(Mutex::new(None)),
+            watcher_dirty: Arc::new(AtomicBool::new(false)),
+            #[cfg(not(windows))]
+            sys: Mutex::new(System::new()),
+        };
+
+        let s = core.get_settings();
+        assert!(s.auto_activate_imports);
+        assert!(s.online_fonts_enabled);
+        assert_eq!(s.import_mode, "copy");
+
+        assert!(!core.poll_watcher_dirty());
+        let sink = DirtyFlagSink(Arc::clone(&core.watcher_dirty));
+        sink.emit_json("fonts:changed", serde_json::Value::Null);
+        assert!(core.poll_watcher_dirty());
+        assert!(!core.poll_watcher_dirty());
     }
 }

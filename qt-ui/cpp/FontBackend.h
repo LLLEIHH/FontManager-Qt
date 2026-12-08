@@ -53,6 +53,29 @@ class FontBackend : public QObject {
     Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
     Q_PROPERTY(FontFamilyModel *familyModel READ familyModel CONSTANT)
 
+    // Phase 3: Side-by-side compare, settings, running design apps, and online fonts
+    Q_PROPERTY(QStringList compareFamilies READ compareFamilies NOTIFY compareChanged)
+    Q_PROPERTY(int compareCount READ compareCount NOTIFY compareChanged)
+
+    Q_PROPERTY(QString libraryDir READ libraryDir NOTIFY settingsChanged)
+    Q_PROPERTY(QString dataRoot READ dataRoot NOTIFY settingsChanged)
+    Q_PROPERTY(QStringList extraDirs READ extraDirs NOTIFY settingsChanged)
+    Q_PROPERTY(bool autoActivateImports READ autoActivateImports WRITE setAutoActivateImports NOTIFY settingsChanged)
+    Q_PROPERTY(bool watchEnabled READ watchEnabled WRITE setWatchEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool onlineFontsEnabled READ onlineFontsEnabled WRITE setOnlineFontsEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool affinityEnabled READ affinityEnabled WRITE setAffinityEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QString importMode READ importMode WRITE setImportMode NOTIFY settingsChanged)
+
+    Q_PROPERTY(bool psRunning READ psRunning NOTIFY appsChanged)
+    Q_PROPERTY(bool aiRunning READ aiRunning NOTIFY appsChanged)
+    Q_PROPERTY(bool cdrRunning READ cdrRunning NOTIFY appsChanged)
+
+    Q_PROPERTY(bool onlineLoading READ onlineLoading NOTIFY onlineChanged)
+    Q_PROPERTY(int onlineTotalCount READ onlineTotalCount NOTIFY onlineChanged)
+    Q_PROPERTY(QString onlineQuery READ onlineQuery WRITE setOnlineQuery NOTIFY onlineChanged)
+    Q_PROPERTY(QString onlineCategory READ onlineCategory WRITE setOnlineCategory NOTIFY onlineChanged)
+    Q_PROPERTY(QVariantList onlineFiltered READ onlineFiltered NOTIFY onlineChanged)
+
 public:
     explicit FontBackend(QObject *parent = nullptr);
     ~FontBackend() override = default;
@@ -108,6 +131,35 @@ public:
     int selectionCount() const { return static_cast<int>(m_selected.size()); }
     FontFamilyModel *familyModel() { return &m_familyModel; }
 
+    QStringList compareFamilies() const { return m_compare; }
+    int compareCount() const { return static_cast<int>(m_compare.size()); }
+
+    QString libraryDir() const { return m_libraryDir; }
+    QString dataRoot() const { return m_dataRoot; }
+    QStringList extraDirs() const { return m_extraDirs; }
+    bool autoActivateImports() const { return m_autoActivateImports; }
+    void setAutoActivateImports(bool on);
+    bool watchEnabled() const { return m_watchEnabled; }
+    void setWatchEnabled(bool on);
+    bool onlineFontsEnabled() const { return m_onlineFontsEnabled; }
+    void setOnlineFontsEnabled(bool on);
+    bool affinityEnabled() const { return m_affinityEnabled; }
+    void setAffinityEnabled(bool on);
+    QString importMode() const { return m_importMode; }
+    void setImportMode(const QString &mode);
+
+    bool psRunning() const { return m_psRunning; }
+    bool aiRunning() const { return m_aiRunning; }
+    bool cdrRunning() const { return m_cdrRunning; }
+
+    bool onlineLoading() const { return m_onlineLoading; }
+    int onlineTotalCount() const { return static_cast<int>(m_onlineAll.size()); }
+    QString onlineQuery() const { return m_onlineQuery; }
+    void setOnlineQuery(const QString &q);
+    QString onlineCategory() const { return m_onlineCategory; }
+    void setOnlineCategory(const QString &cat);
+    QVariantList onlineFiltered() const { return m_onlineFiltered; }
+
     // 9-language translation lookup (directly backed by src/locales/*.json)
     Q_INVOKABLE QString trKey(const QString &key, const QString &fallback = QString()) const;
 
@@ -159,6 +211,22 @@ public:
     Q_INVOKABLE void setPreviewCacheLimitMb(int mb);
     Q_INVOKABLE void refreshStats();
 
+    // Phase 3: Compare, Settings, Export/Pack, Design Apps, Online Fonts
+    Q_INVOKABLE bool isInCompare(const QString &familyName) const;
+    Q_INVOKABLE void toggleCompare(const QString &familyName);
+    Q_INVOKABLE void addSelectedToCompare();
+    Q_INVOKABLE void clearCompare();
+
+    Q_INVOKABLE void addExtraDir(const QString &dir);
+    Q_INVOKABLE void removeExtraDir(const QString &dir);
+    Q_INVOKABLE void exportFamilyZip(const QString &familyName, const QString &destZip);
+    Q_INVOKABLE void exportLibraryPack(const QString &destPath);
+    Q_INVOKABLE void importLibraryPack(const QString &srcPath);
+    Q_INVOKABLE void applyFaceToApp(const QString &faceId, const QString &targetApp);
+
+    Q_INVOKABLE void fetchOnlineCatalogue(bool force = false);
+    Q_INVOKABLE void installOnlineFamily(const QString &id);
+
 signals:
     void scanningChanged();
     void busyChanged();
@@ -170,6 +238,10 @@ signals:
     void sidebarChanged();
     void trashChanged();
     void selectionChanged();
+    void compareChanged();
+    void settingsChanged();
+    void appsChanged();
+    void onlineChanged();
     void detailMutated(const QString &familyName);
     void toast(const QString &message, const QString &kind);
     void errorMessage(const QString &message);
@@ -177,6 +249,8 @@ signals:
 private:
     void applyFilterNow();
     void refreshSidebarLists();
+    void refreshSettings();
+    void rebuildOnlineFiltered();
     void loadLocaleBundle(const QString &code);
     void setBusy(bool b);
 
@@ -214,6 +288,26 @@ private:
     QVariantList m_snapshots;
     QVariantList m_trash;
     QSet<QString> m_selected;
+    QStringList m_compare;
+
+    QString m_libraryDir;
+    QString m_dataRoot;
+    QStringList m_extraDirs;
+    bool m_autoActivateImports = false;
+    bool m_watchEnabled = false;
+    bool m_onlineFontsEnabled = false;
+    bool m_affinityEnabled = false;
+    QString m_importMode = QStringLiteral("copy");
+
+    bool m_psRunning = false;
+    bool m_aiRunning = false;
+    bool m_cdrRunning = false;
+
+    bool m_onlineLoading = false;
+    QString m_onlineQuery;
+    QString m_onlineCategory;
+    QVariantList m_onlineAll;
+    QVariantList m_onlineFiltered;
 };
 
 } // namespace zfm

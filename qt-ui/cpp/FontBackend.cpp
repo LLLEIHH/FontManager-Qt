@@ -50,6 +50,7 @@ FontBackend::FontBackend(QObject *parent)
 
     refreshSidebarLists();
     refreshTrash();
+    refreshSettings();
     refreshStats();
 }
 
@@ -794,6 +795,21 @@ QVariantList FontBackend::familyFaces(const QString &familyName) const {
             axes.push_back(axMap);
         }
         map.insert(QStringLiteral("axes"), axes);
+
+        QStringList scripts;
+        scripts.reserve(static_cast<qsizetype>(f.scripts.size()));
+        for (const auto &sc : f.scripts) {
+            scripts.push_back(toQString(sc));
+        }
+        map.insert(QStringLiteral("scripts"), scripts);
+
+        QStringList features;
+        features.reserve(static_cast<qsizetype>(f.features.size()));
+        for (const auto &ft : f.features) {
+            features.push_back(toQString(ft));
+        }
+        map.insert(QStringLiteral("features"), features);
+
         out.push_back(map);
     }
     return out;
@@ -845,6 +861,18 @@ void FontBackend::refreshStats() {
     m_cacheLimitMb = static_cast<double>(st.cache_limit_bytes) / (1024.0 * 1024.0);
     m_rssMb = static_cast<double>(st.process_rss_bytes) / (1024.0 * 1024.0);
     emit statsChanged();
+
+    const RunningAppsDto apps = running_design_apps();
+    if (apps.photoshop != m_psRunning || apps.illustrator != m_aiRunning || apps.coreldraw != m_cdrRunning) {
+        m_psRunning = apps.photoshop;
+        m_aiRunning = apps.illustrator;
+        m_cdrRunning = apps.coreldraw;
+        emit appsChanged();
+    }
+
+    if (!m_scanning && poll_watcher_dirty(*m_core)) {
+        startScan();
+    }
 }
 
 void FontBackend::applyFilterNow() {
@@ -883,6 +911,448 @@ void FontBackend::refreshSidebarLists() {
         m_snapshots.push_back(m);
     }
     emit sidebarChanged();
+}
+
+// ── Phase 3: Compare, Settings, Export/Pack, Design Apps, Online Fonts ──
+
+bool FontBackend::isInCompare(const QString &familyName) const {
+    return m_compare.contains(familyName);
+}
+
+void FontBackend::toggleCompare(const QString &familyName) {
+    if (familyName.isEmpty()) {
+        return;
+    }
+    const int idx = m_compare.indexOf(familyName);
+    if (idx >= 0) {
+        m_compare.removeAt(idx);
+    } else {
+        if (m_compare.size() >= 6) {
+            emit toast(QStringLiteral("最多同时对比 6 个字族"), QStringLiteral("info"));
+            return;
+        }
+        m_compare.push_back(familyName);
+    }
+    emit compareChanged();
+}
+
+void FontBackend::addSelectedToCompare() {
+    bool changed = false;
+    for (const QString &fam : selectedFamilies()) {
+        if (m_compare.size() >= 6) {
+            break;
+        }
+        if (!m_compare.contains(fam)) {
+            m_compare.push_back(fam);
+            changed = true;
+        }
+    }
+    if (changed) {
+        emit compareChanged();
+    }
+}
+
+void FontBackend::clearCompare() {
+    if (m_compare.isEmpty()) {
+        return;
+    }
+    m_compare.clear();
+    emit compareChanged();
+}
+
+void FontBackend::refreshSettings() {
+    const SettingsDto s = get_settings(*m_core);
+    m_libraryDir = toQString(s.library_dir);
+    m_dataRoot = toQString(s.data_root);
+    m_extraDirs.clear();
+    for (const auto &d : s.extra_dirs) {
+        m_extraDirs.push_back(toQString(d));
+    }
+    m_autoActivateImports = s.auto_activate_imports;
+    m_watchEnabled = s.watch_enabled;
+    m_onlineFontsEnabled = s.online_fonts_enabled;
+    m_affinityEnabled = s.affinity_enabled;
+    m_importMode = toQString(s.import_mode);
+    emit settingsChanged();
+}
+
+void FontBackend::setAutoActivateImports(bool on) {
+    if (m_autoActivateImports == on) {
+        return;
+    }
+    try {
+        set_auto_activate_imports(*m_core, on);
+        refreshSettings();
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setWatchEnabled(bool on) {
+    if (m_watchEnabled == on) {
+        return;
+    }
+    try {
+        set_watch_enabled(*m_core, on);
+        refreshSettings();
+        emit toast(on ? QStringLiteral("已开启字库文件夹自动监听")
+                      : QStringLiteral("已关闭文件夹自动监听"),
+                   QStringLiteral("info"));
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setOnlineFontsEnabled(bool on) {
+    if (m_onlineFontsEnabled == on) {
+        return;
+    }
+    try {
+        set_online_fonts_enabled(*m_core, on);
+        refreshSettings();
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setAffinityEnabled(bool on) {
+    if (m_affinityEnabled == on) {
+        return;
+    }
+    try {
+        set_affinity_enabled(*m_core, on);
+        refreshSettings();
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setImportMode(const QString &mode) {
+    if (m_importMode == mode || mode.isEmpty()) {
+        return;
+    }
+    const std::string utf8 = mode.toStdString();
+    try {
+        set_import_mode(*m_core, rust::Str(utf8.data(), utf8.size()));
+        refreshSettings();
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::addExtraDir(const QString &dir) {
+    if (dir.trimmed().isEmpty()) {
+        return;
+    }
+    const std::string utf8 = dir.trimmed().toStdString();
+    try {
+        if (add_extra_dir(*m_core, rust::Str(utf8.data(), utf8.size()))) {
+            refreshSettings();
+            emit toast(QStringLiteral("已添加额外扫描目录，正在重新扫描..."), QStringLiteral("success"));
+            startScan();
+        }
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::removeExtraDir(const QString &dir) {
+    if (dir.trimmed().isEmpty()) {
+        return;
+    }
+    const std::string utf8 = dir.trimmed().toStdString();
+    try {
+        if (remove_extra_dir(*m_core, rust::Str(utf8.data(), utf8.size()))) {
+            refreshSettings();
+            emit toast(QStringLiteral("已移除额外目录，正在重新扫描..."), QStringLiteral("info"));
+            startScan();
+        }
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::exportFamilyZip(const QString &familyName, const QString &destZip) {
+    if (familyName.isEmpty() || destZip.isEmpty() || m_busy) {
+        return;
+    }
+    setBusy(true);
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, familyName, destZip]() {
+        QString okMsg, err;
+        try {
+            const std::string famUtf8 = familyName.toStdString();
+            const std::string dstUtf8 = destZip.toStdString();
+            okMsg = toQString(export_family_zip(
+                *core,
+                rust::Str(famUtf8.data(), famUtf8.size()),
+                rust::Str(dstUtf8.data(), dstUtf8.size())));
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, okMsg, err]() {
+                if (!self) {
+                    return;
+                }
+                self->setBusy(false);
+                emit self->toast(err.isEmpty() ? okMsg : err,
+                                 err.isEmpty() ? QStringLiteral("success") : QStringLiteral("error"));
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::exportLibraryPack(const QString &destPath) {
+    if (destPath.isEmpty() || m_busy) {
+        return;
+    }
+    setBusy(true);
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, destPath]() {
+        QString okMsg, err;
+        try {
+            const std::string dstUtf8 = destPath.toStdString();
+            okMsg = toQString(export_library_pack(*core, rust::Str(dstUtf8.data(), dstUtf8.size())));
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, okMsg, err]() {
+                if (!self) {
+                    return;
+                }
+                self->setBusy(false);
+                emit self->toast(err.isEmpty() ? okMsg : err,
+                                 err.isEmpty() ? QStringLiteral("success") : QStringLiteral("error"));
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::importLibraryPack(const QString &srcPath) {
+    if (srcPath.isEmpty() || m_busy) {
+        return;
+    }
+    setBusy(true);
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, srcPath]() {
+        QString okMsg, err;
+        try {
+            const std::string srcUtf8 = srcPath.toStdString();
+            okMsg = toQString(import_library_pack(*core, rust::Str(srcUtf8.data(), srcUtf8.size())));
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, okMsg, err]() {
+                if (!self) {
+                    return;
+                }
+                self->setBusy(false);
+                emit self->toast(err.isEmpty() ? okMsg : err,
+                                 err.isEmpty() ? QStringLiteral("success") : QStringLiteral("error"));
+                if (err.isEmpty()) {
+                    self->startScan();
+                }
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::applyFaceToApp(const QString &faceId, const QString &targetApp) {
+    if (faceId.isEmpty() || targetApp.isEmpty() || m_busy) {
+        return;
+    }
+    setBusy(true);
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, faceId, targetApp]() {
+        QString okMsg, err;
+        try {
+            const std::string faceUtf8 = faceId.toStdString();
+            const std::string appUtf8 = targetApp.toStdString();
+            okMsg = toQString(apply_face_to_app(
+                *core,
+                rust::Str(faceUtf8.data(), faceUtf8.size()),
+                rust::Str(appUtf8.data(), appUtf8.size())));
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, okMsg, err]() {
+                if (!self) {
+                    return;
+                }
+                self->setBusy(false);
+                self->applyFilterNow();
+                emit self->toast(err.isEmpty() ? okMsg : err,
+                                 err.isEmpty() ? QStringLiteral("info") : QStringLiteral("error"));
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::setOnlineQuery(const QString &q) {
+    if (m_onlineQuery == q) {
+        return;
+    }
+    m_onlineQuery = q;
+    rebuildOnlineFiltered();
+    emit onlineChanged();
+}
+
+void FontBackend::setOnlineCategory(const QString &cat) {
+    if (m_onlineCategory == cat) {
+        return;
+    }
+    m_onlineCategory = cat;
+    rebuildOnlineFiltered();
+    emit onlineChanged();
+}
+
+void FontBackend::rebuildOnlineFiltered() {
+    m_onlineFiltered.clear();
+    const QString q = m_onlineQuery.trimmed().toLower();
+    const QString cat = m_onlineCategory.trimmed().toLower();
+    constexpr int kCap = 120;
+    for (const QVariant &v : m_onlineAll) {
+        const QVariantMap m = v.toMap();
+        if (!cat.isEmpty() && m.value(QStringLiteral("category")).toString().toLower() != cat) {
+            continue;
+        }
+        if (!q.isEmpty()) {
+            const QString fam = m.value(QStringLiteral("family")).toString().toLower();
+            const QString sub = m.value(QStringLiteral("subsets")).toString().toLower();
+            if (!fam.contains(q) && !sub.contains(q)) {
+                continue;
+            }
+        }
+        m_onlineFiltered.push_back(m);
+        if (m_onlineFiltered.size() >= kCap) {
+            break;
+        }
+    }
+}
+
+void FontBackend::fetchOnlineCatalogue(bool force) {
+    if (m_onlineLoading) {
+        return;
+    }
+    if (!m_onlineFontsEnabled) {
+        emit toast(QStringLiteral("请先在「在线字体」或「设置」中开启在线字体网络访问"), QStringLiteral("info"));
+        return;
+    }
+    m_onlineLoading = true;
+    emit onlineChanged();
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, force]() {
+        QVariantList rows;
+        QString err;
+        try {
+            const rust::Vec<OnlineFamilyDto> list = fetch_online_catalogue(*core, force);
+            rows.reserve(static_cast<qsizetype>(list.size()));
+            for (const auto &f : list) {
+                QVariantMap m;
+                m.insert(QStringLiteral("id"), toQString(f.id));
+                m.insert(QStringLiteral("family"), toQString(f.family));
+                m.insert(QStringLiteral("category"), toQString(f.category));
+                m.insert(QStringLiteral("license"), toQString(f.license));
+                m.insert(QStringLiteral("variable"), f.variable);
+                m.insert(QStringLiteral("weightCount"), static_cast<int>(f.weight_count));
+                m.insert(QStringLiteral("subsets"), toQString(f.subsets));
+                m.insert(QStringLiteral("installed"), f.installed);
+                rows.push_back(m);
+            }
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, rows = std::move(rows), err]() mutable {
+                if (!self) {
+                    return;
+                }
+                self->m_onlineLoading = false;
+                if (!err.isEmpty()) {
+                    emit self->toast(err, QStringLiteral("error"));
+                } else {
+                    self->m_onlineAll = std::move(rows);
+                    self->rebuildOnlineFiltered();
+                }
+                emit self->onlineChanged();
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+
+void FontBackend::installOnlineFamily(const QString &id) {
+    if (id.isEmpty() || m_busy) {
+        return;
+    }
+    setBusy(true);
+    const FontManagerCore *core = m_core.operator->();
+    QPointer<FontBackend> self(this);
+    std::thread([self, core, id]() {
+        QString okMsg, err;
+        try {
+            const std::string utf8 = id.toStdString();
+            okMsg = toQString(install_online_family(*core, rust::Str(utf8.data(), utf8.size())));
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, id, okMsg, err]() {
+                if (!self) {
+                    return;
+                }
+                self->setBusy(false);
+                if (!err.isEmpty()) {
+                    emit self->toast(err, QStringLiteral("error"));
+                } else {
+                    for (QVariant &v : self->m_onlineAll) {
+                        QVariantMap m = v.toMap();
+                        if (m.value(QStringLiteral("id")).toString() == id) {
+                            m.insert(QStringLiteral("installed"), true);
+                            v = m;
+                            break;
+                        }
+                    }
+                    self->rebuildOnlineFiltered();
+                    emit self->onlineChanged();
+                    emit self->toast(okMsg, QStringLiteral("success"));
+                    self->startScan();
+                }
+            },
+            Qt::QueuedConnection);
+    }).detach();
 }
 
 } // namespace zfm

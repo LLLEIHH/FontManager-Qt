@@ -26,6 +26,25 @@ public:
 
     /// Reclaim Scene Graph GPU textures and buffers when minimizing to tray.
     Q_INVOKABLE void releaseGpuResources(QQuickWindow *window);
+
+    /// Reveal a file or open a directory in the OS file manager (Windows Explorer / Finder).
+    Q_INVOKABLE void openPathInExplorer(const QString &path) const;
+
+    /// Native Win32 folder picker (zero QtWidgets dependency).
+    Q_INVOKABLE QString pickDirectory(QQuickWindow *window, const QString &title) const;
+
+    /// Native Win32 open-file picker.
+    Q_INVOKABLE QString pickOpenFile(QQuickWindow *window,
+                                     const QString &title,
+                                     const QString &filterDesc,
+                                     const QString &filterSpec) const;
+
+    /// Native Win32 save-file picker.
+    Q_INVOKABLE QString pickSaveFile(QQuickWindow *window,
+                                     const QString &title,
+                                     const QString &defaultName,
+                                     const QString &filterDesc,
+                                     const QString &filterSpec) const;
 };
 
 } // namespace zfm

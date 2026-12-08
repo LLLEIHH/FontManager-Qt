@@ -1,12 +1,18 @@
 #include "WindowHelper.h"
 
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QUrl>
 #include <QtMath>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
+#include <shellapi.h>
+#include <shobjidl.h>
 #endif
 
 namespace zfm {
@@ -105,6 +111,166 @@ void WindowHelper::releaseGpuResources(QQuickWindow *window) {
     if (window) {
         window->releaseResources();
     }
+}
+
+void WindowHelper::openPathInExplorer(const QString &path) const {
+    if (path.isEmpty()) {
+        return;
+    }
+    const QFileInfo fi(path);
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(fi.absoluteFilePath());
+    if (fi.isFile()) {
+        const std::wstring arg = L"/select,\"" + native.toStdWString() + L"\"";
+        ::ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+    } else {
+        const std::wstring dirW = native.toStdWString();
+        ::ShellExecuteW(nullptr, L"open", dirW.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+#else
+    QDesktopServices::openUrl(QUrl::fromLocalFile(fi.isFile() ? fi.absolutePath() : fi.absoluteFilePath()));
+#endif
+}
+
+QString WindowHelper::pickDirectory(QQuickWindow *window, const QString &title) const {
+#ifdef Q_OS_WIN
+    QString result;
+    const HRESULT hrInit = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    IFileOpenDialog *dlg = nullptr;
+    if (SUCCEEDED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) {
+        DWORD opts = 0;
+        if (SUCCEEDED(dlg->GetOptions(&opts))) {
+            dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        }
+        if (!title.isEmpty()) {
+            const std::wstring wtitle = title.toStdWString();
+            dlg->SetTitle(wtitle.c_str());
+        }
+        HWND owner = window ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+        if (SUCCEEDED(dlg->Show(owner))) {
+            IShellItem *item = nullptr;
+            if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+                    result = QString::fromWCharArray(path);
+                    ::CoTaskMemFree(path);
+                }
+                item->Release();
+            }
+        }
+        dlg->Release();
+    }
+    if (SUCCEEDED(hrInit)) {
+        ::CoUninitialize();
+    }
+    return result;
+#else
+    Q_UNUSED(window);
+    Q_UNUSED(title);
+    return {};
+#endif
+}
+
+QString WindowHelper::pickOpenFile(QQuickWindow *window,
+                                   const QString &title,
+                                   const QString &filterDesc,
+                                   const QString &filterSpec) const {
+#ifdef Q_OS_WIN
+    QString result;
+    const HRESULT hrInit = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    IFileOpenDialog *dlg = nullptr;
+    if (SUCCEEDED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) {
+        DWORD opts = 0;
+        if (SUCCEEDED(dlg->GetOptions(&opts))) {
+            dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+        }
+        if (!title.isEmpty()) {
+            const std::wstring wtitle = title.toStdWString();
+            dlg->SetTitle(wtitle.c_str());
+        }
+        const std::wstring wdesc = filterDesc.isEmpty() ? L"All Files" : filterDesc.toStdWString();
+        const std::wstring wspec = filterSpec.isEmpty() ? L"*.*" : filterSpec.toStdWString();
+        COMDLG_FILTERSPEC spec{wdesc.c_str(), wspec.c_str()};
+        dlg->SetFileTypes(1, &spec);
+        HWND owner = window ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+        if (SUCCEEDED(dlg->Show(owner))) {
+            IShellItem *item = nullptr;
+            if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+                    result = QString::fromWCharArray(path);
+                    ::CoTaskMemFree(path);
+                }
+                item->Release();
+            }
+        }
+        dlg->Release();
+    }
+    if (SUCCEEDED(hrInit)) {
+        ::CoUninitialize();
+    }
+    return result;
+#else
+    Q_UNUSED(window);
+    Q_UNUSED(title);
+    Q_UNUSED(filterDesc);
+    Q_UNUSED(filterSpec);
+    return {};
+#endif
+}
+
+QString WindowHelper::pickSaveFile(QQuickWindow *window,
+                                   const QString &title,
+                                   const QString &defaultName,
+                                   const QString &filterDesc,
+                                   const QString &filterSpec) const {
+#ifdef Q_OS_WIN
+    QString result;
+    const HRESULT hrInit = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    IFileSaveDialog *dlg = nullptr;
+    if (SUCCEEDED(::CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) {
+        DWORD opts = 0;
+        if (SUCCEEDED(dlg->GetOptions(&opts))) {
+            dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT);
+        }
+        if (!title.isEmpty()) {
+            const std::wstring wtitle = title.toStdWString();
+            dlg->SetTitle(wtitle.c_str());
+        }
+        if (!defaultName.isEmpty()) {
+            const std::wstring wname = defaultName.toStdWString();
+            dlg->SetFileName(wname.c_str());
+        }
+        const std::wstring wdesc = filterDesc.isEmpty() ? L"All Files" : filterDesc.toStdWString();
+        const std::wstring wspec = filterSpec.isEmpty() ? L"*.*" : filterSpec.toStdWString();
+        COMDLG_FILTERSPEC spec{wdesc.c_str(), wspec.c_str()};
+        dlg->SetFileTypes(1, &spec);
+        HWND owner = window ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+        if (SUCCEEDED(dlg->Show(owner))) {
+            IShellItem *item = nullptr;
+            if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+                    result = QString::fromWCharArray(path);
+                    ::CoTaskMemFree(path);
+                }
+                item->Release();
+            }
+        }
+        dlg->Release();
+    }
+    if (SUCCEEDED(hrInit)) {
+        ::CoUninitialize();
+    }
+    return result;
+#else
+    Q_UNUSED(window);
+    Q_UNUSED(title);
+    Q_UNUSED(defaultName);
+    Q_UNUSED(filterDesc);
+    Q_UNUSED(filterSpec);
+    return {};
+#endif
 }
 
 } // namespace zfm

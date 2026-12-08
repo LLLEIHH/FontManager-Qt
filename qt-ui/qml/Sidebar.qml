@@ -9,6 +9,9 @@ Rectangle {
     property bool newColOpen: false
     property bool newSnapOpen: false
 
+    signal openSettings()
+    signal openCompare()
+
     Rectangle {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -132,6 +135,7 @@ Rectangle {
             NavItem { label: "已收藏"; modeValue: "favorites"; badgeCount: Backend.favoriteFamilies }
             NavItem { label: "系统字体"; modeValue: "system" }
             NavItem { label: "可变字体"; modeValue: "variable" }
+            NavItem { label: "在线字体"; modeValue: "online" }
             NavItem { label: "回收站"; modeValue: "trash"; badgeCount: Backend.trashCount }
 
             // Classifications
@@ -490,6 +494,55 @@ Rectangle {
                     label: "#" + modelData.name
                     modeValue: "tag:" + modelData.name
                     badgeCount: modelData.count
+                }
+            }
+
+            // Bottom quick action buttons
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.dp(16)
+                spacing: Theme.dp(6)
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: Theme.dp(28)
+                    radius: Theme.radiusSm
+                    color: Backend.compareCount > 0 ? Theme.accentSoft : Theme.e1
+                    border.width: Theme.hairline()
+                    border.color: Theme.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: "对比 (" + Backend.compareCount + ")"
+                        color: Theme.textPrimary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(11)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.openCompare()
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: Theme.dp(28)
+                    radius: Theme.radiusSm
+                    color: Theme.e1
+                    border.width: Theme.hairline()
+                    border.color: Theme.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: "设置"
+                        color: Theme.textPrimary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(11)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.openSettings()
+                    }
                 }
             }
         }

@@ -6,6 +6,7 @@ Rectangle {
     id: panel
     color: Theme.panelBg
 
+    property var hostWindow: null
     property string familyName: ""
     property string sampleText: "永和九年 FontManager 0123"
     property var faces: []
@@ -16,6 +17,7 @@ Rectangle {
     property bool showAllGlyphs: false
 
     signal closeRequested()
+    signal openCompare()
 
     function reloadAll() {
         if (!familyName) {
@@ -180,6 +182,172 @@ Rectangle {
                         color: panel.meta.copyrightClass === "free" ? Theme.activeGreen : Theme.textSecondary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
+                    }
+                }
+            }
+
+            // Quick Utility Actions: Compare, Reveal in Explorer, Export ZIP, Apply to PS/AI/CDR
+            Flow {
+                Layout.fillWidth: true
+                spacing: Theme.dp(6)
+
+                Rectangle {
+                    property bool inCmp: {
+                        var _c = Backend.compareCount
+                        return Backend.isInCompare(panel.familyName)
+                    }
+                    height: Theme.dp(24)
+                    width: dCmpTxt.implicitWidth + Theme.dp(14)
+                    radius: Theme.radiusSm
+                    color: inCmp ? Theme.accentSoft : Theme.e2
+                    border.width: Theme.hairline()
+                    border.color: Theme.borderHover
+                    Text {
+                        id: dCmpTxt
+                        anchors.centerIn: parent
+                        text: parent.inCmp ? "✓ 对比中" : "+ 对比"
+                        color: Theme.textPrimary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            Backend.toggleCompare(panel.familyName)
+                            if (Backend.isInCompare(panel.familyName)) panel.openCompare()
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.dp(24)
+                    width: revTxt.implicitWidth + Theme.dp(14)
+                    radius: Theme.radiusSm
+                    color: Theme.e2
+                    border.width: Theme.hairline()
+                    border.color: Theme.border
+                    Text {
+                        id: revTxt
+                        anchors.centerIn: parent
+                        text: "定位文件"
+                        color: Theme.textPrimary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var f = panel.currentFace()
+                            if (f && f.path) WinHelper.openPathInExplorer(f.path)
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.dp(24)
+                    width: expZipTxt.implicitWidth + Theme.dp(14)
+                    radius: Theme.radiusSm
+                    color: Theme.e2
+                    border.width: Theme.hairline()
+                    border.color: Theme.border
+                    Text {
+                        id: expZipTxt
+                        anchors.centerIn: parent
+                        text: "导出 ZIP"
+                        color: Theme.textPrimary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !Backend.busy
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var dst = WinHelper.pickSaveFile(
+                                panel.hostWindow,
+                                "导出字体文件夹",
+                                panel.familyName + ".zip",
+                                "ZIP Archive (*.zip)",
+                                "*.zip")
+                            if (dst) Backend.exportFamilyZip(panel.familyName, dst)
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.dp(24)
+                    width: Theme.dp(46)
+                    radius: Theme.radiusSm
+                    color: Backend.psRunning ? Theme.e3 : Theme.e1
+                    border.width: Theme.hairline()
+                    border.color: Backend.psRunning ? Theme.activeGreen : Theme.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: "→ PS"
+                        color: Backend.psRunning ? Theme.activeGreen : Theme.textSecondary
+                        font.family: Theme.fontMono
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !Backend.busy
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var f = panel.currentFace()
+                            if (f) Backend.applyFaceToApp(f.id, "photoshop")
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.dp(24)
+                    width: Theme.dp(44)
+                    radius: Theme.radiusSm
+                    color: Backend.aiRunning ? Theme.e3 : Theme.e1
+                    border.width: Theme.hairline()
+                    border.color: Backend.aiRunning ? Theme.activeGreen : Theme.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: "→ AI"
+                        color: Backend.aiRunning ? Theme.activeGreen : Theme.textSecondary
+                        font.family: Theme.fontMono
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !Backend.busy
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var f = panel.currentFace()
+                            if (f) Backend.applyFaceToApp(f.id, "illustrator")
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.dp(24)
+                    width: Theme.dp(50)
+                    radius: Theme.radiusSm
+                    color: Backend.cdrRunning ? Theme.e3 : Theme.e1
+                    border.width: Theme.hairline()
+                    border.color: Backend.cdrRunning ? Theme.activeGreen : Theme.border
+                    Text {
+                        anchors.centerIn: parent
+                        text: "→ CDR"
+                        color: Backend.cdrRunning ? Theme.activeGreen : Theme.textSecondary
+                        font.family: Theme.fontMono
+                        font.pixelSize: Theme.fs(10)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !Backend.busy
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var f = panel.currentFace()
+                            if (f) Backend.applyFaceToApp(f.id, "coreldraw")
+                        }
                     }
                 }
             }
@@ -677,6 +845,24 @@ Rectangle {
                         text: panel.meta.licenseNote || panel.meta.license || panel.meta.copyright || ""
                         color: Theme.textTertiary
                         font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(10)
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    Text {
+                        visible: !!(metaCol.f && metaCol.f.scripts && metaCol.f.scripts.length > 0)
+                        text: "支持文字: " + ((metaCol.f && metaCol.f.scripts) ? metaCol.f.scripts.join(" · ") : "")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontMono
+                        font.pixelSize: Theme.fs(10)
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    Text {
+                        visible: !!(metaCol.f && metaCol.f.features && metaCol.f.features.length > 0)
+                        text: "OpenType 特性: " + ((metaCol.f && metaCol.f.features) ? metaCol.f.features.slice(0, 18).join(", ") : "")
+                        color: Theme.textTertiary
+                        font.family: Theme.fontMono
                         font.pixelSize: Theme.fs(10)
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true

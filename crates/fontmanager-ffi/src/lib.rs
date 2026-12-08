@@ -35,6 +35,8 @@ pub mod ffi {
         glyph_count: u16,
         file_size: u64,
         axes: Vec<VariationAxisDto>,
+        scripts: Vec<String>,
+        features: Vec<String>,
     }
 
     #[derive(Default)]
@@ -148,6 +150,38 @@ pub mod ffi {
         label: String,
     }
 
+    #[derive(Default)]
+    struct SettingsDto {
+        library_dir: String,
+        data_root: String,
+        extra_dirs: Vec<String>,
+        auto_activate_imports: bool,
+        watch_enabled: bool,
+        online_fonts_enabled: bool,
+        affinity_enabled: bool,
+        affinity_deactivate_on_quit: bool,
+        import_mode: String,
+    }
+
+    #[derive(Default)]
+    struct RunningAppsDto {
+        photoshop: bool,
+        illustrator: bool,
+        coreldraw: bool,
+    }
+
+    #[derive(Default)]
+    struct OnlineFamilyDto {
+        id: String,
+        family: String,
+        category: String,
+        license: String,
+        variable: bool,
+        weight_count: u32,
+        subsets: String,
+        installed: bool,
+    }
+
     extern "Rust" {
         type FontManagerCore;
 
@@ -256,6 +290,39 @@ pub mod ffi {
         fn available_locales() -> Vec<LocaleOptionDto>;
         fn translate_key(locale: &str, key: &str) -> String;
         fn locale_bundle_json(locale: &str) -> String;
+
+        // Phase 3: Settings, Extra Dirs, Watcher
+        fn get_settings(core: &FontManagerCore) -> SettingsDto;
+        fn add_extra_dir(core: &FontManagerCore, dir: &str) -> Result<bool>;
+        fn remove_extra_dir(core: &FontManagerCore, dir: &str) -> Result<bool>;
+        fn set_auto_activate_imports(core: &FontManagerCore, on: bool) -> Result<()>;
+        fn set_watch_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
+        fn set_online_fonts_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
+        fn set_affinity_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
+        fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<()>;
+        fn poll_watcher_dirty(core: &FontManagerCore) -> bool;
+
+        // Phase 3: Export / Pack & Design App Integration
+        fn export_family_zip(
+            core: &FontManagerCore,
+            family_name: &str,
+            dest_zip: &str,
+        ) -> Result<String>;
+        fn export_library_pack(core: &FontManagerCore, dest_path: &str) -> Result<String>;
+        fn import_library_pack(core: &FontManagerCore, src_path: &str) -> Result<String>;
+        fn running_design_apps() -> RunningAppsDto;
+        fn apply_face_to_app(
+            core: &FontManagerCore,
+            face_id: &str,
+            target_app: &str,
+        ) -> Result<String>;
+
+        // Phase 3: Online Fonts (Google Fonts / Fontsource)
+        fn fetch_online_catalogue(
+            core: &FontManagerCore,
+            force: bool,
+        ) -> Result<Vec<OnlineFamilyDto>>;
+        fn install_online_family(core: &FontManagerCore, id: &str) -> Result<String>;
     }
 }
 
@@ -500,4 +567,79 @@ fn translate_key(locale: &str, key: &str) -> String {
 
 fn locale_bundle_json(locale: &str) -> String {
     i18n::locale_json(locale)
+}
+
+fn get_settings(core: &FontManagerCore) -> ffi::SettingsDto {
+    core.get_settings()
+}
+
+fn add_extra_dir(core: &FontManagerCore, dir: &str) -> Result<bool, String> {
+    core.add_extra_dir(dir)
+}
+
+fn remove_extra_dir(core: &FontManagerCore, dir: &str) -> Result<bool, String> {
+    core.remove_extra_dir(dir)
+}
+
+fn set_auto_activate_imports(core: &FontManagerCore, on: bool) -> Result<(), String> {
+    core.set_auto_activate_imports(on)
+}
+
+fn set_watch_enabled(core: &FontManagerCore, on: bool) -> Result<(), String> {
+    core.set_watch_enabled(on)
+}
+
+fn set_online_fonts_enabled(core: &FontManagerCore, on: bool) -> Result<(), String> {
+    core.set_online_fonts_enabled(on)
+}
+
+fn set_affinity_enabled(core: &FontManagerCore, on: bool) -> Result<(), String> {
+    core.set_affinity_enabled(on)
+}
+
+fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<(), String> {
+    core.set_import_mode(mode)
+}
+
+fn poll_watcher_dirty(core: &FontManagerCore) -> bool {
+    core.poll_watcher_dirty()
+}
+
+fn export_family_zip(
+    core: &FontManagerCore,
+    family_name: &str,
+    dest_zip: &str,
+) -> Result<String, String> {
+    core.export_family_zip(family_name, dest_zip)
+}
+
+fn export_library_pack(core: &FontManagerCore, dest_path: &str) -> Result<String, String> {
+    core.export_library_pack(dest_path)
+}
+
+fn import_library_pack(core: &FontManagerCore, src_path: &str) -> Result<String, String> {
+    core.import_library_pack(src_path)
+}
+
+fn running_design_apps() -> ffi::RunningAppsDto {
+    FontManagerCore::running_design_apps()
+}
+
+fn apply_face_to_app(
+    core: &FontManagerCore,
+    face_id: &str,
+    target_app: &str,
+) -> Result<String, String> {
+    core.apply_face_to_app(face_id, target_app)
+}
+
+fn fetch_online_catalogue(
+    core: &FontManagerCore,
+    force: bool,
+) -> Result<Vec<ffi::OnlineFamilyDto>, String> {
+    core.fetch_online_catalogue(force)
+}
+
+fn install_online_family(core: &FontManagerCore, id: &str) -> Result<String, String> {
+    core.install_online_family(id)
 }

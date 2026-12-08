@@ -200,6 +200,29 @@ Rectangle {
             }
         }
 
+        // Bulk Add to Compare
+        Rectangle {
+            height: Theme.ctlSmH
+            width: cmpBulkTxt.implicitWidth + Theme.dp(14)
+            radius: Theme.radiusSm
+            color: Theme.e1
+            border.width: Theme.hairline()
+            border.color: Theme.border
+            Text {
+                id: cmpBulkTxt
+                anchors.centerIn: parent
+                text: "加入对比"
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Backend.addSelectedToCompare()
+            }
+        }
+
         // Bulk Trash
         Rectangle {
             height: Theme.ctlSmH

@@ -1460,6 +1460,7 @@ dependencies = [
  "serde_json",
  "swash",
  "sysinfo",
+ "tokio",
  "ttf-parser",
 ]
 

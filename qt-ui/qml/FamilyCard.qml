@@ -149,6 +149,38 @@ Rectangle {
                 font.pixelSize: Theme.fs(10)
             }
 
+            // Compare toggle pill
+            Rectangle {
+                property bool inCmp: {
+                    var _c = Backend.compareCount
+                    return Backend.isInCompare(card.familyName)
+                }
+                height: Theme.dp(20)
+                width: cmpCardTxt.implicitWidth + Theme.dp(10)
+                radius: Theme.dp(4)
+                color: inCmp ? Theme.accentSoft : (cmpCardMa.containsMouse ? Theme.e3 : "transparent")
+                border.width: inCmp ? Theme.hairline() : 0
+                border.color: Theme.borderHover
+                Text {
+                    id: cmpCardTxt
+                    anchors.centerIn: parent
+                    text: parent.inCmp ? "已对比" : "对比"
+                    color: parent.inCmp ? Theme.textPrimary : Theme.textTertiary
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(9)
+                }
+                MouseArea {
+                    id: cmpCardMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: function(mouse) {
+                        mouse.accepted = true
+                        Backend.toggleCompare(card.familyName)
+                    }
+                }
+            }
+
             // Favorite star button
             Rectangle {
                 width: Theme.dp(24)

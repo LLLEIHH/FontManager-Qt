@@ -88,10 +88,16 @@ qt_add_qml_module(FontManagerQt
         qml/FontListView.qml
         qml/SpecimenView.qml
         qml/TrashView.qml
+        qml/OnlineView.qml
         qml/FamilyCard.qml
         qml/DetailPanel.qml
         qml/SelectionBar.qml
         qml/ToastBanner.qml
+        qml/CompareOverlay.qml
+        qml/CommandPalette.qml
+        qml/SettingsOverlay.qml
+        qml/QuickBar.qml
+        qml/ShortcutsOverlay.qml
 )
 
 target_include_directories(FontManagerQt PRIVATE
