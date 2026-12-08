@@ -1777,6 +1777,11 @@ impl FontManagerCore {
             .and_then(|v| v.as_str())
             .unwrap_or("Alt+`")
             .to_string();
+        let quickbar_hotkey_opens = st
+            .prefs
+            .get("quickbarHotkeyOpens")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
         let text_render_mode = st
             .prefs
             .get("textRenderMode")
@@ -1787,7 +1792,39 @@ impl FontManagerCore {
             .prefs
             .get("frameGlowMain")
             .and_then(|v| v.as_str())
-            .unwrap_or("none")
+            .unwrap_or("accent")
+            .to_string();
+        let frame_glow_quick = st
+            .prefs
+            .get("frameGlowQuick")
+            .and_then(|v| v.as_str())
+            .unwrap_or("accent")
+            .to_string();
+        let reduce_transparency = st
+            .prefs
+            .get("transparencyPref")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s == "reduced");
+        let auto_tag_enabled = st
+            .prefs
+            .get("autoTagEnabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let update_check_auto = st
+            .prefs
+            .get("updateCheck")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let export_fonts = st
+            .prefs
+            .get("exportFonts")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let last_pack_at = st
+            .prefs
+            .get("lastExportPackAt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
             .to_string();
         SettingsDto {
             library_dir: managed.to_string_lossy().into_owned(),
@@ -1807,8 +1844,15 @@ impl FontManagerCore {
             reduce_motion,
             sound_level,
             quickbar_hotkey,
+            quickbar_hotkey_opens,
             text_render_mode,
             frame_glow,
+            frame_glow_quick,
+            reduce_transparency,
+            auto_tag_enabled,
+            update_check_auto,
+            export_fonts,
+            last_pack_at,
             autostart: parity::get_autostart(),
             import_mode,
         }

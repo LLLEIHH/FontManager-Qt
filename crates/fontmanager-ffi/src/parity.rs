@@ -1053,6 +1053,44 @@ impl FontManagerCore {
         Ok(())
     }
 
+    pub fn change_library_dir(&self, old_dir: &str, new_dir: &str) -> Result<(), String> {
+        let old_clean = old_dir.trim();
+        let new_clean = new_dir.trim();
+        if new_clean.is_empty() || old_clean.eq_ignore_ascii_case(new_clean) {
+            return Ok(());
+        }
+        if !Path::new(new_clean).is_dir() {
+            return Err(format!("目录不存在：{new_clean}"));
+        }
+        {
+            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+            if st
+                .library_dirs
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(new_clean))
+            {
+                st.library_dir = Some(new_clean.to_string());
+                st.library_dir_enabled = true;
+            } else {
+                for item in &mut st.library_dirs {
+                    if item.eq_ignore_ascii_case(old_clean) {
+                        *item = new_clean.to_string();
+                    }
+                }
+                if st
+                    .library_dir
+                    .as_deref()
+                    .is_some_and(|cur| cur.eq_ignore_ascii_case(old_clean))
+                {
+                    st.library_dir = Some(new_clean.to_string());
+                }
+            }
+            store::save(&st)?;
+        }
+        self.restart_watcher_if_enabled();
+        Ok(())
+    }
+
     pub fn remove_library_dir(&self, dir: &str) -> Result<(), String> {
         let clean = dir.trim();
         {

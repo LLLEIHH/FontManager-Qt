@@ -91,8 +91,15 @@ class FontBackend : public QObject {
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
     Q_PROPERTY(QString soundLevel READ soundLevel WRITE setSoundLevel NOTIFY settingsChanged)
     Q_PROPERTY(QString quickbarHotkey READ quickbarHotkey WRITE setQuickbarHotkey NOTIFY settingsChanged)
+    Q_PROPERTY(bool quickbarHotkeyOpens READ quickbarHotkeyOpens WRITE setQuickbarHotkeyOpens NOTIFY settingsChanged)
     Q_PROPERTY(QString textRenderMode READ textRenderMode WRITE setTextRenderMode NOTIFY settingsChanged)
     Q_PROPERTY(QString frameGlow READ frameGlow WRITE setFrameGlow NOTIFY settingsChanged)
+    Q_PROPERTY(QString frameGlowQuick READ frameGlowQuick WRITE setFrameGlowQuick NOTIFY settingsChanged)
+    Q_PROPERTY(bool reduceTransparency READ reduceTransparency WRITE setReduceTransparency NOTIFY settingsChanged)
+    Q_PROPERTY(bool autoTagEnabled READ autoTagEnabled WRITE setAutoTagEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool updateCheckAuto READ updateCheckAuto WRITE setUpdateCheckAuto NOTIFY settingsChanged)
+    Q_PROPERTY(bool exportFonts READ exportFonts WRITE setExportFonts NOTIFY settingsChanged)
+    Q_PROPERTY(QString lastPackAt READ lastPackAt NOTIFY settingsChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY settingsChanged)
     Q_PROPERTY(QString importMode READ importMode WRITE setImportMode NOTIFY settingsChanged)
 
@@ -250,10 +257,23 @@ public:
     void setSoundLevel(const QString &lvl);
     QString quickbarHotkey() const { return m_quickbarHotkey; }
     void setQuickbarHotkey(const QString &hk);
+    bool quickbarHotkeyOpens() const { return m_quickbarHotkeyOpens; }
+    void setQuickbarHotkeyOpens(bool on);
     QString textRenderMode() const { return m_textRenderMode; }
     void setTextRenderMode(const QString &mode);
     QString frameGlow() const { return m_frameGlow; }
     void setFrameGlow(const QString &glow);
+    QString frameGlowQuick() const { return m_frameGlowQuick; }
+    void setFrameGlowQuick(const QString &glow);
+    bool reduceTransparency() const { return m_reduceTransparency; }
+    void setReduceTransparency(bool on);
+    bool autoTagEnabled() const { return m_autoTagEnabled; }
+    void setAutoTagEnabled(bool on);
+    bool updateCheckAuto() const { return m_updateCheckAuto; }
+    void setUpdateCheckAuto(bool on);
+    bool exportFonts() const { return m_exportFonts; }
+    void setExportFonts(bool on);
+    QString lastPackAt() const { return m_lastPackAt; }
     bool autostart() const { return m_autostart; }
     void setAutostart(bool on);
     QString importMode() const { return m_importMode; }
@@ -416,8 +436,11 @@ public:
 
     Q_INVOKABLE void addLibraryDir(const QString &dir);
     Q_INVOKABLE void switchLibraryDir(const QString &dir);
+    Q_INVOKABLE void changeLibraryDir(const QString &oldDir, const QString &newDir);
     Q_INVOKABLE void removeLibraryDir(const QString &dir);
     Q_INVOKABLE void runLabelResync(bool dryRun);
+    Q_INVOKABLE void importLibraryAuto(const QString &srcPath);
+    Q_INVOKABLE void recordExportPackNow();
 
     Q_INVOKABLE void setApiDangerousAllow(const QString &clientId, bool allowed);
     Q_INVOKABLE void playSound(const QString &kind);
@@ -526,8 +549,15 @@ private:
     bool m_reduceMotion = false;
     QString m_soundLevel = QStringLiteral("subtle");
     QString m_quickbarHotkey = QStringLiteral("Alt+`");
+    bool m_quickbarHotkeyOpens = true;
     QString m_textRenderMode = QStringLiteral("freetype");
-    QString m_frameGlow = QStringLiteral("none");
+    QString m_frameGlow = QStringLiteral("accent");
+    QString m_frameGlowQuick = QStringLiteral("accent");
+    bool m_reduceTransparency = false;
+    bool m_autoTagEnabled = true;
+    bool m_updateCheckAuto = true;
+    bool m_exportFonts = false;
+    QString m_lastPackAt;
     bool m_autostart = false;
     QString m_importMode = QStringLiteral("copy");
 

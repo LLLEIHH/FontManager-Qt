@@ -60,14 +60,28 @@ void WindowHelper::applyFrameGlow(QQuickWindow *window, const QString &glowKey, 
     if (!hwnd) {
         return;
     }
-    // DWMWA_BORDER_COLOR (34): COLORREF (0x00BBGGRR) or DWMWA_COLOR_DEFAULT (0xFFFFFFFF)
+    // DWMWA_BORDER_COLOR (34): COLORREF (0x00BBGGRR), DWMWA_COLOR_NONE (0xFFFFFFFE), or DEFAULT (0xFFFFFFFF)
     const DWORD borderAttr = 34;
-    DWORD colorRef = 0xFFFFFFFFu; // DWMWA_COLOR_DEFAULT
+    DWORD colorRef = 0xFFFFFFFFu;
     const QString k = glowKey.trimmed().toLower();
-    if (k == QStringLiteral("subtle") || k == QStringLiteral("silver")) {
-        colorRef = dark ? RGB(110, 110, 120) : RGB(150, 150, 165);
-    } else if (k == QStringLiteral("blue")) {
-        colorRef = RGB(76, 141, 255);
+    if (k == QStringLiteral("none")) {
+        colorRef = 0xFFFFFFFEu; // DWMWA_COLOR_NONE
+    } else if (k == QStringLiteral("accent") || k == QStringLiteral("blue")) {
+        colorRef = dark ? RGB(76, 141, 255) : RGB(37, 99, 235);
+    } else if (k == QStringLiteral("#141412")) {
+        colorRef = RGB(20, 20, 18);
+    } else if (k == QStringLiteral("#ffffff")) {
+        colorRef = RGB(255, 255, 255);
+    } else if (k == QStringLiteral("#8a8a86") || k == QStringLiteral("subtle") || k == QStringLiteral("silver")) {
+        colorRef = RGB(138, 138, 134);
+    } else if (k.startsWith(QLatin1Char('#')) && k.size() == 7) {
+        bool okR = false, okG = false, okB = false;
+        const int r = k.mid(1, 2).toInt(&okR, 16);
+        const int g = k.mid(3, 2).toInt(&okG, 16);
+        const int b = k.mid(5, 2).toInt(&okB, 16);
+        if (okR && okG && okB) {
+            colorRef = RGB(r, g, b);
+        }
     } else if (k == QStringLiteral("green")) {
         colorRef = RGB(74, 222, 128);
     } else if (k == QStringLiteral("amber")) {

@@ -1,5 +1,6 @@
 #include "FontBackend.h"
 
+#include <QDate>
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QPointer>
@@ -581,6 +582,20 @@ void FontBackend::switchLibraryDir(const QString &dir) {
     }
 }
 
+void FontBackend::changeLibraryDir(const QString &oldDir, const QString &newDir) {
+    if (newDir.trimmed().isEmpty() || oldDir.compare(newDir, Qt::CaseInsensitive) == 0) return;
+    try {
+        const std::string o = oldDir.toStdString();
+        const std::string n = newDir.toStdString();
+        change_library_dir(*m_core, rust::Str(o.data(), o.size()), rust::Str(n.data(), n.size()));
+        refreshSettings();
+        startScan();
+        emit toast(QStringLiteral("字体库地址已更新：") + newDir, QStringLiteral("success"));
+    } catch (const std::exception &ex) {
+        emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
 void FontBackend::removeLibraryDir(const QString &dir) {
     if (dir.trimmed().isEmpty()) return;
     try {
@@ -724,6 +739,17 @@ void FontBackend::setQuickbarHotkey(const QString &hk) {
     }
 }
 
+void FontBackend::setQuickbarHotkeyOpens(bool on) {
+    if (m_quickbarHotkeyOpens == on) return;
+    try {
+        set_bool_pref(*m_core, rust::Str("quickbarHotkeyOpens"), on);
+        m_quickbarHotkeyOpens = on;
+        emit settingsChanged();
+    } catch (const std::exception &ex) {
+        emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
 void FontBackend::setTextRenderMode(const QString &mode) {
     const QString norm = (mode == QStringLiteral("curve") || mode == QStringLiteral("sdf"))
         ? mode
@@ -741,7 +767,7 @@ void FontBackend::setTextRenderMode(const QString &mode) {
 }
 
 void FontBackend::setFrameGlow(const QString &glow) {
-    const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("none") : glow.trimmed().toLower();
+    const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("accent") : glow.trimmed().toLower();
     if (m_frameGlow == clean) return;
     try {
         const std::string s = clean.toStdString();
@@ -750,6 +776,93 @@ void FontBackend::setFrameGlow(const QString &glow) {
         emit settingsChanged();
     } catch (const std::exception &ex) {
         emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setFrameGlowQuick(const QString &glow) {
+    const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("accent") : glow.trimmed().toLower();
+    if (m_frameGlowQuick == clean) return;
+    try {
+        const std::string s = clean.toStdString();
+        set_string_pref(*m_core, rust::Str("frameGlowQuick"), rust::Str(s.data(), s.size()));
+        m_frameGlowQuick = clean;
+        emit settingsChanged();
+    } catch (const std::exception &ex) {
+        emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setReduceTransparency(bool on) {
+    if (m_reduceTransparency == on) return;
+    try {
+        set_string_pref(
+            *m_core,
+            rust::Str("transparencyPref"),
+            on ? rust::Str("reduced") : rust::Str("full"));
+        m_reduceTransparency = on;
+        emit settingsChanged();
+    } catch (const std::exception &ex) {
+        emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setAutoTagEnabled(bool on) {
+    if (m_autoTagEnabled == on) return;
+    try {
+        set_bool_pref(*m_core, rust::Str("autoTagEnabled"), on);
+        m_autoTagEnabled = on;
+        emit settingsChanged();
+    } catch (const std::exception &ex) {
+        emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setUpdateCheckAuto(bool on) {
+    if (m_updateCheckAuto == on) return;
+    try {
+        set_bool_pref(*m_core, rust::Str("updateCheck"), on);
+        m_updateCheckAuto = on;
+        emit settingsChanged();
+    } catch (const std::exception &ex) {
+        emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::setExportFonts(bool on) {
+    if (m_exportFonts == on) return;
+    try {
+        set_bool_pref(*m_core, rust::Str("exportFonts"), on);
+        m_exportFonts = on;
+        emit settingsChanged();
+    } catch (const std::exception &ex) {
+        emit toast(QString::fromUtf8(ex.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::recordExportPackNow() {
+    const QString ymd = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+    try {
+        const std::string s = ymd.toStdString();
+        set_string_pref(*m_core, rust::Str("lastExportPackAt"), rust::Str(s.data(), s.size()));
+        m_lastPackAt = ymd;
+        emit settingsChanged();
+    } catch (...) {
+    }
+}
+
+void FontBackend::importLibraryAuto(const QString &srcPath) {
+    const QFileInfo fi(srcPath);
+    if (!fi.exists()) {
+        emit toast(QStringLiteral("文件不存在"), QStringLiteral("error"));
+        return;
+    }
+    const QString lower = fi.fileName().toLower();
+    if (lower.endsWith(QStringLiteral(".p-fontmanager"))) {
+        importLibraryPack(fi.absoluteFilePath());
+    } else if (lower.endsWith(QStringLiteral(".s-fontmanager"))) {
+        importSnapshotFile(fi.absoluteFilePath(), QStringLiteral("none"));
+    } else {
+        importCurationJson(fi.absoluteFilePath());
     }
 }
 

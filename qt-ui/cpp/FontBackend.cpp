@@ -1050,8 +1050,15 @@ void FontBackend::refreshSettings() {
     m_reduceMotion = s.reduce_motion;
     m_soundLevel = toQString(s.sound_level);
     m_quickbarHotkey = toQString(s.quickbar_hotkey);
+    m_quickbarHotkeyOpens = s.quickbar_hotkey_opens;
     m_textRenderMode = toQString(s.text_render_mode);
     m_frameGlow = toQString(s.frame_glow);
+    m_frameGlowQuick = toQString(s.frame_glow_quick);
+    m_reduceTransparency = s.reduce_transparency;
+    m_autoTagEnabled = s.auto_tag_enabled;
+    m_updateCheckAuto = s.update_check_auto;
+    m_exportFonts = s.export_fonts;
+    m_lastPackAt = toQString(s.last_pack_at);
     m_autostart = s.autostart;
     m_importMode = toQString(s.import_mode);
 

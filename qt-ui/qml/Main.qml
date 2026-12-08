@@ -273,6 +273,9 @@ ApplicationWindow {
             win.requestActivate()
         }
         function onToggleQuickBarRequested() {
+            if (!Backend.quickbarHotkeyOpens && win.active && !win.standaloneQuickBarOpen) {
+                return
+            }
             win.standaloneQuickBarOpen = !win.standaloneQuickBarOpen
         }
         function onRescanRequested() { Backend.startScan() }

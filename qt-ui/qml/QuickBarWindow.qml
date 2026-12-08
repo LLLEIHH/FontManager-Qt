@@ -34,8 +34,13 @@ Window {
         anchors.fill: parent
         radius: Theme.radius
         color: Theme.panelBg
-        border.width: Theme.hairline()
-        border.color: Theme.accent
+        border.width: Backend.frameGlowQuick === "none" ? 0 : Theme.hairline()
+        border.color: {
+            var g = (Backend.frameGlowQuick || "accent").toLowerCase()
+            if (g === "accent" || g === "blue") return Theme.blueAccent
+            if (g === "none") return "transparent"
+            return g.indexOf("#") === 0 ? g : Theme.accent
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -48,7 +53,7 @@ Window {
                 spacing: Theme.dp(8)
 
                 Text {
-                    text: "速览选字 (Alt+`)"
+                    text: "速览选字 (" + Backend.quickbarHotkey + ")"
                     color: Theme.textPrimary
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fs(13)

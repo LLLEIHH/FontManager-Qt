@@ -211,8 +211,15 @@ pub mod ffi {
         reduce_motion: bool,
         sound_level: String,
         quickbar_hotkey: String,
+        quickbar_hotkey_opens: bool,
         text_render_mode: String,
         frame_glow: String,
+        frame_glow_quick: String,
+        reduce_transparency: bool,
+        auto_tag_enabled: bool,
+        update_check_auto: bool,
+        export_fonts: bool,
+        last_pack_at: String,
         autostart: bool,
         import_mode: String,
     }
@@ -586,6 +593,7 @@ pub mod ffi {
         fn set_library_dir_enabled(core: &FontManagerCore, enabled: bool) -> Result<()>;
         fn add_library_dir(core: &FontManagerCore, dir: &str) -> Result<()>;
         fn switch_library_dir(core: &FontManagerCore, dir: &str) -> Result<()>;
+        fn change_library_dir(core: &FontManagerCore, old_dir: &str, new_dir: &str) -> Result<()>;
         fn remove_library_dir(core: &FontManagerCore, dir: &str) -> Result<()>;
         fn resync_library_labels(
             core: &FontManagerCore,
@@ -1169,6 +1177,14 @@ fn add_library_dir(core: &FontManagerCore, dir: &str) -> Result<(), String> {
 
 fn switch_library_dir(core: &FontManagerCore, dir: &str) -> Result<(), String> {
     core.switch_library_dir(dir)
+}
+
+fn change_library_dir(
+    core: &FontManagerCore,
+    old_dir: &str,
+    new_dir: &str,
+) -> Result<(), String> {
+    core.change_library_dir(old_dir, new_dir)
 }
 
 fn remove_library_dir(core: &FontManagerCore, dir: &str) -> Result<(), String> {
