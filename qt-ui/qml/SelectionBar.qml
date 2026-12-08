@@ -1,0 +1,239 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Rectangle {
+    id: bar
+    visible: Backend.selectionCount > 0
+    height: Theme.dp(46)
+    radius: Theme.radius
+    color: Theme.panelBg
+    border.width: Theme.hairline()
+    border.color: Theme.borderHover
+
+    property bool tagPromptOpen: false
+    property bool colPromptOpen: false
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: Theme.dp(14)
+        anchors.rightMargin: Theme.dp(14)
+        spacing: Theme.dp(8)
+
+        Text {
+            text: "已选中 " + Backend.selectionCount + " 个字族"
+            color: Theme.textPrimary
+            font.family: Theme.fontUi
+            font.pixelSize: Theme.fs(12)
+            font.weight: Font.DemiBold
+        }
+
+        // Bulk Activate
+        Rectangle {
+            height: Theme.ctlSmH
+            width: actTxt.implicitWidth + Theme.dp(16)
+            radius: Theme.radiusSm
+            color: Theme.e2
+            border.width: Theme.hairline()
+            border.color: Theme.borderHover
+            Text {
+                id: actTxt
+                anchors.centerIn: parent
+                text: "批量启用"
+                color: Theme.activeGreen
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !Backend.busy
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Backend.bulkSetSelectedActive(true)
+            }
+        }
+
+        // Bulk Deactivate
+        Rectangle {
+            height: Theme.ctlSmH
+            width: deactTxt.implicitWidth + Theme.dp(16)
+            radius: Theme.radiusSm
+            color: Theme.e2
+            border.width: Theme.hairline()
+            border.color: Theme.border
+            Text {
+                id: deactTxt
+                anchors.centerIn: parent
+                text: "批量停用"
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !Backend.busy
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Backend.bulkSetSelectedActive(false)
+            }
+        }
+
+        // Inline Bulk Tag Input
+        Rectangle {
+            visible: bar.tagPromptOpen
+            width: Theme.dp(120)
+            height: Theme.ctlSmH
+            radius: Theme.radiusSm
+            color: Theme.e1
+            border.width: Theme.hairline()
+            border.color: Theme.accent
+            TextInput {
+                id: bulkTagInput
+                anchors.fill: parent
+                anchors.leftMargin: Theme.dp(6)
+                anchors.rightMargin: Theme.dp(6)
+                verticalAlignment: TextInput.AlignVCenter
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+                onAccepted: {
+                    if (text.trim()) {
+                        Backend.addTagToSelected(text.trim())
+                        text = ""
+                        bar.tagPromptOpen = false
+                    }
+                }
+                Text {
+                    visible: !parent.text
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "输入标签回车..."
+                    color: Theme.textTertiary
+                    font: parent.font
+                }
+            }
+        }
+
+        Rectangle {
+            height: Theme.ctlSmH
+            width: tagBtnTxt.implicitWidth + Theme.dp(14)
+            radius: Theme.radiusSm
+            color: bar.tagPromptOpen ? Theme.e3 : Theme.e1
+            border.width: Theme.hairline()
+            border.color: Theme.border
+            Text {
+                id: tagBtnTxt
+                anchors.centerIn: parent
+                text: "+ 标签"
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    bar.tagPromptOpen = !bar.tagPromptOpen
+                    bar.colPromptOpen = false
+                    if (bar.tagPromptOpen) bulkTagInput.forceActiveFocus()
+                }
+            }
+        }
+
+        // Inline Add to Collection Input
+        Rectangle {
+            visible: bar.colPromptOpen
+            width: Theme.dp(120)
+            height: Theme.ctlSmH
+            radius: Theme.radiusSm
+            color: Theme.e1
+            border.width: Theme.hairline()
+            border.color: Theme.accent
+            TextInput {
+                id: bulkColInput
+                anchors.fill: parent
+                anchors.leftMargin: Theme.dp(6)
+                anchors.rightMargin: Theme.dp(6)
+                verticalAlignment: TextInput.AlignVCenter
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+                onAccepted: {
+                    if (text.trim()) {
+                        Backend.addSelectedToCollection(text.trim())
+                        text = ""
+                        bar.colPromptOpen = false
+                    }
+                }
+                Text {
+                    visible: !parent.text
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "分组名回车..."
+                    color: Theme.textTertiary
+                    font: parent.font
+                }
+            }
+        }
+
+        Rectangle {
+            height: Theme.ctlSmH
+            width: colBtnTxt.implicitWidth + Theme.dp(14)
+            radius: Theme.radiusSm
+            color: bar.colPromptOpen ? Theme.e3 : Theme.e1
+            border.width: Theme.hairline()
+            border.color: Theme.border
+            Text {
+                id: colBtnTxt
+                anchors.centerIn: parent
+                text: "+ 分组"
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    bar.colPromptOpen = !bar.colPromptOpen
+                    bar.tagPromptOpen = false
+                    if (bar.colPromptOpen) bulkColInput.forceActiveFocus()
+                }
+            }
+        }
+
+        // Bulk Trash
+        Rectangle {
+            height: Theme.ctlSmH
+            width: trashBtnTxt.implicitWidth + Theme.dp(14)
+            radius: Theme.radiusSm
+            color: Theme.e1
+            border.width: Theme.hairline()
+            border.color: Theme.expiryRed
+            Text {
+                id: trashBtnTxt
+                anchors.centerIn: parent
+                text: "移入回收站"
+                color: Theme.expiryRed
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !Backend.busy
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Backend.trashSelected()
+            }
+        }
+
+        // Clear selection
+        Text {
+            text: "取消"
+            color: Theme.textSecondary
+            font.family: Theme.fontUi
+            font.pixelSize: Theme.fs(11)
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -Theme.dp(4)
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Backend.clearSelection()
+            }
+        }
+    }
+}

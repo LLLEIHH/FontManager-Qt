@@ -31,6 +31,7 @@ public:
         AllActiveRole,
         AnyActiveRole,
         FavoriteRole,
+        RatingRole,
         IsVariableRole,
         PrimaryFaceIdRole,
         PrimaryPathRole,
@@ -46,6 +47,7 @@ public:
 
     void reload();
     void notifyFamilyMutated(const QString &familyName);
+    QStringList allFilteredNames() const;
 
 signals:
     void countChanged();

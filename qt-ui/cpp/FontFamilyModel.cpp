@@ -51,6 +51,8 @@ QVariant FontFamilyModel::data(const QModelIndex &index, int role) const {
         return item.any_active;
     case FavoriteRole:
         return item.favorite;
+    case RatingRole:
+        return static_cast<int>(item.rating);
     case IsVariableRole:
         return item.is_variable;
     case PrimaryFaceIdRole:
@@ -85,6 +87,7 @@ QHash<int, QByteArray> FontFamilyModel::roleNames() const {
         {AllActiveRole, "allActive"},
         {AnyActiveRole, "anyActive"},
         {FavoriteRole, "favorite"},
+        {RatingRole, "rating"},
         {IsVariableRole, "isVariable"},
         {PrimaryFaceIdRole, "primaryFaceId"},
         {PrimaryPathRole, "primaryPath"},
@@ -112,6 +115,19 @@ void FontFamilyModel::notifyFamilyMutated(const QString &familyName) {
             return;
         }
     }
+}
+
+QStringList FontFamilyModel::allFilteredNames() const {
+    QStringList out;
+    if (!m_core || m_cachedCount <= 0) {
+        return out;
+    }
+    out.reserve(m_cachedCount);
+    for (int i = 0; i < m_cachedCount; ++i) {
+        const FamilyRowDto row = get_family_row(*m_core, static_cast<uint32_t>(i));
+        out.push_back(toQString(row.name));
+    }
+    return out;
 }
 
 } // namespace zfm

@@ -1,6 +1,7 @@
 //! C++ / Qt 6 `cxx` bridge exposing `fontmanager-core` and the 4K Rust rasterizer.
 
 mod engine;
+mod i18n;
 mod raster;
 
 pub use engine::FontManagerCore;
@@ -49,6 +50,7 @@ pub mod ffi {
         all_active: bool,
         any_active: bool,
         favorite: bool,
+        rating: u8,
         is_variable: bool,
         primary_face_id: String,
         primary_path: String,
@@ -57,9 +59,25 @@ pub mod ffi {
     }
 
     #[derive(Default)]
+    struct FamilyDetailMetaDto {
+        family: String,
+        rating: u8,
+        favorite: bool,
+        note: String,
+        copyright: String,
+        copyright_class: String,
+        license: String,
+        license_note: String,
+        foundry: String,
+        tags: Vec<String>,
+        collections: Vec<String>,
+    }
+
+    #[derive(Default)]
     struct FilterQueryDto {
         search: String,
         classification: String,
+        copyright_filter: String,
         nav_mode: String,
         sort_by: String,
     }
@@ -71,6 +89,8 @@ pub mod ffi {
         total_faces: u32,
         active_families: u32,
         favorite_families: u32,
+        trash_count: u32,
+        snapshot_count: u32,
         cache_bytes: u64,
         cache_limit_bytes: u64,
         process_rss_bytes: u64,
@@ -90,6 +110,44 @@ pub mod ffi {
         count: u32,
     }
 
+    #[derive(Default)]
+    struct SnapshotSummaryDto {
+        name: String,
+        created_at: u64,
+        entry_count: u32,
+    }
+
+    #[derive(Default)]
+    struct TrashEntryDto {
+        id: String,
+        original_path: String,
+        trashed_path: String,
+        family: String,
+        trashed_at: u64,
+    }
+
+    #[derive(Default)]
+    struct ApplyReportDto {
+        name: String,
+        activated: u32,
+        deactivated: u32,
+        missing: u32,
+    }
+
+    #[derive(Default)]
+    struct ImportReportDto {
+        installed_count: u32,
+        duplicate_count: u32,
+        error_count: u32,
+        summary: String,
+    }
+
+    #[derive(Default)]
+    struct LocaleOptionDto {
+        code: String,
+        label: String,
+    }
+
     extern "Rust" {
         type FontManagerCore;
 
@@ -100,11 +158,74 @@ pub mod ffi {
         fn filtered_family_count(core: &FontManagerCore) -> u32;
         fn get_family_row(core: &FontManagerCore, index: u32) -> FamilyRowDto;
         fn get_family_faces(core: &FontManagerCore, family_name: &str) -> Vec<FaceSummaryDto>;
+        fn get_family_detail_meta(core: &FontManagerCore, family_name: &str)
+            -> FamilyDetailMetaDto;
+
         fn set_family_active(core: &FontManagerCore, family_name: &str, active: bool)
             -> Result<bool>;
+        fn set_families_active_bulk(
+            core: &FontManagerCore,
+            families: &[String],
+            active: bool,
+        ) -> Result<u32>;
+        fn set_face_active(core: &FontManagerCore, face_id: &str, active: bool) -> Result<bool>;
         fn set_favorite(core: &FontManagerCore, family_name: &str, favorite: bool) -> Result<bool>;
+        fn set_rating(core: &FontManagerCore, family_name: &str, stars: u8) -> Result<u8>;
+        fn set_family_tags(
+            core: &FontManagerCore,
+            family_name: &str,
+            tags: &[String],
+        ) -> Result<()>;
+        fn add_tag_to_families(
+            core: &FontManagerCore,
+            families: &[String],
+            tag: &str,
+        ) -> Result<u32>;
+        fn set_family_note(core: &FontManagerCore, family_name: &str, note: &str) -> Result<()>;
+
+        // Tags & Collections
         fn list_tags(core: &FontManagerCore) -> Vec<TagCountDto>;
         fn list_collections(core: &FontManagerCore) -> Vec<TagCountDto>;
+        fn create_collection(
+            core: &FontManagerCore,
+            name: &str,
+            families: &[String],
+        ) -> Result<()>;
+        fn add_families_to_collection(
+            core: &FontManagerCore,
+            name: &str,
+            families: &[String],
+        ) -> Result<u32>;
+        fn delete_collection(core: &FontManagerCore, name: &str) -> Result<()>;
+        fn apply_collection(
+            core: &FontManagerCore,
+            name: &str,
+            merge: bool,
+        ) -> Result<ApplyReportDto>;
+
+        // Snapshots
+        fn list_snapshots(core: &FontManagerCore) -> Vec<SnapshotSummaryDto>;
+        fn create_snapshot(core: &FontManagerCore, name: &str) -> Result<u32>;
+        fn delete_snapshot(core: &FontManagerCore, name: &str) -> Result<()>;
+        fn apply_snapshot(
+            core: &FontManagerCore,
+            name: &str,
+            merge: bool,
+        ) -> Result<ApplyReportDto>;
+
+        // Trash & Import
+        fn list_trash(core: &FontManagerCore) -> Vec<TrashEntryDto>;
+        fn trash_families(core: &FontManagerCore, families: &[String]) -> Result<u32>;
+        fn restore_trash_entry(core: &FontManagerCore, entry_id: &str) -> Result<bool>;
+        fn delete_trash_entry(core: &FontManagerCore, entry_id: &str) -> Result<()>;
+        fn empty_trash(core: &FontManagerCore) -> Result<()>;
+        fn import_font_paths(
+            core: &FontManagerCore,
+            paths: &[String],
+            mode: &str,
+        ) -> Result<ImportReportDto>;
+
+        // Stats & 4K Rasterizer
         fn library_stats(core: &FontManagerCore) -> LibraryStatsDto;
         #[allow(clippy::too_many_arguments)]
         fn render_preview_rgba(
@@ -124,10 +245,17 @@ pub mod ffi {
             face_id: &str,
             max_count: u32,
         ) -> Vec<u32>;
+
+        // Preferences & 9-language i18n
         fn get_ui_scale_pref(core: &FontManagerCore) -> f64;
         fn set_ui_scale_pref(core: &FontManagerCore, scale: f64) -> Result<()>;
         fn get_theme_pref(core: &FontManagerCore) -> String;
         fn set_theme_pref(core: &FontManagerCore, theme: &str) -> Result<()>;
+        fn get_locale_pref(core: &FontManagerCore) -> String;
+        fn set_locale_pref(core: &FontManagerCore, locale: &str) -> Result<()>;
+        fn available_locales() -> Vec<LocaleOptionDto>;
+        fn translate_key(locale: &str, key: &str) -> String;
+        fn locale_bundle_json(locale: &str) -> String;
     }
 }
 
@@ -159,12 +287,55 @@ fn get_family_faces(core: &FontManagerCore, family_name: &str) -> Vec<ffi::FaceS
     core.get_family_faces(family_name)
 }
 
+fn get_family_detail_meta(
+    core: &FontManagerCore,
+    family_name: &str,
+) -> ffi::FamilyDetailMetaDto {
+    core.get_family_detail_meta(family_name)
+}
+
 fn set_family_active(core: &FontManagerCore, family_name: &str, active: bool) -> Result<bool, String> {
     core.set_family_active(family_name, active)
 }
 
+fn set_families_active_bulk(
+    core: &FontManagerCore,
+    families: &[String],
+    active: bool,
+) -> Result<u32, String> {
+    core.set_families_active_bulk(families, active)
+}
+
+fn set_face_active(core: &FontManagerCore, face_id: &str, active: bool) -> Result<bool, String> {
+    core.set_face_active(face_id, active)
+}
+
 fn set_favorite(core: &FontManagerCore, family_name: &str, favorite: bool) -> Result<bool, String> {
     core.set_favorite(family_name, favorite)
+}
+
+fn set_rating(core: &FontManagerCore, family_name: &str, stars: u8) -> Result<u8, String> {
+    core.set_rating(family_name, stars)
+}
+
+fn set_family_tags(
+    core: &FontManagerCore,
+    family_name: &str,
+    tags: &[String],
+) -> Result<(), String> {
+    core.set_family_tags(family_name, tags)
+}
+
+fn add_tag_to_families(
+    core: &FontManagerCore,
+    families: &[String],
+    tag: &str,
+) -> Result<u32, String> {
+    core.add_tag_to_families(families, tag)
+}
+
+fn set_family_note(core: &FontManagerCore, family_name: &str, note: &str) -> Result<(), String> {
+    core.set_family_note(family_name, note)
 }
 
 fn list_tags(core: &FontManagerCore) -> Vec<ffi::TagCountDto> {
@@ -173,6 +344,82 @@ fn list_tags(core: &FontManagerCore) -> Vec<ffi::TagCountDto> {
 
 fn list_collections(core: &FontManagerCore) -> Vec<ffi::TagCountDto> {
     core.list_collections()
+}
+
+fn create_collection(
+    core: &FontManagerCore,
+    name: &str,
+    families: &[String],
+) -> Result<(), String> {
+    core.create_collection(name, families)
+}
+
+fn add_families_to_collection(
+    core: &FontManagerCore,
+    name: &str,
+    families: &[String],
+) -> Result<u32, String> {
+    core.add_families_to_collection(name, families)
+}
+
+fn delete_collection(core: &FontManagerCore, name: &str) -> Result<(), String> {
+    core.delete_collection(name)
+}
+
+fn apply_collection(
+    core: &FontManagerCore,
+    name: &str,
+    merge: bool,
+) -> Result<ffi::ApplyReportDto, String> {
+    core.apply_collection(name, merge)
+}
+
+fn list_snapshots(core: &FontManagerCore) -> Vec<ffi::SnapshotSummaryDto> {
+    core.list_snapshots()
+}
+
+fn create_snapshot(core: &FontManagerCore, name: &str) -> Result<u32, String> {
+    core.create_snapshot(name)
+}
+
+fn delete_snapshot(core: &FontManagerCore, name: &str) -> Result<(), String> {
+    core.delete_snapshot(name)
+}
+
+fn apply_snapshot(
+    core: &FontManagerCore,
+    name: &str,
+    merge: bool,
+) -> Result<ffi::ApplyReportDto, String> {
+    core.apply_snapshot(name, merge)
+}
+
+fn list_trash(core: &FontManagerCore) -> Vec<ffi::TrashEntryDto> {
+    core.list_trash()
+}
+
+fn trash_families(core: &FontManagerCore, families: &[String]) -> Result<u32, String> {
+    core.trash_families(families)
+}
+
+fn restore_trash_entry(core: &FontManagerCore, entry_id: &str) -> Result<bool, String> {
+    core.restore_trash_entry(entry_id)
+}
+
+fn delete_trash_entry(core: &FontManagerCore, entry_id: &str) -> Result<(), String> {
+    core.delete_trash_entry(entry_id)
+}
+
+fn empty_trash(core: &FontManagerCore) -> Result<(), String> {
+    core.empty_trash()
+}
+
+fn import_font_paths(
+    core: &FontManagerCore,
+    paths: &[String],
+    mode: &str,
+) -> Result<ffi::ImportReportDto, String> {
+    core.import_font_paths(paths, mode)
 }
 
 fn library_stats(core: &FontManagerCore) -> ffi::LibraryStatsDto {
@@ -227,4 +474,30 @@ fn get_theme_pref(core: &FontManagerCore) -> String {
 
 fn set_theme_pref(core: &FontManagerCore, theme: &str) -> Result<(), String> {
     core.set_theme_pref(theme)
+}
+
+fn get_locale_pref(core: &FontManagerCore) -> String {
+    core.get_locale_pref()
+}
+
+fn set_locale_pref(core: &FontManagerCore, locale: &str) -> Result<(), String> {
+    core.set_locale_pref(locale)
+}
+
+fn available_locales() -> Vec<ffi::LocaleOptionDto> {
+    i18n::SUPPORTED_LOCALES
+        .iter()
+        .map(|&(code, label)| ffi::LocaleOptionDto {
+            code: code.to_string(),
+            label: label.to_string(),
+        })
+        .collect()
+}
+
+fn translate_key(locale: &str, key: &str) -> String {
+    i18n::translate(locale, key)
+}
+
+fn locale_bundle_json(locale: &str) -> String {
+    i18n::locale_json(locale)
 }

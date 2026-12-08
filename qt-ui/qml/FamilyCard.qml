@@ -21,30 +21,70 @@ Rectangle {
     property int previewSize: 32
     property bool selected: false
 
+    property bool multiChecked: {
+        var _c = Backend.selectionCount
+        return Backend.isSelected(card.familyName)
+    }
+
     signal clickedFamily(string name)
 
     radius: Theme.radius
-    color: selected ? Theme.e3 : (hoverArea.containsMouse ? Theme.e2 : Theme.e1)
+    color: selected ? Theme.e3 : (multiChecked ? Theme.accentSoft : (hoverArea.containsMouse ? Theme.e2 : Theme.e1))
     border.width: Theme.hairline()
-    border.color: selected ? Theme.accent : (hoverArea.containsMouse ? Theme.borderHover : Theme.border)
+    border.color: selected ? Theme.accent : (multiChecked ? Theme.borderHover : (hoverArea.containsMouse ? Theme.borderHover : Theme.border))
 
     MouseArea {
         id: hoverArea
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: card.clickedFamily(card.familyName)
+        onClicked: function(mouse) {
+            if (mouse.modifiers & Qt.ControlModifier) {
+                Backend.toggleSelect(card.familyName)
+            } else {
+                card.clickedFamily(card.familyName)
+            }
+        }
     }
 
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.dp(14)
-        spacing: Theme.dp(10)
+        spacing: Theme.dp(8)
 
         // Card Header
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.dp(6)
+
+            // Multi-select checkbox
+            Rectangle {
+                width: Theme.dp(16)
+                height: Theme.dp(16)
+                radius: Theme.dp(3)
+                color: card.multiChecked ? Theme.accent : "transparent"
+                border.width: Theme.hairline()
+                border.color: card.multiChecked ? Theme.accent : Theme.borderHover
+                opacity: (card.multiChecked || hoverArea.containsMouse || Backend.selectionCount > 0) ? 1.0 : 0.35
+
+                Text {
+                    visible: card.multiChecked
+                    anchors.centerIn: parent
+                    text: "✓"
+                    color: Theme.canvas
+                    font.pixelSize: Theme.fs(10)
+                    font.weight: Font.Bold
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -Theme.dp(4)
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: function(mouse) {
+                        mouse.accepted = true
+                        Backend.toggleSelect(card.familyName)
+                    }
+                }
+            }
 
             Text {
                 text: card.displayName
@@ -90,6 +130,15 @@ Rectangle {
                     font.pixelSize: Theme.fs(9)
                     font.weight: Font.DemiBold
                 }
+            }
+
+            // Copyright badge
+            Text {
+                text: card.copyrightClass === "free" ? "免费"
+                      : (card.copyrightClass === "paid" ? "收费" : "未知")
+                color: card.copyrightClass === "free" ? Theme.activeGreen : Theme.textTertiary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(10)
             }
 
             // Style count
@@ -167,7 +216,6 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 asynchronous: true
-                // Rust maintains the strictly byte-capped LRU cache; disable duplicate QML cache.
                 cache: false
                 fillMode: Image.Pad
                 smooth: false
@@ -184,7 +232,6 @@ Rectangle {
                 }
             }
 
-            // Subtle loading skeleton while async Rust rasterizer renders
             Rectangle {
                 visible: previewImg.status === Image.Loading
                 anchors.left: parent.left
@@ -193,6 +240,30 @@ Rectangle {
                 height: Math.max(Theme.dp(18), card.previewSize * 0.65)
                 radius: Theme.dp(4)
                 color: Theme.e2
+            }
+        }
+
+        // Inline tags strip (if any)
+        Flow {
+            visible: card.tags && card.tags.length > 0
+            Layout.fillWidth: true
+            spacing: Theme.dp(4)
+            Repeater {
+                model: card.tags ? card.tags.slice(0, 6) : []
+                delegate: Rectangle {
+                    height: Theme.dp(17)
+                    width: tLbl.implicitWidth + Theme.dp(10)
+                    radius: Theme.dp(4)
+                    color: Theme.e2
+                    Text {
+                        id: tLbl
+                        anchors.centerIn: parent
+                        text: "#" + modelData
+                        color: Theme.textSecondary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(9)
+                    }
+                }
             }
         }
     }

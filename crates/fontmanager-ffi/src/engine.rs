@@ -1,15 +1,19 @@
 //! Single-source-of-truth FontManager runtime state exposed to Qt 6 via `cxx`.
 
 use crate::ffi::{
-    FaceSummaryDto, FamilyRowDto, FilterQueryDto, LibraryStatsDto, RasterImageDto, TagCountDto,
-    VariationAxisDto,
+    ApplyReportDto, FaceSummaryDto, FamilyDetailMetaDto, FamilyRowDto, FilterQueryDto,
+    ImportReportDto, LibraryStatsDto, RasterImageDto, SnapshotSummaryDto, TagCountDto,
+    TrashEntryDto, VariationAxisDto,
 };
+use crate::i18n;
 use crate::raster::{rasterize_text, PreviewCache, RasterKey, DEFAULT_CACHE_LIMIT_BYTES};
+use fontmanager_core::event::NullEventSink;
 use fontmanager_core::font_types::{Classification, FontFace, FontFormat, FontSource};
 use fontmanager_core::services::scan::{scan_library, ScanSink};
+use fontmanager_core::services::snapshot::ApplyMode;
 use fontmanager_core::store::{self, Store};
-use fontmanager_core::{activation, services};
-use std::collections::{BTreeMap, HashMap};
+use fontmanager_core::{activation, installer, scanner, services};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::sync::{Arc, Mutex, RwLock};
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -53,6 +57,7 @@ impl Default for IndexState {
             query: FilterQueryDto {
                 search: String::new(),
                 classification: String::new(),
+                copyright_filter: String::new(),
                 nav_mode: "all".into(),
                 sort_by: "name".into(),
             },
@@ -156,6 +161,7 @@ impl FontManagerCore {
             idx.query = FilterQueryDto {
                 search: query.search.clone(),
                 classification: query.classification.clone(),
+                copyright_filter: query.copyright_filter.clone(),
                 nav_mode: query.nav_mode.clone(),
                 sort_by: query.sort_by.clone(),
             };
@@ -164,20 +170,27 @@ impl FontManagerCore {
     }
 
     fn recompute_filter(&self) -> u32 {
-        let (favorites, tags, collections) = {
+        let (favorites, tags, collections, snapshots) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
             (
                 st.favorites.clone(),
                 st.tags.clone(),
                 st.collections.clone(),
+                st.snapshots.clone(),
             )
         };
 
         let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
         let search = idx.query.search.trim().to_lowercase();
         let cls = idx.query.classification.trim().to_lowercase();
+        let cpy = idx.query.copyright_filter.trim().to_lowercase();
         let nav = idx.query.nav_mode.trim().to_string();
         let sort_by = idx.query.sort_by.trim().to_string();
+
+        let snap_families: Option<HashSet<String>> = nav
+            .strip_prefix("snapshot:")
+            .and_then(|name| snapshots.iter().find(|s| s.name == name))
+            .map(|s| s.entries.iter().map(|e| e.family.clone()).collect());
 
         let mut out: Vec<usize> = idx
             .families
@@ -185,6 +198,9 @@ impl FontManagerCore {
             .enumerate()
             .filter(|(_, fam)| {
                 if !cls.is_empty() && fam.classification != cls {
+                    return false;
+                }
+                if !cpy.is_empty() && fam.copyright_class.to_lowercase() != cpy {
                     return false;
                 }
                 let nav_ok = match nav.as_str() {
@@ -201,6 +217,10 @@ impl FontManagerCore {
                             collections
                                 .get(col)
                                 .is_some_and(|list| list.iter().any(|f| f == &fam.name))
+                        } else if other.starts_with("snapshot:") {
+                            snap_families
+                                .as_ref()
+                                .is_some_and(|set| set.contains(&fam.name))
                         } else {
                             true
                         }
@@ -269,10 +289,18 @@ impl FontManagerCore {
             .count() as u32;
         let face_count = fam.face_indices.len() as u32;
 
-        let (favorite, tags) = {
+        let (favorite, rating, tags) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+            let r = st
+                .prefs
+                .get("ratings")
+                .and_then(|v| v.get(&fam.name))
+                .and_then(|v| v.as_u64())
+                .map(|v| v.min(5) as u8)
+                .unwrap_or(0);
             (
                 st.favorites.contains(&fam.name),
+                r,
                 st.tags.get(&fam.name).cloned().unwrap_or_default(),
             )
         };
@@ -289,6 +317,7 @@ impl FontManagerCore {
             all_active: face_count > 0 && active_count == face_count,
             any_active: active_count > 0,
             favorite,
+            rating,
             is_variable: fam.is_variable,
             primary_face_id: primary.id.clone(),
             primary_path: primary.path.clone(),
@@ -338,26 +367,101 @@ impl FontManagerCore {
             .collect()
     }
 
+    pub fn get_family_detail_meta(&self, family_name: &str) -> FamilyDetailMetaDto {
+        let primary = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            idx.families
+                .iter()
+                .find(|f| f.name == family_name)
+                .map(|fam| idx.faces[fam.primary_face_idx].clone())
+        };
+        let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+        let rating = st
+            .prefs
+            .get("ratings")
+            .and_then(|v| v.get(family_name))
+            .and_then(|v| v.as_u64())
+            .map(|v| v.min(5) as u8)
+            .unwrap_or(0);
+        let favorite = st.favorites.contains(family_name);
+        let note = st.notes.get(family_name).cloned().unwrap_or_default();
+        let tags = st.tags.get(family_name).cloned().unwrap_or_default();
+        let mut collections: Vec<String> = st
+            .collections
+            .iter()
+            .filter_map(|(k, v)| {
+                if v.iter().any(|f| f == family_name) {
+                    Some(k.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        collections.sort();
+
+        FamilyDetailMetaDto {
+            family: family_name.to_string(),
+            rating,
+            favorite,
+            note,
+            copyright: primary
+                .as_ref()
+                .and_then(|f| f.copyright.clone())
+                .unwrap_or_default(),
+            copyright_class: primary
+                .as_ref()
+                .and_then(|f| f.copyright_class.clone())
+                .unwrap_or_else(|| "unknown".into()),
+            license: primary
+                .as_ref()
+                .and_then(|f| f.license.clone())
+                .unwrap_or_default(),
+            license_note: primary
+                .as_ref()
+                .and_then(|f| f.license_note.clone())
+                .unwrap_or_default(),
+            foundry: primary
+                .as_ref()
+                .and_then(|f| f.foundry.clone())
+                .unwrap_or_default(),
+            tags,
+            collections,
+        }
+    }
+
     pub fn set_family_active(&self, family_name: &str, active: bool) -> Result<bool, String> {
+        let count = self.set_families_active_bulk(&[family_name.to_string()], active)?;
+        Ok(count > 0)
+    }
+
+    pub fn set_families_active_bulk(
+        &self,
+        families: &[String],
+        active: bool,
+    ) -> Result<u32, String> {
+        let fam_set: HashSet<&str> = families.iter().map(|s| s.as_str()).collect();
+        if fam_set.is_empty() {
+            return Ok(0);
+        }
+        let mut seen = HashSet::new();
         let paths: Vec<String> = {
             let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
-            let Some(fam) = idx.families.iter().find(|f| f.name == family_name) else {
-                return Ok(false);
-            };
-            fam.face_indices
-                .iter()
-                .filter_map(|&fi| {
+            let mut out = Vec::new();
+            for fam in &idx.families {
+                if !fam_set.contains(fam.name.as_str()) {
+                    continue;
+                }
+                for &fi in &fam.face_indices {
                     let f = &idx.faces[fi];
-                    if f.deactivatable || active {
-                        Some(f.path.clone())
-                    } else {
-                        None
+                    if (f.deactivatable || active) && seen.insert(f.path.clone()) {
+                        out.push(f.path.clone());
                     }
-                })
-                .collect()
+                }
+            }
+            out
         };
         if paths.is_empty() {
-            return Ok(false);
+            return Ok(0);
         }
 
         let failed = {
@@ -367,29 +471,89 @@ impl FontManagerCore {
             failed
         };
 
-        let failed_set: std::collections::HashSet<&str> =
-            failed.iter().map(|s| s.as_str()).collect();
+        let failed_set: HashSet<&str> = failed.iter().map(|s| s.as_str()).collect();
+        let path_set: HashSet<&str> = paths.iter().map(|s| s.as_str()).collect();
         {
             let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
             for f in &mut idx.faces {
-                if f.family == family_name && !failed_set.contains(f.path.as_str()) {
+                if path_set.contains(f.path.as_str()) && !failed_set.contains(f.path.as_str()) {
                     f.active = active;
                 }
             }
+            services::fonts::publish(idx.faces.clone());
         }
+        let succeeded = paths.len().saturating_sub(failed.len()) as u32;
         activation::batch_error(&failed, paths.len())?;
+        Ok(succeeded)
+    }
+
+    pub fn set_face_active(&self, face_id: &str, active: bool) -> Result<bool, String> {
+        let path = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            let Some(&fi) = idx.face_by_id.get(face_id) else {
+                return Ok(false);
+            };
+            let f = &idx.faces[fi];
+            if !f.deactivatable && !active {
+                return Ok(false);
+            }
+            f.path.clone()
+        };
+
+        {
+            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+            activation::sync(&mut st, &path, active, true)?;
+            store::save(&st)?;
+        }
+        {
+            let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
+            for f in &mut idx.faces {
+                if f.path == path {
+                    f.active = active;
+                }
+            }
+            services::fonts::publish(idx.faces.clone());
+        }
         Ok(true)
     }
 
     pub fn set_favorite(&self, family_name: &str, favorite: bool) -> Result<bool, String> {
+        services::curation::set_favorite(&self.store, family_name, favorite)?;
+        Ok(favorite)
+    }
+
+    pub fn set_rating(&self, family_name: &str, stars: u8) -> Result<u8, String> {
+        services::curation::set_rating(&self.store, family_name, stars)
+    }
+
+    pub fn set_family_tags(&self, family_name: &str, tags: &[String]) -> Result<(), String> {
+        services::curation::set_tags(&self.store, family_name, tags)
+    }
+
+    pub fn add_tag_to_families(&self, families: &[String], tag: &str) -> Result<u32, String> {
+        let clean = tag.trim().to_lowercase();
+        if clean.is_empty() {
+            return Err("标签名不能为空".into());
+        }
         let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
-        if favorite {
-            st.favorites.insert(family_name.to_string());
-        } else {
-            st.favorites.remove(family_name);
+        let mut changed = 0u32;
+        for fam in families {
+            let fam = fam.trim();
+            if fam.is_empty() {
+                continue;
+            }
+            let entry = st.tags.entry(fam.to_string()).or_default();
+            if !entry.iter().any(|t| t == &clean) {
+                entry.push(clean.clone());
+                changed += 1;
+            }
         }
         store::save(&st)?;
-        Ok(favorite)
+        Ok(changed)
+    }
+
+    pub fn set_family_note(&self, family_name: &str, note: &str) -> Result<(), String> {
+        services::curation::set_note(&self.store, family_name, note)
     }
 
     pub fn list_tags(&self) -> Vec<TagCountDto> {
@@ -420,6 +584,269 @@ impl FontManagerCore {
         out
     }
 
+    pub fn create_collection(&self, name: &str, families: &[String]) -> Result<(), String> {
+        let clean = name.trim();
+        if clean.is_empty() {
+            return Err("分组名不能为空".into());
+        }
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        let list: Vec<String> = families
+            .iter()
+            .map(|f| f.trim().to_string())
+            .filter(|f| !f.is_empty())
+            .collect();
+        st.collections.insert(clean.to_string(), list);
+        store::save(&st)
+    }
+
+    pub fn add_families_to_collection(
+        &self,
+        name: &str,
+        families: &[String],
+    ) -> Result<u32, String> {
+        let clean = name.trim();
+        if clean.is_empty() {
+            return Err("分组名不能为空".into());
+        }
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        let entry = st.collections.entry(clean.to_string()).or_default();
+        let mut added = 0u32;
+        for f in families {
+            let f = f.trim();
+            if !f.is_empty() && !entry.iter().any(|x| x == f) {
+                entry.push(f.to_string());
+                added += 1;
+            }
+        }
+        store::save(&st)?;
+        Ok(added)
+    }
+
+    pub fn delete_collection(&self, name: &str) -> Result<(), String> {
+        services::curation::delete_collection(&self.store, name)
+    }
+
+    pub fn apply_collection(&self, name: &str, merge: bool) -> Result<ApplyReportDto, String> {
+        let mode = if merge {
+            ApplyMode::Merge
+        } else {
+            ApplyMode::Switch
+        };
+        let report = services::snapshot::apply_collection(&self.store, name, mode)?;
+        self.sync_active_flags_from_probe();
+        Ok(ApplyReportDto {
+            name: report.snapshot,
+            activated: report.activated as u32,
+            deactivated: report.deactivated as u32,
+            missing: report.missing as u32,
+        })
+    }
+
+    pub fn list_snapshots(&self) -> Vec<SnapshotSummaryDto> {
+        let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+        st.snapshots
+            .iter()
+            .map(|s| SnapshotSummaryDto {
+                name: s.name.clone(),
+                created_at: s.created_at,
+                entry_count: s.entries.len() as u32,
+            })
+            .collect()
+    }
+
+    pub fn create_snapshot(&self, name: &str) -> Result<u32, String> {
+        let list = services::snapshot::create(&self.store, name, None)?;
+        Ok(list.len() as u32)
+    }
+
+    pub fn delete_snapshot(&self, name: &str) -> Result<(), String> {
+        services::snapshot::remove(&self.store, name)
+    }
+
+    pub fn apply_snapshot(&self, name: &str, merge: bool) -> Result<ApplyReportDto, String> {
+        let mode = if merge {
+            ApplyMode::Merge
+        } else {
+            ApplyMode::Switch
+        };
+        let report = services::snapshot::apply_with(&self.store, name, mode)?;
+        self.sync_active_flags_from_probe();
+        Ok(ApplyReportDto {
+            name: report.snapshot,
+            activated: report.activated as u32,
+            deactivated: report.deactivated as u32,
+            missing: report.missing as u32,
+        })
+    }
+
+    fn sync_active_flags_from_probe(&self) {
+        let probe = activation::probe();
+        let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
+        for f in &mut idx.faces {
+            f.active = activation::is_active(&probe, &st, f);
+        }
+        services::fonts::publish(idx.faces.clone());
+    }
+
+    pub fn list_trash(&self) -> Vec<TrashEntryDto> {
+        installer::list_trash()
+            .into_iter()
+            .map(|e| TrashEntryDto {
+                id: e.id,
+                original_path: e.original_path,
+                trashed_path: e.trashed_path,
+                family: e.family,
+                trashed_at: e.trashed_at,
+            })
+            .collect()
+    }
+
+    pub fn trash_families(&self, families: &[String]) -> Result<u32, String> {
+        let fam_set: HashSet<&str> = families.iter().map(|s| s.as_str()).collect();
+        if fam_set.is_empty() {
+            return Ok(0);
+        }
+        let targets: Vec<(String, String)> = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            let mut seen = HashSet::new();
+            let mut out = Vec::new();
+            for fam in &idx.families {
+                if !fam_set.contains(fam.name.as_str()) {
+                    continue;
+                }
+                for &fi in &fam.face_indices {
+                    let f = &idx.faces[fi];
+                    if f.source != FontSource::System && seen.insert(f.path.clone()) {
+                        out.push((f.path.clone(), f.family.clone()));
+                    }
+                }
+            }
+            out
+        };
+        if targets.is_empty() {
+            return Ok(0);
+        }
+
+        let mut moved_paths = HashSet::new();
+        let mut first_err: Option<String> = None;
+        for (path, family) in &targets {
+            {
+                let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+                let _ = activation::sync(&mut st, path, false, true);
+                let is_linked = st.linked.remove(path);
+                let res = if is_linked {
+                    installer::unlink_quiet(path, family)
+                } else {
+                    installer::uninstall_quiet(path, family)
+                };
+                match res {
+                    Ok(_) => {
+                        moved_paths.insert(path.clone());
+                    }
+                    Err(e) => {
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
+                    }
+                }
+                let _ = store::save(&st);
+            }
+        }
+        if !moved_paths.is_empty() {
+            installer::refresh_system_font_cache();
+            let remaining: Vec<FontFace> = {
+                let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+                idx.faces
+                    .iter()
+                    .filter(|f| !moved_paths.contains(&f.path))
+                    .cloned()
+                    .collect()
+            };
+            services::fonts::publish(remaining.clone());
+            self.rebuild_index(remaining);
+        }
+        if moved_paths.is_empty() {
+            if let Some(e) = first_err {
+                return Err(e);
+            }
+        }
+        Ok(moved_paths.len() as u32)
+    }
+
+    pub fn restore_trash_entry(&self, entry_id: &str) -> Result<bool, String> {
+        match installer::restore(entry_id)? {
+            installer::RestoreOutcome::Moved => Ok(true),
+            installer::RestoreOutcome::Relinked(path) => {
+                let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+                st.linked.insert(path);
+                store::save(&st)?;
+                Ok(true)
+            }
+        }
+    }
+
+    pub fn delete_trash_entry(&self, entry_id: &str) -> Result<(), String> {
+        installer::delete_trash_entry(entry_id)
+    }
+
+    pub fn empty_trash(&self) -> Result<(), String> {
+        installer::empty_trash()
+    }
+
+    pub fn import_font_paths(
+        &self,
+        paths: &[String],
+        mode: &str,
+    ) -> Result<ImportReportDto, String> {
+        if paths.is_empty() {
+            return Ok(ImportReportDto::default());
+        }
+        let install_mode = installer::InstallMode::parse(mode)?;
+        let library_dir = {
+            let st = self.store.0.lock().map_err(|e| e.to_string())?;
+            st.active_library_dir().map(|s| s.to_owned())
+        };
+        let library = scanner::effective_managed_dir(library_dir.as_deref());
+        let known: HashSet<String> = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            idx.faces.iter().map(installer::dup_key).collect()
+        };
+
+        let sink = NullEventSink;
+        let result = installer::install(&sink, paths.to_vec(), &known, install_mode, &library);
+        let now = services::now_secs();
+        if let Ok(mut st) = self.store.0.lock() {
+            if install_mode == installer::InstallMode::Link {
+                for face in &result.installed {
+                    if !std::path::Path::new(&face.path).starts_with(&library) {
+                        st.linked.insert(face.path.clone());
+                    }
+                }
+            }
+            let auto = st.auto_activate_imports && result.installed.len() < 64;
+            for face in &result.installed {
+                let _ = activation::sync(&mut st, &face.path, auto, true);
+                st.added.insert(face.path.clone(), now);
+            }
+            let _ = store::save(&st);
+        }
+
+        let installed_count = result.installed.len() as u32;
+        let duplicate_count = result.duplicates.len() as u32;
+        let error_count = result.errors.len() as u32;
+        let summary = format!(
+            "导入完成：新增 {}，跳过重复 {}，失败 {}",
+            installed_count, duplicate_count, error_count
+        );
+        Ok(ImportReportDto {
+            installed_count,
+            duplicate_count,
+            error_count,
+            summary,
+        })
+    }
+
     pub fn library_stats(&self) -> LibraryStatsDto {
         let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
         let active_families = idx
@@ -427,10 +854,11 @@ impl FontManagerCore {
             .iter()
             .filter(|fam| fam.face_indices.iter().any(|&fi| idx.faces[fi].active))
             .count() as u32;
-        let favorite_families = {
+        let (favorite_families, snapshot_count) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
-            st.favorites.len() as u32
+            (st.favorites.len() as u32, st.snapshots.len() as u32)
         };
+        let trash_count = installer::list_trash().len() as u32;
         let (cache_bytes, cache_limit_bytes) = {
             let c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             (c.bytes() as u64, c.limit_bytes() as u64)
@@ -443,6 +871,8 @@ impl FontManagerCore {
             total_faces: idx.faces.len() as u32,
             active_families,
             favorite_families,
+            trash_count,
+            snapshot_count,
             cache_bytes,
             cache_limit_bytes,
             process_rss_bytes,
@@ -471,7 +901,7 @@ impl FontManagerCore {
             text: text.to_string(),
             size_tenth_px: (size_px.clamp(8.0, 144.0) * 10.0).round() as u32,
             dpr_hundredths: (dpr.clamp(1.0, 4.0) * 100.0).round() as u32,
-            max_width_px: max_width_px.clamp(64, 4096),
+            max_width_px: max_width_px.clamp(24, 4096),
             color_rgba,
             variation_spec: variation_spec.to_string(),
         };
@@ -636,6 +1066,28 @@ impl FontManagerCore {
         }
         store::save(&st)
     }
+
+    pub fn get_locale_pref(&self) -> String {
+        let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+        let raw = st
+            .prefs
+            .get("locale")
+            .and_then(|v| v.as_str())
+            .unwrap_or("zh-CN");
+        i18n::normalize_locale(raw).to_string()
+    }
+
+    pub fn set_locale_pref(&self, locale: &str) -> Result<(), String> {
+        let norm = i18n::normalize_locale(locale);
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        if !st.prefs.is_object() {
+            st.prefs = serde_json::Value::Object(serde_json::Map::new());
+        }
+        if let Some(map) = st.prefs.as_object_mut() {
+            map.insert("locale".into(), serde_json::json!(norm));
+        }
+        store::save(&st)
+    }
 }
 
 fn preferred_display_name(face: &FontFace) -> String {
@@ -682,7 +1134,14 @@ fn classification_str(cls: Classification) -> &'static str {
 mod tests {
     use super::*;
 
-    fn sample_face(id: &str, family: &str, style: &str, weight: u16, active: bool) -> FontFace {
+    fn sample_face(
+        id: &str,
+        family: &str,
+        style: &str,
+        weight: u16,
+        active: bool,
+        copyright_class: &str,
+    ) -> FontFace {
         FontFace {
             id: id.into(),
             path: format!("C:/Fonts/{id}.ttf"),
@@ -692,12 +1151,12 @@ mod tests {
             style: style.into(),
             postscript_name: Some(format!("{family}-{style}")),
             localized_names: Vec::new(),
-            foundry: None,
-            license: None,
+            foundry: Some("Test Foundry".into()),
+            license: Some("OFL-1.1".into()),
             license_url: None,
-            copyright: None,
-            copyright_class: Some("free".into()),
-            license_note: None,
+            copyright: Some("Copyright Test".into()),
+            copyright_class: Some(copyright_class.into()),
+            license_note: Some("Commercial OK".into()),
             format: FontFormat::Ttf,
             is_variable: weight == 400 && family == "Inter",
             axes: Vec::new(),
@@ -725,42 +1184,45 @@ mod tests {
     }
 
     #[test]
-    fn groups_and_filters_families_without_copying_store() {
+    fn groups_and_filters_families_including_copyright_and_meta() {
+        let mut st = store::AppState::default();
+        st.tags.insert("Inter".into(), vec!["ui".into(), "clean".into()]);
+        st.collections.insert("Web".into(), vec!["Inter".into()]);
         let core = FontManagerCore {
-            store: Store(Arc::new(Mutex::new(store::AppState::default()))),
+            store: Store(Arc::new(Mutex::new(st))),
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
             sys: Mutex::new(System::new()),
         };
         core.rebuild_index(vec![
-            sample_face("f1", "Inter", "Regular", 400, true),
-            sample_face("f2", "Inter", "Bold", 700, true),
-            sample_face("f3", "JetBrains Mono", "Regular", 400, false),
+            sample_face("f1", "Inter", "Regular", 400, true, "free"),
+            sample_face("f2", "Inter", "Bold", 700, true, "free"),
+            sample_face("f3", "JetBrains Mono", "Regular", 400, false, "paid"),
         ]);
 
         assert_eq!(core.filtered_family_count(), 2);
-        let row0 = core.get_family_row(0);
-        assert_eq!(row0.name, "Inter");
-        assert_eq!(row0.face_count, 2);
-        assert!(row0.all_active);
-        assert!(row0.is_variable);
+        let meta = core.get_family_detail_meta("Inter");
+        assert_eq!(meta.foundry, "Test Foundry");
+        assert_eq!(meta.tags, vec!["ui".to_string(), "clean".to_string()]);
+        assert_eq!(meta.collections, vec!["Web".to_string()]);
 
-        let mono_count = core.set_filter(&FilterQueryDto {
+        let free_only = core.set_filter(&FilterQueryDto {
             search: String::new(),
-            classification: "mono".into(),
+            classification: String::new(),
+            copyright_filter: "free".into(),
             nav_mode: "all".into(),
             sort_by: "name".into(),
         });
-        assert_eq!(mono_count, 1);
-        assert_eq!(core.get_family_row(0).name, "JetBrains Mono");
+        assert_eq!(free_only, 1);
+        assert_eq!(core.get_family_row(0).name, "Inter");
 
-        let active_count = core.set_filter(&FilterQueryDto {
+        let by_collection = core.set_filter(&FilterQueryDto {
             search: String::new(),
             classification: String::new(),
-            nav_mode: "active".into(),
+            copyright_filter: String::new(),
+            nav_mode: "collection:Web".into(),
             sort_by: "name".into(),
         });
-        assert_eq!(active_count, 1);
-        assert_eq!(core.get_family_row(0).name, "Inter");
+        assert_eq!(by_collection, 1);
     }
 }

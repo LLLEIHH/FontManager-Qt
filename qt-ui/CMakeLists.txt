@@ -48,16 +48,14 @@ endif()
 set(ZFM_CXX_GEN_DIR "${ZFM_CARGO_TARGET_DIR}/cxxbridge")
 set(ZFM_CXX_BRIDGE_H "${ZFM_CXX_GEN_DIR}/fontmanager-ffi/src/lib.rs.h")
 
-add_custom_command(
-    OUTPUT "${ZFM_FFI_LIB}" "${ZFM_CXX_BRIDGE_H}"
-    COMMAND "${CARGO_EXECUTABLE}" build -p fontmanager-ffi ${ZFM_CARGO_PROFILE_FLAG}
-    WORKING_DIRECTORY "${ZFM_WORKSPACE_ROOT}"
-    COMMENT "Building Rust fontmanager-ffi staticlib and generating cxx bridge..."
-    VERBATIM
-)
-
+# Always invoke Cargo so edits in fontmanager-core / fontmanager-ffi are never stale
+# (Cargo itself handles sub-second incremental no-op checks).
 add_custom_target(fontmanager_ffi_build ALL
-    DEPENDS "${ZFM_FFI_LIB}" "${ZFM_CXX_BRIDGE_H}"
+    COMMAND "${CARGO_EXECUTABLE}" build -p fontmanager-ffi ${ZFM_CARGO_PROFILE_FLAG}
+    BYPRODUCTS "${ZFM_FFI_LIB}" "${ZFM_CXX_BRIDGE_H}"
+    WORKING_DIRECTORY "${ZFM_WORKSPACE_ROOT}"
+    COMMENT "Building Rust fontmanager-ffi staticlib and cxx bridge..."
+    VERBATIM
 )
 
 qt_add_executable(FontManagerQt
@@ -87,8 +85,13 @@ qt_add_qml_module(FontManagerQt
         qml/Sidebar.qml
         qml/TopBar.qml
         qml/FontGridView.qml
+        qml/FontListView.qml
+        qml/SpecimenView.qml
+        qml/TrashView.qml
         qml/FamilyCard.qml
         qml/DetailPanel.qml
+        qml/SelectionBar.qml
+        qml/ToastBanner.qml
 )
 
 target_include_directories(FontManagerQt PRIVATE
