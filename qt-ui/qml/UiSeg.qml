@@ -1,0 +1,68 @@
+import QtQuick
+import QtQuick.Layouts
+
+// Data-driven segmented control (`options: [{id, label, icon?}]`).
+Rectangle {
+    id: seg
+    property var options: []
+    property string value: ""
+    property bool fillWidth: false
+    property int segHeight: 28
+    property int fontSize: 11
+    signal picked(string id)
+
+    implicitHeight: Theme.dp(segHeight)
+    implicitWidth: segRow.implicitWidth + Theme.dp(6)
+    Layout.alignment: Qt.AlignVCenter
+    radius: Theme.dp(6)
+    color: Theme.e1
+    border.width: Theme.hairline()
+    border.color: Theme.border
+
+    RowLayout {
+        id: segRow
+        anchors.fill: parent
+        anchors.margins: Theme.dp(3)
+        spacing: Theme.dp(2)
+        Repeater {
+            model: seg.options
+            delegate: Rectangle {
+                id: opt
+                required property var modelData
+                readonly property bool isOn: seg.value === String(modelData.id)
+                Layout.fillHeight: true
+                Layout.fillWidth: seg.fillWidth
+                implicitWidth: seg.fillWidth ? 0 : (optRow.implicitWidth + Theme.dp(16))
+                radius: Theme.dp(4)
+                color: isOn ? Theme.e3 : (oMa.containsMouse ? Theme.e2 : "transparent")
+                RowLayout {
+                    id: optRow
+                    anchors.centerIn: parent
+                    spacing: Theme.dp(4)
+                    LucideIcon {
+                        visible: !!(opt.modelData.icon)
+                        name: opt.modelData.icon || ""
+                        size: Theme.dp(12)
+                        color: opt.isOn ? Theme.textPrimary : Theme.textSecondary
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                    Text {
+                        text: opt.modelData.label || ""
+                        color: opt.isOn ? Theme.textPrimary : Theme.textSecondary
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(seg.fontSize)
+                        font.weight: opt.isOn ? Font.Medium : Font.Normal
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                }
+                MouseArea {
+                    id: oMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: seg.picked(String(opt.modelData.id))
+                }
+            }
+        }
+    }
+}

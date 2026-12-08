@@ -67,11 +67,8 @@ qt_add_executable(FontManagerQt
     cpp/main.cpp
     cpp/FontBackend.h
     cpp/FontBackend.cpp
-    cpp/FontBackendParity.cpp
     cpp/FontFamilyModel.h
     cpp/FontFamilyModel.cpp
-    cpp/FontPreviewImageProvider.h
-    cpp/FontPreviewImageProvider.cpp
     cpp/FontPreviewItem.h
     cpp/FontPreviewItem.cpp
     cpp/TrayAndHotkeyManager.h
@@ -117,6 +114,12 @@ qt_add_qml_module(FontManagerQt
         qml/AboutView.qml
         qml/LucideIcon.qml
         qml/FilterPopover.qml
+        qml/UiScrollBar.qml
+        qml/UiBtn.qml
+        qml/UiToggle.qml
+        qml/UiSeg.qml
+        qml/UiResizeHandle.qml
+        qml/UiRow.qml
 )
 
 target_include_directories(FontManagerQt PRIVATE

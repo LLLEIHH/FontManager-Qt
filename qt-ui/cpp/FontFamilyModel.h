@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QStringList>
+#include <unordered_map>
 
 #include "fontmanager-ffi/src/lib.rs.h"
 
@@ -60,8 +61,11 @@ signals:
     void countChanged();
 
 private:
+    const FamilyRowDto *cachedRow(int row) const;
+
     const FontManagerCore *m_core;
     int m_cachedCount = 0;
+    mutable std::unordered_map<int, FamilyRowDto> m_rowCache;
 };
 
 } // namespace zfm

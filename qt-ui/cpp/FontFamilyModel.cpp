@@ -18,6 +18,29 @@ int FontFamilyModel::rowCount(const QModelIndex &parent) const {
     return m_cachedCount;
 }
 
+const FamilyRowDto *FontFamilyModel::cachedRow(int row) const {
+    auto it = m_rowCache.find(row);
+    if (it != m_rowCache.end()) {
+        return &it->second;
+    }
+    // Bound cache size cleanly while fetching 32-row viewport chunks in a single FFI lock!
+    if (m_rowCache.size() > 512) {
+        m_rowCache.clear();
+    }
+    const int chunkStart = (row / 32) * 32;
+    const int chunkCount = qMin(32, m_cachedCount - chunkStart);
+    if (chunkCount <= 0) {
+        return nullptr;
+    }
+    auto batch = get_family_rows_range(
+        *m_core, static_cast<uint32_t>(chunkStart), static_cast<uint32_t>(chunkCount));
+    for (size_t i = 0; i < batch.size(); ++i) {
+        m_rowCache.insert_or_assign(chunkStart + static_cast<int>(i), std::move(batch[i]));
+    }
+    auto found = m_rowCache.find(row);
+    return found != m_rowCache.end() ? &found->second : nullptr;
+}
+
 QVariant FontFamilyModel::data(const QModelIndex &index, int role) const {
     if (!m_core || !index.isValid()) {
         return {};
@@ -27,7 +50,11 @@ QVariant FontFamilyModel::data(const QModelIndex &index, int role) const {
         return {};
     }
 
-    const FamilyRowDto item = get_family_row(*m_core, static_cast<uint32_t>(row));
+    const FamilyRowDto *ptr = cachedRow(row);
+    if (!ptr) {
+        return {};
+    }
+    const FamilyRowDto &item = *ptr;
     switch (role) {
     case NameRole:
         return toQString(item.name);
@@ -116,6 +143,7 @@ QHash<int, QByteArray> FontFamilyModel::roleNames() const {
 
 void FontFamilyModel::reload() {
     beginResetModel();
+    m_rowCache.clear();
     m_cachedCount = m_core ? static_cast<int>(filtered_family_count(*m_core)) : 0;
     endResetModel();
     emit countChanged();
@@ -125,13 +153,12 @@ void FontFamilyModel::notifyFamilyMutated(const QString &familyName) {
     if (!m_core || m_cachedCount <= 0) {
         return;
     }
-    for (int i = 0; i < m_cachedCount; ++i) {
-        const FamilyRowDto row = get_family_row(*m_core, static_cast<uint32_t>(i));
-        if (toQString(row.name) == familyName) {
-            const QModelIndex idx = index(i, 0);
-            emit dataChanged(idx, idx);
-            return;
-        }
+    const std::string utf8 = familyName.toStdString();
+    const int row = find_filtered_family_row(*m_core, rust::Str(utf8.data(), utf8.size()));
+    if (row >= 0 && row < m_cachedCount) {
+        m_rowCache.erase(row);
+        const QModelIndex idx = index(row, 0);
+        emit dataChanged(idx, idx);
     }
 }
 
@@ -140,10 +167,10 @@ QStringList FontFamilyModel::allFilteredNames() const {
     if (!m_core || m_cachedCount <= 0) {
         return out;
     }
-    out.reserve(m_cachedCount);
-    for (int i = 0; i < m_cachedCount; ++i) {
-        const FamilyRowDto row = get_family_row(*m_core, static_cast<uint32_t>(i));
-        out.push_back(toQString(row.name));
+    const auto names = filtered_family_names(*m_core);
+    out.reserve(static_cast<qsizetype>(names.size()));
+    for (const auto &n : names) {
+        out.push_back(toQString(n));
     }
     return out;
 }

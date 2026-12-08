@@ -68,6 +68,7 @@ Rectangle {
                     ListElement { keys: "Esc"; desc: "关闭浮层 / 详情页 / 清空多选" }
                 }
                 delegate: RowLayout {
+                    id: scRow
                     required property string keys
                     required property string desc
                     Layout.fillWidth: true
@@ -83,7 +84,7 @@ Rectangle {
                         border.color: Theme.border
                         Text {
                             anchors.centerIn: parent
-                            text: parent.parent.keys
+                            text: scRow.keys
                             color: Theme.textPrimary
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fs(10)
