@@ -861,6 +861,17 @@ void FontBackend::setDetailPanelWidth(int width) {
     }
 }
 
+void FontBackend::setSidebarWidth(int width) {
+    const int clamped = qBound(176, width, 420);
+    if (m_sidebarWidth == clamped) return;
+    m_sidebarWidth = clamped;
+    emit settingsChanged();
+    try {
+        set_sidebar_width(*m_core, static_cast<uint32_t>(clamped));
+    } catch (...) {
+    }
+}
+
 void FontBackend::importLibraryAuto(const QString &srcPath) {
     const QFileInfo fi(srcPath);
     if (!fi.exists()) {

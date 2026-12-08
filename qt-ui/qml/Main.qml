@@ -23,6 +23,8 @@ ApplicationWindow {
     property bool quitting: false
     property int detailWidthDp: Backend.detailPanelWidth
     property bool detailResizing: false
+    property int sidebarWidthDp: Backend.sidebarWidth
+    property bool sidebarResizing: false
     property bool trayHintShown: false
 
     readonly property bool isBrowsableNav:
@@ -266,6 +268,7 @@ ApplicationWindow {
         function onSettingsChanged() {
             win.syncDisplayMetrics()
             if (!win.detailResizing) win.detailWidthDp = Backend.detailPanelWidth
+            if (!win.sidebarResizing) win.sidebarWidthDp = Backend.sidebarWidth
         }
         function onToast(msg, kind) { toastBanner.show(msg, kind) }
     }
@@ -308,7 +311,9 @@ ApplicationWindow {
 
             Sidebar {
                 hostWindow: win
-                Layout.preferredWidth: win.width < Theme.dp(1060) ? Theme.dp(204) : Theme.dp(236)
+                Layout.preferredWidth: Math.max(
+                    Theme.dp(176),
+                    Math.min(Theme.dp(win.sidebarWidthDp), Math.round(win.width * 0.42)))
                 Layout.fillHeight: true
                 onOpenSettings: { win.closeAllOverlays(); win.settingsOpen = true }
                 onOpenCompare: { win.closeAllOverlays(); win.compareOpen = true }
@@ -317,6 +322,13 @@ ApplicationWindow {
                 onContextMenuForSnapshot: function(n, x, y) { win.openSnapshotContextMenu(n, x, y) }
                 onContextMenuForCollection: function(n, x, y) { win.openCollectionContextMenu(n, x, y) }
                 onContextMenuForTag: function(n, c, g, x, y) { win.openTagContextMenu(n, c, g, x, y) }
+                onResizeStarted: win.sidebarResizing = true
+                onResizeChanged: function(widthDp) { win.sidebarWidthDp = widthDp }
+                onResizeCommitted: function(widthDp) {
+                    win.sidebarResizing = false
+                    win.sidebarWidthDp = widthDp
+                    Backend.sidebarWidth = widthDp
+                }
             }
 
             ColumnLayout {

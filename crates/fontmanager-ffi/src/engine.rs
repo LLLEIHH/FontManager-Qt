@@ -1828,6 +1828,12 @@ impl FontManagerCore {
             .and_then(|v| v.as_u64())
             .map(|w| (w as u32).clamp(280, 680))
             .unwrap_or(348);
+        let sidebar_width = st
+            .prefs
+            .get("sidebarWidth")
+            .and_then(|v| v.as_u64())
+            .map(|w| (w as u32).clamp(176, 420))
+            .unwrap_or(236);
         SettingsDto {
             library_dir: managed.to_string_lossy().into_owned(),
             default_library_dir: default_lib.to_string_lossy().into_owned(),
@@ -1856,6 +1862,7 @@ impl FontManagerCore {
             export_fonts,
             last_pack_at,
             detail_panel_width,
+            sidebar_width,
             autostart: parity::get_autostart(),
             import_mode,
         }
@@ -1952,6 +1959,18 @@ impl FontManagerCore {
         }
         if let Some(map) = st.prefs.as_object_mut() {
             map.insert("panelWidth".into(), serde_json::json!(clamped));
+        }
+        store::save(&st)
+    }
+
+    pub fn set_sidebar_width(&self, width: u32) -> Result<(), String> {
+        let clamped = width.clamp(176, 420);
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        if !st.prefs.is_object() {
+            st.prefs = serde_json::Value::Object(serde_json::Map::new());
+        }
+        if let Some(map) = st.prefs.as_object_mut() {
+            map.insert("sidebarWidth".into(), serde_json::json!(clamped));
         }
         store::save(&st)
     }

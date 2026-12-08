@@ -24,13 +24,93 @@ Rectangle {
     signal contextMenuForSnapshot(string name, real gx, real gy)
     signal contextMenuForCollection(string name, real gx, real gy)
     signal contextMenuForTag(string name, string colorKey, string groupName, real gx, real gy)
+    signal resizeStarted()
+    signal resizeChanged(int widthDp)
+    signal resizeCommitted(int widthDp)
 
     Rectangle {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         width: Theme.hairline()
-        color: Theme.border
+        color: sideResizeMa.containsMouse || sideResizeMa.pressed ? Theme.blueAccent : Theme.border
+        z: 19
+    }
+
+    // Right-edge drag handle to resize Sidebar width (double-click resets to 236dp)
+    Item {
+        id: sideResizeHandle
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        width: Theme.dp(8)
+        z: 20
+
+        Rectangle {
+            anchors.fill: parent
+            opacity: sideResizeMa.pressed ? 0.24 : (sideResizeMa.containsMouse ? 0.14 : 0.0)
+            Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 1.0; color: Theme.blueAccent }
+            }
+        }
+
+        LucideIcon {
+            anchors.centerIn: parent
+            name: "grip-vertical"
+            size: Theme.dp(12)
+            strokeWidth: 1.5
+            color: sideResizeMa.pressed ? Theme.textPrimary : Theme.textTertiary
+            opacity: sideResizeMa.containsMouse || sideResizeMa.pressed ? 0.95 : 0.0
+            Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+        }
+
+        MouseArea {
+            id: sideResizeMa
+            anchors.fill: parent
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: Qt.SizeHorCursor
+
+            property real startSceneX: 0
+            property real startWidthDp: 236
+            property int lastWidthDp: 236
+
+            onPressed: function(mouse) {
+                startSceneX = mapToItem(null, mouse.x, 0).x
+                startWidthDp = root.width / Math.max(0.5, Theme.uiScale)
+                lastWidthDp = Math.round(startWidthDp)
+                root.resizeStarted()
+            }
+
+            onPositionChanged: function(mouse) {
+                if (!pressed) return
+                var curSceneX = mapToItem(null, mouse.x, 0).x
+                var deltaPx = curSceneX - startSceneX
+                var maxDp = root.hostWindow
+                    ? Math.min(420, Math.round((root.hostWindow.width * 0.42) / Math.max(0.5, Theme.uiScale)))
+                    : 420
+                var nextDp = Math.max(176, Math.min(maxDp, Math.round(startWidthDp + deltaPx / Math.max(0.5, Theme.uiScale))))
+                if (nextDp !== lastWidthDp) {
+                    lastWidthDp = nextDp
+                    root.resizeChanged(nextDp)
+                }
+            }
+
+            onReleased: root.resizeCommitted(lastWidthDp)
+            onCanceled: root.resizeCommitted(lastWidthDp)
+
+            onDoubleClicked: {
+                lastWidthDp = 236
+                root.resizeCommitted(236)
+            }
+        }
+
+        ToolTip.visible: sideResizeMa.containsMouse && !sideResizeMa.pressed
+        ToolTip.delay: 500
+        ToolTip.text: "拖动调整左侧栏宽度（双击恢复默认）"
     }
 
     // Small section header icon-only button (+, import) matching original Sidebar
@@ -149,9 +229,20 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
 
             ScrollBar.vertical: ScrollBar {
+                id: sideVScroll
                 policy: ScrollBar.AsNeeded
-                width: Theme.dp(5)
-                contentItem: Rectangle { radius: width / 2; color: Theme.borderHover }
+                hoverEnabled: true
+                padding: 0
+                width: Theme.dp(4)
+                anchors.rightMargin: Theme.dp(3)
+                background: Item {}
+                contentItem: Rectangle {
+                    implicitWidth: Theme.dp(4)
+                    radius: Theme.dp(2)
+                    color: sideVScroll.pressed ? Theme.textTertiary : Theme.borderHover
+                    opacity: sideVScroll.size < 0.999 ? (sideVScroll.hovered || sideVScroll.pressed ? 0.95 : 0.6) : 0.0
+                    Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+                }
             }
 
             ColumnLayout {

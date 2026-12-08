@@ -1061,6 +1061,7 @@ void FontBackend::refreshSettings() {
     m_exportFonts = s.export_fonts;
     m_lastPackAt = toQString(s.last_pack_at);
     m_detailPanelWidth = static_cast<int>(s.detail_panel_width);
+    m_sidebarWidth = static_cast<int>(s.sidebar_width);
     m_autostart = s.autostart;
     m_importMode = toQString(s.import_mode);
 

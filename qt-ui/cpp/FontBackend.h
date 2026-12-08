@@ -101,6 +101,7 @@ class FontBackend : public QObject {
     Q_PROPERTY(bool exportFonts READ exportFonts WRITE setExportFonts NOTIFY settingsChanged)
     Q_PROPERTY(QString lastPackAt READ lastPackAt NOTIFY settingsChanged)
     Q_PROPERTY(int detailPanelWidth READ detailPanelWidth WRITE setDetailPanelWidth NOTIFY settingsChanged)
+    Q_PROPERTY(int sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY settingsChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY settingsChanged)
     Q_PROPERTY(QString importMode READ importMode WRITE setImportMode NOTIFY settingsChanged)
 
@@ -277,6 +278,8 @@ public:
     QString lastPackAt() const { return m_lastPackAt; }
     int detailPanelWidth() const { return m_detailPanelWidth; }
     void setDetailPanelWidth(int width);
+    int sidebarWidth() const { return m_sidebarWidth; }
+    void setSidebarWidth(int width);
     bool autostart() const { return m_autostart; }
     void setAutostart(bool on);
     QString importMode() const { return m_importMode; }
@@ -562,6 +565,7 @@ private:
     bool m_exportFonts = false;
     QString m_lastPackAt;
     int m_detailPanelWidth = 348;
+    int m_sidebarWidth = 236;
     bool m_autostart = false;
     QString m_importMode = QStringLiteral("copy");
 

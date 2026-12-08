@@ -222,6 +222,7 @@ pub mod ffi {
         export_fonts: bool,
         last_pack_at: String,
         detail_panel_width: u32,
+        sidebar_width: u32,
         autostart: bool,
         import_mode: String,
     }
@@ -464,6 +465,7 @@ pub mod ffi {
         fn set_affinity_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
         fn set_close_to_tray(core: &FontManagerCore, on: bool) -> Result<()>;
         fn set_detail_panel_width(core: &FontManagerCore, width: u32) -> Result<()>;
+        fn set_sidebar_width(core: &FontManagerCore, width: u32) -> Result<()>;
         fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<()>;
         fn poll_watcher_dirty(core: &FontManagerCore) -> bool;
         fn check_for_update(force: bool) -> Result<UpdateInfoDto>;
@@ -925,6 +927,10 @@ fn set_close_to_tray(core: &FontManagerCore, on: bool) -> Result<(), String> {
 
 fn set_detail_panel_width(core: &FontManagerCore, width: u32) -> Result<(), String> {
     core.set_detail_panel_width(width)
+}
+
+fn set_sidebar_width(core: &FontManagerCore, width: u32) -> Result<(), String> {
+    core.set_sidebar_width(width)
 }
 
 fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<(), String> {
