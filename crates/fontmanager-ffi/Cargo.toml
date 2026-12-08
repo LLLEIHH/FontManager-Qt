@@ -1,0 +1,23 @@
+[package]
+name = "fontmanager-ffi"
+description = "C++/Qt 6 cxx bridge and 4K DPR-aware Rust font rasterizer for FontManager"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+
+[lib]
+name = "fontmanager_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+fontmanager-core = { path = "../fontmanager-core" }
+cxx = "1"
+serde_json = "1"
+swash = "0.2"
+sysinfo = "0.38.4"
+ttf-parser = "0.25"
+
+[build-dependencies]
+cxx-build = "1"

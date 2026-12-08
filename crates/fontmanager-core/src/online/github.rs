@@ -2,10 +2,10 @@ use super::{
     fontsource, license_file_name, license_info, licenses_dir, metadata_pb, slug_from_id, spdx_for_dir,
     staging_dir, DownloadProgress, DownloadResult, FamilyDetail,
 };
+use crate::event::{EventSink, EventSinkExt};
 use crate::net;
 use std::fs;
 use std::path::PathBuf;
-use tauri::Emitter;
 
 pub const RAW_BASE: &str = "https://raw.githubusercontent.com/google/fonts/main";
 
@@ -150,7 +150,7 @@ pub async fn preview(client: &reqwest::Client, id: &str) -> Result<String, Strin
 /// - `only_files`：只下这些文件名（None = 全部）。字库里已存在的字重不该重复下载。
 /// - `want_license`：是否同时落许可证文本（只补版权文件时传 true 且 only_files 为空）。
 pub async fn download(
-    app: &tauri::AppHandle,
+    sink: &dyn EventSink,
     client: &reqwest::Client,
     id: &str,
     only_files: Option<&[String]>,
@@ -183,9 +183,9 @@ pub async fn download(
     ));
     for (i, f) in files.iter().enumerate() {
         crate::diag::log(&format!("online[{}]: 下载 {}", id, f.filename));
-        let _ = app.emit(
+        sink.emit(
             "online:progress",
-            DownloadProgress {
+            &DownloadProgress {
                 id: id.to_string(),
                 file: f.filename.clone(),
                 done: i,
@@ -195,9 +195,9 @@ pub async fn download(
         let dest = fetch_into_staging(client, &det, &slug, f).await?;
         paths.push(dest.to_string_lossy().into_owned());
     }
-    let _ = app.emit(
+    sink.emit(
         "online:progress",
-        DownloadProgress {
+        &DownloadProgress {
             id: id.to_string(),
             file: String::new(),
             done: total,

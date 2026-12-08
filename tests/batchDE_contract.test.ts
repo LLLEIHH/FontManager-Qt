@@ -537,7 +537,7 @@ test("E-030 / E-031 自定义库开关视觉降级、库上限 3 两侧一致", 
   has(SO, 'settings-dim', "关掉时整段降级（不清数据）");
   has(SO, "const MAX_LIBRARY_DIRS = 3;", "前端上限");
   has(SO, "disabled={libraryDirs.length >= MAX_LIBRARY_DIRS}", "满 3 个按钮禁用");
-  has("src-tauri/src/store.rs", "pub const MAX_LIBRARY_DIRS: usize = 3;", "后端上限");
+  has("crates/fontmanager-core/src/store.rs", "pub const MAX_LIBRARY_DIRS: usize = 3;", "后端上限");
 });
 
 test("E-032 / E-033 / E-034 / E-035 库列表四项操作", () => {
@@ -640,7 +640,7 @@ test("E-062 / E-064 导出勾选与时间戳：只记整包、本地存储", () 
   has(SO, "// 只有「连字体一起导出」才记时间", "纯数据包不记时间");
   has(SO, "localStorage.setItem(LAST_PACK_AT_KEY, String(at));", "整包记录时间戳");
   has(SO, 't("settings.lastPackAt"', "上次打包日期文案");
-  has("src-tauri/src/library_pack.rs", "pub const PART_LIMIT: u64 = 2 * 1024 * 1024 * 1024;", "超 2 GiB 自动分卷");
+  has("crates/fontmanager-core/src/library_pack.rs", "pub const PART_LIMIT: u64 = 2 * 1024 * 1024 * 1024;", "超 2 GiB 自动分卷");
 });
 
 test("E-066 去重：dry run + 0 个也要有反馈", () => {

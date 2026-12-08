@@ -13,10 +13,10 @@
 //!
 //! 隐私：请求里只有 UA（带版本号），不带任何本机信息；不开 `updateCheck` 就一次都不发。
 
+use crate::event::{EventSink, EventSinkExt};
 use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
 
 const UA: &str = concat!(
     "FontManager/",
@@ -737,11 +737,10 @@ fn sha256_file(path: &std::path::Path) -> Result<String, String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn emit_progress(app: &AppHandle, phase: &str, received: u64, total: u64, error: Option<&str>) {
-    use tauri::Emitter as _;
-    let _ = app.emit(
+fn emit_progress(sink: &dyn EventSink, phase: &str, received: u64, total: u64, error: Option<&str>) {
+    sink.emit(
         PROGRESS_EVENT,
-        serde_json::json!({
+        &serde_json::json!({
             "phase": phase,
             "received": received,
             "total": total,
@@ -791,7 +790,7 @@ fn prune_stale_setups(dir: &std::path::Path, keep: &std::path::Path) {
 /// 只试直连的话「下载并安装」永远失败 —— 这正是用户反馈的问题。
 /// 每条通道下载完都要过同一把 SHA-256（官方 digest），通道内容被篡改照样拦下。
 pub fn download_setup(
-    app: &AppHandle,
+    sink: &dyn EventSink,
     url: &str,
     name: &str,
     want_sha: &str,
@@ -815,7 +814,7 @@ pub fn download_setup(
     if dest.is_file() {
         if let Ok(h) = sha256_file(&dest) {
             if h == want {
-                emit_progress(app, "ready", 1, 1, None);
+                emit_progress(sink, "ready", 1, 1, None);
                 return Ok(dest.to_string_lossy().into_owned());
             }
         }
@@ -831,11 +830,11 @@ pub fn download_setup(
             errs.push(format!("{}：下载地址不在允许的站点内", ch.label));
             continue;
         }
-        emit_progress(app, "download", 0, 0, None);
-        match try_channel(app, ch, name, &want, &dir, &dest) {
+        emit_progress(sink, "download", 0, 0, None);
+        match try_channel(sink, ch, name, &want, &dir, &dest) {
             Ok(()) => {
                 crate::diag::log(&format!("[update] download done {name} (sha ok, via {})", ch.label));
-                emit_progress(app, "ready", 1, 1, None);
+                emit_progress(sink, "ready", 1, 1, None);
                 return Ok(dest.to_string_lossy().into_owned());
             }
             Err(e) => {
@@ -844,7 +843,7 @@ pub fn download_setup(
             }
         }
     }
-    emit_progress(app, "error", 0, 0, Some("下载失败"));
+    emit_progress(sink, "error", 0, 0, Some("下载失败"));
     Err(format!(
         "直连与备用通道都下载失败（{}）；可以到发布页手动下载",
         errs.join("；")
@@ -853,7 +852,7 @@ pub fn download_setup(
 
 /// 走单条通道把文件下到 `.part`，SHA-256 校验通过后挪到 `dest`。
 fn try_channel(
-    app: &AppHandle,
+    sink: &dyn EventSink,
     ch: &DlChannel,
     name: &str,
     want: &str,
@@ -906,18 +905,18 @@ fn try_channel(
             f.write_all(&buf[..n]).map_err(|e| format!("写临时文件失败：{e}"))?;
             received += n as u64;
             if last_emit.elapsed() >= Duration::from_millis(200) {
-                emit_progress(app, "download", received, total, None);
+                emit_progress(sink, "download", received, total, None);
                 last_emit = Instant::now();
             }
         }
         f.flush().ok();
     }
 
-    emit_progress(app, "verify", total, total, None);
+    emit_progress(sink, "verify", total, total, None);
     let got = sha256_file(&partial)?;
     if got != want {
         let _ = std::fs::remove_file(&partial);
-        emit_progress(app, "error", 0, 0, Some("校验失败"));
+        emit_progress(sink, "error", 0, 0, Some("校验失败"));
         return Err("安装包校验失败（内容与发布页的 SHA-256 不一致），已删除，没有安装".into());
     }
     std::fs::rename(&partial, dest).map_err(|e| format!("保存安装包失败：{e}"))?;
@@ -1033,7 +1032,15 @@ fn ps1_script(
 ///
 /// `want_version` 只用于**装完核对**（写进 apply-update.log），不参与任何安全判定：
 /// 空字符串表示不核对。静默安装失败时旧 exe 还在原位，没有这一步就看不出「装了但没换」。
-pub fn install_setup(app: &AppHandle, path: &str, want_sha: &str, want_version: &str) -> Result<(), String> {
+pub fn install_setup<F>(
+    path: &str,
+    want_sha: &str,
+    want_version: &str,
+    on_exit: F,
+) -> Result<(), String>
+where
+    F: FnOnce() + Send + 'static,
+{
     crate::diag::log(&format!("[update] install start {path}"));
     let dir = update_dir();
     let canon_dir = dir
@@ -1113,11 +1120,9 @@ pub fn install_setup(app: &AppHandle, path: &str, want_sha: &str, want_version: 
     // 留一点时间让前端把「正在安装」画完、把 IPC 收掉，然后自己退出。
     // 退出前先收托盘图标（防 Explorer 幽灵图标，Bug④）—— 安装完新版本会
     // 重新启动，旧进程的托盘图标若挂着会和新实例的叠在一起。
-    let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1200));
-        crate::prepare_exit(&app);
-        app.exit(0);
+        on_exit();
     });
     Ok(())
 }

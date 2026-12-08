@@ -31,6 +31,8 @@ pub trait ScanSink {
     /// 不需要这个过程量。**别把它改成必填**（`scan_sink_seed_is_optional_for_http_side_sinks`
     /// 那条契约单测钉的就是「只实现 progress + batch 也能编译」）。
     fn seed_progress(&self, _done: usize, _total: usize) {}
+    /// 种子之外还要在后台继续读取的字族数量（启动页副状态用）。默认空实现。
+    fn seed_rest(&self, _rest: usize) {}
 }
 
 fn file_time(path: &str, birth: bool) -> Option<u64> {
@@ -144,7 +146,7 @@ fn build_seed(
     let total = families.len();
     // 副状态那行在**装载过程中**就要能显示（参考稿就是这样），所以这里算完立刻推出去。
     // 放到种子发完之后再算，它会只在 100% 那一瞬间存在 —— 等于永远看不到。
-    crate::splash_rest(all_families.len().saturating_sub(total));
+    sink.seed_rest(all_families.len().saturating_sub(total));
     // 先把分母推出去：启动页拿到 total 才会从「不确定态」切到确定态
     sink.seed_progress(0, total);
 

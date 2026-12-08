@@ -1,3 +1,5 @@
+use crate::event::{EventSink, EventSinkExt};
+use crate::store::{self, Store};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{
@@ -5,9 +7,6 @@ use std::sync::{
     Mutex, OnceLock,
 };
 use std::time::Duration;
-use tauri::{Emitter, Manager};
-
-use crate::store::{self, Store};
 
 const CANDIDATE_URLS: [&str; 3] = [
     "http://[::1]:6767/sse",
@@ -605,10 +604,26 @@ fn is_affinity_running() -> bool {
     })
 }
 
-fn emit(app: &tauri::AppHandle, kind: &str, docs: Vec<AffinityDoc>, message: Option<String>) {
-    let _ = app.emit(
+fn affinity_rt() -> Option<&'static tokio::runtime::Runtime> {
+    static RT: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()
+    })
+    .as_ref()
+}
+
+fn block_on_doc_fonts() -> Result<(Option<String>, Vec<AffinityDoc>), String> {
+    let rt = affinity_rt().ok_or_else(|| "tokio runtime unavailable".to_string())?;
+    rt.block_on(doc_fonts())
+}
+
+fn emit(sink: &dyn EventSink, kind: &str, docs: Vec<AffinityDoc>, message: Option<String>) {
+    sink.emit(
         "affinity:event",
-        AffinityEvent {
+        &AffinityEvent {
             kind: kind.to_string(),
             docs,
             message,
@@ -616,26 +631,23 @@ fn emit(app: &tauri::AppHandle, kind: &str, docs: Vec<AffinityDoc>, message: Opt
     );
 }
 
-fn settings_snapshot(app: &tauri::AppHandle) -> Option<(bool, bool)> {
-    let store = app.state::<Store>();
+fn settings_snapshot(store: &Store) -> Option<(bool, bool)> {
     let state = store.0.lock().ok()?;
     Some((state.affinity_enabled, state.affinity_deactivate_on_quit))
 }
 
-pub fn tick(app: &tauri::AppHandle) {
-    let Some((enabled, deactivate_on_quit)) = settings_snapshot(app) else {
+pub fn tick(store: &Store, sink: &dyn EventSink) {
+    let Some((enabled, deactivate_on_quit)) = settings_snapshot(store) else {
         return;
     };
     if !enabled {
         WAS_RUNNING.store(false, Ordering::SeqCst);
         reset_watch_state();
         if !session_empty() {
-            if let Some(store) = app.try_state::<Store>() {
-                if let Ok(mut state) = store.0.lock() {
-                    revert_session(&mut state);
-                }
+            if let Ok(mut state) = store.0.lock() {
+                revert_session(&mut state);
             }
-            emit(app, "deactivated", Vec::new(), None);
+            emit(sink, "deactivated", Vec::new(), None);
         }
         if let Ok(mut known) = known_docs().lock() {
             known.clear();
@@ -654,7 +666,7 @@ pub fn tick(app: &tauri::AppHandle) {
             return;
         }
         if !PRIMED.load(Ordering::SeqCst) {
-            match tauri::async_runtime::block_on(doc_fonts()) {
+            match block_on_doc_fonts() {
                 Ok((version, docs)) => {
                     PRIMED.store(true, Ordering::SeqCst);
                     FAILURES.store(0, Ordering::SeqCst);
@@ -667,7 +679,7 @@ pub fn tick(app: &tauri::AppHandle) {
                     if let Ok(mut known) = known_docs().lock() {
                         *known = docs.iter().map(|d| d.path.clone()).collect();
                     }
-                    emit(app, "needs", docs, None);
+                    emit(sink, "needs", docs, None);
                 }
                 Err(e) => {
                     let n = FAILURES.fetch_add(1, Ordering::SeqCst) + 1;
@@ -680,7 +692,7 @@ pub fn tick(app: &tauri::AppHandle) {
                         error: Some(e.clone()),
                     }));
                     if n == QUIET_FAILURES {
-                        emit(app, "error", Vec::new(), Some(e));
+                        emit(sink, "error", Vec::new(), Some(e));
                     }
                 }
             }
@@ -688,7 +700,7 @@ pub fn tick(app: &tauri::AppHandle) {
         }
         let n = TICK.fetch_add(1, Ordering::SeqCst);
         if n % POLL_EVERY_TICKS == 0 {
-            if let Ok((version, docs)) = tauri::async_runtime::block_on(doc_fonts()) {
+            if let Ok((version, docs)) = block_on_doc_fonts() {
                 set_link(Some(AffinityConnection {
                     reachable: true,
                     version,
@@ -708,7 +720,7 @@ pub fn tick(app: &tauri::AppHandle) {
                     Err(_) => Vec::new(),
                 };
                 if !fresh.is_empty() {
-                    emit(app, "needs", fresh, None);
+                    emit(sink, "needs", fresh, None);
                 }
             }
         }
@@ -718,12 +730,10 @@ pub fn tick(app: &tauri::AppHandle) {
             known.clear();
         }
         if deactivate_on_quit && !session_empty() {
-            if let Some(store) = app.try_state::<Store>() {
-                if let Ok(mut state) = store.0.lock() {
-                    revert_session(&mut state);
-                }
+            if let Ok(mut state) = store.0.lock() {
+                revert_session(&mut state);
             }
-            emit(app, "deactivated", Vec::new(), None);
+            emit(sink, "deactivated", Vec::new(), None);
         }
     }
 }

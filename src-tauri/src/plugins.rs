@@ -3302,7 +3302,7 @@ mod tests {
     /// 注：理想做法是 diag.rs 暴露 `rotated_log_path()`，两边都调它，就不用这条字符串检查了。
     #[test]
     fn diag_rotation_source_uses_same_extension() {
-        let src = include_str!("diag.rs");
+        let src = include_str!("../../crates/fontmanager-core/src/diag.rs");
         assert!(
             src.contains(r#"path.with_extension("old.log")"#),
             "diag.rs 的轮转落点不再是 path.with_extension(\"old.log\")；\

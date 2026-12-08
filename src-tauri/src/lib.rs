@@ -1,7 +1,3 @@
-mod activation;
-mod adobe;
-mod affinity;
-mod aim;
 // 1.3.0：本地 HTTP API（只绑 127.0.0.1）与进程外插件
 mod api;
 mod plugins;
@@ -9,51 +5,34 @@ mod plugins;
 mod workshop;
 // 路线 C（2.1.7）：`--installer-ui` / `--uninstall-ui`，安装器/卸载器的界面画在主程序里
 mod setup_ui;
-#[cfg(target_os = "windows")]
-mod comhost;
-mod copyright;
-mod diag;
-#[cfg(target_os = "windows")]
-mod file_assoc;
-mod file_kind;
-// 1.3.7：详情页「全部导出」= 把字体所在文件夹整体压成 zip（含授权/版权说明）
-mod folder_export;
-mod font_types;
-mod fontcache;
-mod installer;
-mod library_pack;
-mod library_marker;
-mod library_scope;
-mod net;
-mod online;
-mod parser;
-mod preview_font;
-mod thumb;
-mod webfonts;
-#[cfg(target_os = "windows")]
-mod procs;
-mod registry;
-mod scanner;
 mod single_instance;
-mod services;
-// 2026-11-13：按字形几何判分类（关键词表管不到的「新导入字体」用这一层）
-mod shape_class;
-mod sound;
-#[cfg(target_os = "windows")]
-mod warm;
-mod store;
-// 1.8.1：检查更新（只读版本号，不下载、不执行远端内容）
-mod update;
-mod watcher;
 mod window_dock;
 mod window_morph;
 #[cfg(target_os = "windows")]
 mod window_round;
 
+// 核心业务逻辑已抽离至独立无 UI 依赖 crate `fontmanager-core`（供 Qt 6 壳与 Tauri 过渡壳共用）
+pub use fontmanager_core::{
+    activation, adobe, affinity, aim, copyright, diag, event, file_kind, folder_export, font_types,
+    fontcache, installer, library_marker, library_pack, library_scope, net, online, parser,
+    preview_font, registry, scanner, services, shape_class, sound, store, thumb, update, watcher,
+    webfonts,
+};
+#[cfg(target_os = "windows")]
+pub use fontmanager_core::{comhost, file_assoc, procs, warm};
+
 use font_types::{CharsetStats, FontFace, TrashEntry};
 use std::collections::HashMap;
 use store::Store;
 use tauri::{Emitter, Manager, State};
+
+pub(crate) struct TauriEventSink(pub tauri::AppHandle);
+
+impl event::EventSink for TauriEventSink {
+    fn emit_json(&self, event: &str, payload: serde_json::Value) {
+        let _ = self.0.emit(event, payload);
+    }
+}
 
 // ───────────────────────── 启动页（2.1.6，规格书 §5.3）─────────────────────────
 //
@@ -293,6 +272,9 @@ async fn scan_fonts(app: tauri::AppHandle) -> Result<Vec<FontFace>, String> {
         fn seed_progress(&self, done: usize, total: usize) {
             splash_seed_progress(done, total);
         }
+        fn seed_rest(&self, rest: usize) {
+            splash_rest(rest);
+        }
     }
     let store = app.state::<Store>().inner().clone();
     let sink = UiSink(app.clone());
@@ -435,8 +417,10 @@ async fn install_fonts(
     let library_for_check = library.clone();
     let known: std::collections::HashSet<String> = existing.into_iter().collect();
     let scope_app = app.clone();
-    let mut result =
-        tauri::async_runtime::spawn_blocking(move || installer::install(&app, paths, &known, mode, &library))
+    let mut result = tauri::async_runtime::spawn_blocking(move || {
+        let sink = TauriEventSink(app);
+        installer::install(&sink, paths, &known, mode, &library)
+    })
             .await
             .map_err(|e| e.to_string())?;
     let mut auto = false;
@@ -494,8 +478,9 @@ async fn install_online_family(
     let scope_app = app.clone();
     let extra_dirs = license_dirs.unwrap_or_default();
     let mut result = tauri::async_runtime::spawn_blocking(move || {
+        let sink = TauriEventSink(app);
         installer::install_online(
-            &app,
+            &sink,
             paths,
             &known,
             &family,
@@ -1420,7 +1405,8 @@ async fn online_download(
         let state = store.0.lock().map_err(|e| e.to_string())?;
         net::client(&state)?
     };
-    online::github::download(&app, &client, &id, files.as_deref(), license.unwrap_or(true)).await
+    let sink = TauriEventSink(app);
+    online::github::download(&sink, &client, &id, files.as_deref(), license.unwrap_or(true)).await
 }
 
 #[tauri::command]
@@ -2684,7 +2670,8 @@ fn apply_watch(app: &tauri::AppHandle, enabled: bool, extra: &[String]) -> Resul
     *slot = None;
     if enabled {
         let dirs = scanner::all_dirs(extra).into_iter().map(|(d, _)| d).collect();
-        *slot = Some(watcher::start(app.clone(), dirs)?);
+        let sink = std::sync::Arc::new(TauriEventSink(app.clone()));
+        *slot = Some(watcher::start(sink, dirs)?);
     }
     Ok(())
 }
@@ -3635,7 +3622,8 @@ async fn update_download(
     asset_id: u64,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::update::download_setup(&app, &url, &name, &sha256, asset_id)
+        let sink = TauriEventSink(app);
+        crate::update::download_setup(&sink, &url, &name, &sha256, asset_id)
     })
     .await
     .map_err(|e| format!("下载任务异常：{e}"))?
@@ -3658,7 +3646,16 @@ fn update_install(
     version: Option<String>,
 ) -> Result<(), String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::update::install_setup(&app, &path, &sha256, version.as_deref().unwrap_or(""))
+        let exit_app = app.clone();
+        crate::update::install_setup(
+            &path,
+            &sha256,
+            version.as_deref().unwrap_or(""),
+            move || {
+                crate::prepare_exit(&exit_app);
+                exit_app.exit(0);
+            },
+        )
     }))
     .unwrap_or_else(|_| Err("安装出错（已拦下，软件继续运行）；详情见日志".into()))
 }#[tauri::command]
@@ -4211,9 +4208,10 @@ fn run_main(context: tauri::Context<tauri::Wry>) {
                 let _ = apply_watch(app.handle(), true, &extra_dirs);
             }
             if !cfg!(target_os = "linux") {
-                let affinity_app = app.handle().clone();
+                let affinity_store = app.state::<Store>().inner().clone();
+                let affinity_sink = TauriEventSink(app.handle().clone());
                 std::thread::spawn(move || loop {
-                    affinity::tick(&affinity_app);
+                    affinity::tick(&affinity_store, &affinity_sink);
                     std::thread::sleep(std::time::Duration::from_secs(2));
                 });
             }

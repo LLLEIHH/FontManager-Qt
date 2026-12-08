@@ -1,0 +1,58 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QStringList>
+
+#include "fontmanager-ffi/src/lib.rs.h"
+
+namespace zfm {
+
+/**
+ * Zero-copy virtualized QAbstractListModel over Rust's filtered family index.
+ *
+ * QML GridView/ListView only materializes delegates for visible rows, querying
+ * `data()` on demand directly from Rust memory without duplicating thousands
+ * of family JSON objects in the UI layer.
+ */
+class FontFamilyModel : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+
+public:
+    enum Roles {
+        NameRole = Qt::UserRole + 1,
+        DisplayNameRole,
+        ClassificationRole,
+        FormatRole,
+        CopyrightClassRole,
+        SourceRole,
+        FaceCountRole,
+        ActiveCountRole,
+        AllActiveRole,
+        AnyActiveRole,
+        FavoriteRole,
+        IsVariableRole,
+        PrimaryFaceIdRole,
+        PrimaryPathRole,
+        PrimaryFaceIndexRole,
+        TagsRole,
+    };
+
+    explicit FontFamilyModel(const FontManagerCore *core, QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void reload();
+    void notifyFamilyMutated(const QString &familyName);
+
+signals:
+    void countChanged();
+
+private:
+    const FontManagerCore *m_core;
+    int m_cachedCount = 0;
+};
+
+} // namespace zfm

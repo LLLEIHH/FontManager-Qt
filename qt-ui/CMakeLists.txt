@@ -1,0 +1,128 @@
+cmake_minimum_required(VERSION 3.22)
+project(FontManagerQt VERSION 2.9.3 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+# Rust staticlib always links against release CRT (/MD) on MSVC.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
+
+# Require Qt 6.5+ (6.7+ recommended for native QFont::setVariableAxis support).
+# Deliberately excludes QtWebEngine to keep runtime RSS under 90 MB.
+find_package(Qt6 6.5 REQUIRED COMPONENTS
+    Core
+    Gui
+    Quick
+    QuickControls2
+    Svg
+)
+
+qt_standard_project_setup(REQUIRES 6.5)
+if(COMMAND qt_policy)
+    qt_policy(SET QTP0004 NEW)
+endif()
+
+# Locate Cargo and build `fontmanager-ffi` as a static library, generating cxx C++ headers.
+find_program(CARGO_EXECUTABLE cargo REQUIRED)
+
+set(ZFM_WORKSPACE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(ZFM_CARGO_TARGET_DIR "${ZFM_WORKSPACE_ROOT}/target")
+if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+    set(ZFM_CARGO_PROFILE_FLAG "--release")
+    set(ZFM_CARGO_PROFILE_DIR "release")
+else()
+    set(ZFM_CARGO_PROFILE_FLAG "")
+    set(ZFM_CARGO_PROFILE_DIR "debug")
+endif()
+
+if(WIN32)
+    set(ZFM_FFI_LIB "${ZFM_CARGO_TARGET_DIR}/${ZFM_CARGO_PROFILE_DIR}/fontmanager_ffi.lib")
+else()
+    set(ZFM_FFI_LIB "${ZFM_CARGO_TARGET_DIR}/${ZFM_CARGO_PROFILE_DIR}/libfontmanager_ffi.a")
+endif()
+
+set(ZFM_CXX_GEN_DIR "${ZFM_CARGO_TARGET_DIR}/cxxbridge")
+set(ZFM_CXX_BRIDGE_H "${ZFM_CXX_GEN_DIR}/fontmanager-ffi/src/lib.rs.h")
+
+add_custom_command(
+    OUTPUT "${ZFM_FFI_LIB}" "${ZFM_CXX_BRIDGE_H}"
+    COMMAND "${CARGO_EXECUTABLE}" build -p fontmanager-ffi ${ZFM_CARGO_PROFILE_FLAG}
+    WORKING_DIRECTORY "${ZFM_WORKSPACE_ROOT}"
+    COMMENT "Building Rust fontmanager-ffi staticlib and generating cxx bridge..."
+    VERBATIM
+)
+
+add_custom_target(fontmanager_ffi_build ALL
+    DEPENDS "${ZFM_FFI_LIB}" "${ZFM_CXX_BRIDGE_H}"
+)
+
+qt_add_executable(FontManagerQt
+    cpp/main.cpp
+    cpp/FontBackend.h
+    cpp/FontBackend.cpp
+    cpp/FontFamilyModel.h
+    cpp/FontFamilyModel.cpp
+    cpp/FontPreviewImageProvider.h
+    cpp/FontPreviewImageProvider.cpp
+    cpp/WindowHelper.h
+    cpp/WindowHelper.cpp
+)
+
+add_dependencies(FontManagerQt fontmanager_ffi_build)
+
+set_source_files_properties(qml/Theme.qml PROPERTIES
+    QT_QML_SINGLETON_TYPE TRUE
+)
+
+qt_add_qml_module(FontManagerQt
+    URI FontManager
+    VERSION 2.9
+    QML_FILES
+        qml/Theme.qml
+        qml/Main.qml
+        qml/Sidebar.qml
+        qml/TopBar.qml
+        qml/FontGridView.qml
+        qml/FamilyCard.qml
+        qml/DetailPanel.qml
+)
+
+target_include_directories(FontManagerQt PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/cpp"
+    "${ZFM_CXX_GEN_DIR}"
+)
+
+target_link_libraries(FontManagerQt PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Quick
+    Qt6::QuickControls2
+    Qt6::Svg
+    "${ZFM_FFI_LIB}"
+)
+
+if(WIN32)
+    # Rust staticlib system libraries + Win11 DWM Mica / Per-Monitor DPI APIs
+    target_link_libraries(FontManagerQt PRIVATE
+        dwmapi
+        user32
+        gdi32
+        shell32
+        advapi32
+        ole32
+        oleaut32
+        ws2_32
+        userenv
+        bcrypt
+        ntdll
+        crypt32
+        secur32
+        ncrypt
+        propsys
+    )
+    set_target_properties(FontManagerQt PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()

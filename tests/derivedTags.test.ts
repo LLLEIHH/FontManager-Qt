@@ -315,7 +315,7 @@ test("词表一致性：中文书体词必须在 Rust 的一级分类词表里�
   // 前端不许凭空造出后端不承认的口径。这里读 parser.rs 源码做字面校验，
   // 是同事文档 §6.4 给的「方案③ 弱保证」：改动成本低，但能挡住「前端自己发明一个词」。
   const here = dirname(fileURLToPath(import.meta.url));
-  const src = readFileSync(join(here, "../src-tauri/src/parser.rs"), "utf8");
+  const src = readFileSync(join(here, "../crates/fontmanager-core/src/parser.rs"), "utf8");
   const tables = [
     "MONO_KEYWORDS",
     "DISPLAY_KEYWORDS",

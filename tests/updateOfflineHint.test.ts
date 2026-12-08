@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 const read = (p: string) => readFileSync(p, "utf8");
 
 test("后端兜底路径报 offline，不能报 no-asset", () => {
-  const rs = read("src-tauri/src/update.rs");
+  const rs = read("crates/fontmanager-core/src/update.rs");
   // 兜底函数的函数体：从 from_package_json 开始到下一个顶层 fn
   const body = rs.slice(rs.indexOf("async fn from_package_json"));
   const end = body.indexOf("\nasync fn ", 10);

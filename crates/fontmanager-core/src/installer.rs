@@ -1,4 +1,5 @@
 use crate::copyright;
+use crate::event::{EventSink, EventSinkExt};
 use crate::font_types::{FontFace, FontSource, TrashEntry};
 use crate::parser;
 use serde::Serialize;
@@ -6,7 +7,6 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::Emitter;
 
 /// 在线下载字体在库目录下的父文件夹名
 pub const ONLINE_DIR_NAME: &str = "在线栏目";
@@ -325,7 +325,7 @@ fn read_text_snippet(path: &Path, limit: usize) -> Option<String> {
 }
 
 /// 判断是否为值得保留的版权信息类文件（许可证、版权声明、说明文档等）
-pub(crate) fn is_info_file(name: &Path) -> bool {
+pub fn is_info_file(name: &Path) -> bool {
     let Some(fname) = name.file_name().and_then(|f| f.to_str()) else {
         return false;
     };
@@ -755,7 +755,7 @@ fn reject_multi_family_zips(files: Vec<StagedFile>) -> (Vec<StagedFile>, Vec<Rej
 }
 
 pub fn install(
-    app: &tauri::AppHandle,
+    sink: &dyn EventSink,
     dropped: Vec<String>,
     existing: &HashSet<String>,
     mode: InstallMode,
@@ -880,9 +880,9 @@ pub fn install(
                     result.duplicates.push(k.clone());
                 }
             }
-            let _ = app.emit(
+            sink.emit(
                 "install:progress",
-                InstallProgress {
+                &InstallProgress {
                     file: src
                         .file_name()
                         .map(|f| f.to_string_lossy().into_owned())
@@ -909,9 +909,9 @@ pub fn install(
                         .file_name()
                         .map(|f| f.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    let _ = app.emit(
+                    sink.emit(
                         "install:progress",
-                        InstallProgress {
+                        &InstallProgress {
                             file: name.clone(),
                             done: i + 1,
                             total,
@@ -924,9 +924,9 @@ pub fn install(
                         .push(format!("couldn't read font file: {}", src.display()));
                     continue;
                 }
-                let _ = app.emit(
+                sink.emit(
                     "install:progress",
-                    InstallProgress {
+                    &InstallProgress {
                         file: src
                             .file_name()
                             .map(|f| f.to_string_lossy().into_owned())
@@ -1009,9 +1009,9 @@ pub fn install(
                 }
                 let created = fs::create_dir_all(&target_dir).map_err(|e| e.to_string());
                 if let Err(e) = created {
-                    let _ = app.emit(
+                    sink.emit(
                         "install:progress",
-                        InstallProgress {
+                        &InstallProgress {
                             file: file_name.to_string_lossy().into_owned(),
                             done: i + 1,
                             total,
@@ -1034,9 +1034,9 @@ pub fn install(
                     Ok(_) => (true, None),
                     Err(e) => (false, Some(e.clone())),
                 };
-                let _ = app.emit(
+                sink.emit(
                     "install:progress",
-                    InstallProgress {
+                    &InstallProgress {
                         file: file_name.to_string_lossy().into_owned(),
                         done: i + 1,
                         total,
@@ -1251,7 +1251,7 @@ fn same_content(a: &Path, b: &Path) -> bool {
 /// 字体文件移入该目录，许可证文件复制一份进去，最后清掉本次下载的 staging 目录。
 /// `license_dirs`：字库里已有的同名字族目录，许可证也会补一份到这些目录（补齐缺失的版权文件）。
 pub fn install_online(
-    app: &tauri::AppHandle,
+    sink: &dyn EventSink,
     paths: Vec<String>,
     existing: &HashSet<String>,
     family: &str,
@@ -1293,9 +1293,9 @@ pub fn install_online(
     }
 
     let emit = |file: &str, done: usize, ok: bool, error: Option<String>| {
-        let _ = app.emit(
+        sink.emit(
             "install:progress",
-            InstallProgress {
+            &InstallProgress {
                 file: file.to_string(),
                 done,
                 total,
@@ -1639,7 +1639,7 @@ fn remove_sidecar(trashed_path: &str) {
     let _ = fs::remove_file(meta);
 }
 
-pub(crate) fn refresh_system_font_cache() {
+pub fn refresh_system_font_cache() {
     #[cfg(target_os = "linux")]
     {
         if let Ok(mut child) = std::process::Command::new("fc-cache").spawn() {
@@ -2433,7 +2433,7 @@ mod tests {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn unregister_user_font(path: &str) {
+pub fn unregister_user_font(path: &str) {
     use crate::registry;
     registry::remove_font_resource(path);
     for name in registry::user_entries_for(path) {

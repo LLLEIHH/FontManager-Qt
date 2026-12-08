@@ -1,10 +1,10 @@
+use crate::event::{EventSink, EventSinkExt};
 use crate::parser;
 use notify::{Event, RecursiveMode, Watcher};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::Emitter;
 
 pub struct WatchHandle(pub Mutex<Option<notify::RecommendedWatcher>>);
 
@@ -17,11 +17,11 @@ pub struct WatchHandle(pub Mutex<Option<notify::RecommendedWatcher>>);
 /// 现在后端先合并：安静 400ms 才发一次，前端那层防抖保留作二次保险。
 const QUIET_WINDOW: Duration = Duration::from_millis(400);
 
-pub fn start(app: tauri::AppHandle, dirs: Vec<PathBuf>) -> Result<notify::RecommendedWatcher, String> {
+pub fn start(sink: Arc<dyn EventSink>, dirs: Vec<PathBuf>) -> Result<notify::RecommendedWatcher, String> {
     let (tx, rx) = mpsc::channel::<()>();
     // 合并线程的生命期跟着 watcher：watcher 被 drop 时闭包里的 tx 一起 drop，
     // rx.recv() 收到 Disconnected，线程自己退出，不会在切换字体库后留下野线程。
-    let emitter = app.clone();
+    let emitter = sink;
     let _ = std::thread::Builder::new()
         .name("zfm-watcher-debounce".into())
         .spawn(move || {
@@ -34,7 +34,7 @@ pub fn start(app: tauri::AppHandle, dirs: Vec<PathBuf>) -> Result<notify::Recomm
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
                 }
-                let _ = emitter.emit("fonts:changed", ());
+                emitter.emit("fonts:changed", &());
             }
         });
 

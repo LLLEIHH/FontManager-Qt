@@ -2,6 +2,8 @@
 node_modules/
 dist/
 src-tauri/target/
+/target/
+/qt-ui/build*/
 src-tauri/gen/schemas/
 
 # editor / OS noise

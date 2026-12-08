@@ -1,0 +1,42 @@
+[package]
+name = "fontmanager-core"
+description = "Framework-agnostic Rust core for FontManager (font parsing, scanning, activation, curation, library packing, online catalogs, and app integrations)"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ttf-parser = "0.25"
+encoding_rs = "0.8"
+flate2 = "1"
+walkdir = "2"
+dirs = "6"
+trash = "5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+thiserror = "2"
+notify = "7"
+rodio = { version = "0.19", default-features = false }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls", "blocking"] }
+sha2 = "0.10"
+sysinfo = "0.38.4"
+tokio = { version = "1.53.1", features = ["time", "rt", "net", "sync"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Registry",
+    "Win32_Foundation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_Security_Cryptography",
+    "Win32_Globalization",
+] }

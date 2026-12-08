@@ -2032,7 +2032,8 @@ async fn install_fonts_api(
         .collect();
     let paths = body.paths;
     match blocking(move || {
-        let mut result = crate::installer::install(&app, paths, &existing, mode, &library);
+        let sink = crate::TauriEventSink(app);
+        let mut result = crate::installer::install(&sink, paths, &existing, mode, &library);
         let now = services::now_secs();
         if let Ok(mut state) = store.0.lock() {
             // 与 lib.rs 的 install_fonts 保持同一套记账：链接字体登记、入库时间、
@@ -2888,8 +2889,9 @@ async fn online_download_api(
         Ok(c) => c,
         Err(e) => return map_err(e),
     };
+    let sink = crate::TauriEventSink(app);
     match crate::online::github::download(
-        &app,
+        &sink,
         &client,
         &id,
         body.files.as_deref(),
@@ -3429,7 +3431,8 @@ async fn download_update_api(
     };
     let asset_id = body.asset_id;
     match blocking(move || {
-        let path = crate::update::download_setup(&app, &url, &name, &sha, asset_id)?;
+        let sink = crate::TauriEventSink(app);
+        let path = crate::update::download_setup(&sink, &url, &name, &sha, asset_id)?;
         Ok(json!({ "ok": true, "path": path }))
     })
     .await
@@ -3472,7 +3475,11 @@ async fn install_update_api(
     let version = body.version;
     match blocking(move || {
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::update::install_setup(&app, &path, &sha, version.as_str())
+            let exit_app = app.clone();
+            crate::update::install_setup(&path, &sha, version.as_str(), move || {
+                crate::prepare_exit(&exit_app);
+                exit_app.exit(0);
+            })
         }));
         match out {
             // 正常返回表示「已交给等待脚本」，程序会在约 1.2 秒后退出并静默安装。
