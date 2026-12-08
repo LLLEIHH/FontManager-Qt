@@ -69,6 +69,18 @@ QVariant FontFamilyModel::data(const QModelIndex &index, int role) const {
         }
         return tags;
     }
+    case SessionActiveRole:
+        return item.session_active;
+    case HasConflictRole:
+        return item.has_conflict;
+    case BrokenFacesRole:
+        return static_cast<int>(item.broken_faces);
+    case TotalSizeRole:
+        return static_cast<qulonglong>(item.total_size);
+    case GlyphCountRole:
+        return static_cast<int>(item.glyph_count);
+    case CopyrightExpiredRole:
+        return item.copyright_expired;
     default:
         return {};
     }
@@ -93,6 +105,12 @@ QHash<int, QByteArray> FontFamilyModel::roleNames() const {
         {PrimaryPathRole, "primaryPath"},
         {PrimaryFaceIndexRole, "primaryFaceIndex"},
         {TagsRole, "tags"},
+        {SessionActiveRole, "sessionActive"},
+        {HasConflictRole, "hasConflict"},
+        {BrokenFacesRole, "brokenFaces"},
+        {TotalSizeRole, "totalSize"},
+        {GlyphCountRole, "glyphCount"},
+        {CopyrightExpiredRole, "copyrightExpired"},
     };
 }
 
@@ -128,6 +146,18 @@ QStringList FontFamilyModel::allFilteredNames() const {
         out.push_back(toQString(row.name));
     }
     return out;
+}
+
+QStringList FontFamilyModel::rangeNames(const QString &fromFamily, const QString &toFamily) const {
+    QStringList all = allFilteredNames();
+    const int a = all.indexOf(fromFamily);
+    const int b = all.indexOf(toFamily);
+    if (a < 0 || b < 0) {
+        return toFamily.isEmpty() ? QStringList{} : QStringList{toFamily};
+    }
+    const int lo = qMin(a, b);
+    const int hi = qMax(a, b);
+    return all.mid(lo, hi - lo + 1);
 }
 
 } // namespace zfm

@@ -807,7 +807,7 @@ Rectangle {
 
                 // System Dedupe Result Card
                 Rectangle {
-                    visible: Backend.systemDedupeReport && Backend.systemDedupeReport.dest !== undefined
+                    visible: !!(Backend.systemDedupeReport && Backend.systemDedupeReport.dest !== undefined)
                     Layout.fillWidth: true
                     implicitHeight: repCol.implicitHeight + Theme.dp(24)
                     radius: Theme.radiusSm
@@ -866,7 +866,7 @@ Rectangle {
                         }
 
                         Text {
-                            visible: Backend.systemDedupeReport.samples && Backend.systemDedupeReport.samples.length > 0
+                            visible: !!(Backend.systemDedupeReport && Backend.systemDedupeReport.samples && Backend.systemDedupeReport.samples.length > 0)
                             text: "示例文件：" + (Backend.systemDedupeReport.samples ? Backend.systemDedupeReport.samples.join("、") : "")
                             color: Theme.textTertiary
                             font.family: Theme.fontMono

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import FontManager 2.9
 
 Rectangle {
     id: overlay
@@ -266,29 +267,13 @@ Rectangle {
                             }
                         }
 
-                        Item {
-                            id: cmpPreview
+                        FontPreview {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            clip: true
-
-                            Image {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                asynchronous: true
-                                cache: false
-                                smooth: false
-                                source: {
-                                    if (!cmpRow.curFace || cmpPreview.width < 20) return ""
-                                    var w = Math.max(160, Math.round(cmpPreview.width / 16) * 16)
-                                    return "image://fontpreview/" + encodeURIComponent(cmpRow.curFace.id)
-                                        + "?text=" + encodeURIComponent(overlay.sampleText)
-                                        + "&size=" + overlay.previewSize
-                                        + "&dpr=" + Math.max(1.0, Theme.dpr).toFixed(2)
-                                        + "&w=" + w
-                                        + "&color=" + encodeURIComponent(Theme.previewHex)
-                                }
-                            }
+                            faceId: cmpRow.curFace ? cmpRow.curFace.id : ""
+                            text: overlay.sampleText.trim().length > 0 ? overlay.sampleText : cmpRow.famName
+                            fontSize: overlay.previewSize
+                            color: Theme.previewColor
                         }
                     }
                 }

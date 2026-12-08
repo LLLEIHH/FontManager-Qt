@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import FontManager 2.9
 
 Rectangle {
     id: qbOverlay
@@ -209,28 +210,13 @@ Rectangle {
                             }
                         }
 
-                        Item {
-                            id: qbPrev
+                        FontPreview {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            clip: true
-                            Image {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                asynchronous: true
-                                cache: false
-                                smooth: false
-                                source: {
-                                    if (!model.primaryFaceId || qbPrev.width < 20) return ""
-                                    var w = Math.max(100, Math.round(qbPrev.width / 16) * 16)
-                                    return "image://fontpreview/" + encodeURIComponent(model.primaryFaceId)
-                                        + "?text=" + encodeURIComponent(qbOverlay.sampleText)
-                                        + "&size=22"
-                                        + "&dpr=" + Math.max(1.0, Theme.dpr).toFixed(2)
-                                        + "&w=" + w
-                                        + "&color=" + encodeURIComponent(Theme.previewHex)
-                                }
-                            }
+                            faceId: model.primaryFaceId
+                            text: qbOverlay.sampleText.trim().length > 0 ? qbOverlay.sampleText : model.displayName
+                            fontSize: 22
+                            color: Theme.previewColor
                         }
 
                         // Quick apply buttons when design apps are running (or always available)

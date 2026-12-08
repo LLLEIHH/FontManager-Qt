@@ -104,7 +104,8 @@ public:
             m_params.dpr,
             m_params.maxWidthPx,
             m_params.colorRgba,
-            rust::Str(varUtf8.data(), varUtf8.size()));
+            rust::Str(varUtf8.data(), varUtf8.size()),
+            rust::Str("", 0));
 
         if (m_params.cancelled->load(std::memory_order_acquire)) {
             return;

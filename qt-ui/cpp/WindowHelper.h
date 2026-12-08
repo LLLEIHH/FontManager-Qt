@@ -17,6 +17,15 @@ public:
     /// Apply native window styling (dark/light titlebar, DWM Mica backdrop, rounded corners).
     Q_INVOKABLE void applyNativeChrome(QQuickWindow *window, bool dark, bool micaEnabled = true);
 
+    /// Apply Windows 11 DWM border accent glow color (`none` / `subtle` / `blue` / `green` / `amber` / `violet`).
+    Q_INVOKABLE void applyFrameGlow(QQuickWindow *window, const QString &glowKey, bool dark);
+
+    /// Query OS dark mode preference (Windows AppsUseLightTheme registry value).
+    Q_INVOKABLE bool isSystemDarkTheme() const;
+
+    /// Open any local file (e.g. license .txt/.pdf/.md) using the OS default application.
+    Q_INVOKABLE void openLocalFile(const QString &path) const;
+
     /// True Per-Monitor DPI scale factor for the screen currently hosting `window`
     /// (uses `GetDpiForWindow` on Windows instead of primary-monitor `GetDeviceCaps`).
     Q_INVOKABLE double monitorScaleFactor(QQuickWindow *window) const;

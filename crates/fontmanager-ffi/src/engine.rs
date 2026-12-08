@@ -8,6 +8,7 @@ use crate::ffi::{
 };
 use crate::http_api::{ApiStatus, LocalHttpApi};
 use crate::i18n;
+use crate::parity::{self, is_expiry_past, normalize_copyright_status, now_unix_ms};
 use crate::raster::{rasterize_text, PreviewCache, RasterKey, DEFAULT_CACHE_LIMIT_BYTES};
 use fontmanager_core::event::{EventSink, NullEventSink};
 use fontmanager_core::font_types::{Classification, FontFace, FontFormat, FontSource};
@@ -41,26 +42,34 @@ impl ScanSink for NullScanSink {
 }
 
 #[derive(Clone)]
-struct FamilyRecord {
-    name: String,
-    display_name: String,
-    classification: String,
-    format: String,
-    copyright_class: String,
-    source: String,
-    face_indices: Vec<usize>,
-    primary_face_idx: usize,
-    is_variable: bool,
-    latest_added_at: u64,
-    search_blob: String,
+pub(crate) struct FamilyRecord {
+    pub(crate) name: String,
+    pub(crate) display_name: String,
+    pub(crate) classification: String,
+    pub(crate) format: String,
+    pub(crate) formats: Vec<String>,
+    pub(crate) copyright_class: String,
+    pub(crate) source: String,
+    pub(crate) face_indices: Vec<usize>,
+    pub(crate) primary_face_idx: usize,
+    pub(crate) is_variable: bool,
+    pub(crate) toggleable: bool,
+    pub(crate) broken_faces: u32,
+    pub(crate) has_conflict: bool,
+    pub(crate) total_size: u64,
+    pub(crate) max_glyph_count: u32,
+    pub(crate) scripts: Vec<String>,
+    pub(crate) features: Vec<String>,
+    pub(crate) latest_added_at: u64,
+    pub(crate) search_blob: String,
 }
 
-struct IndexState {
-    faces: Vec<FontFace>,
-    face_by_id: HashMap<String, usize>,
-    families: Vec<FamilyRecord>,
-    filtered_family_indices: Vec<usize>,
-    query: FilterQueryDto,
+pub(crate) struct IndexState {
+    pub(crate) faces: Vec<FontFace>,
+    pub(crate) face_by_id: HashMap<String, usize>,
+    pub(crate) families: Vec<FamilyRecord>,
+    pub(crate) filtered_family_indices: Vec<usize>,
+    pub(crate) query: FilterQueryDto,
 }
 
 impl Default for IndexState {
@@ -71,26 +80,34 @@ impl Default for IndexState {
             families: Vec::new(),
             filtered_family_indices: Vec::new(),
             query: FilterQueryDto {
-                search: String::new(),
-                classification: String::new(),
-                copyright_filter: String::new(),
                 nav_mode: "all".into(),
                 sort_by: "name".into(),
+                ..Default::default()
             },
         }
     }
 }
 
 pub struct FontManagerCore {
-    store: Store,
-    index: RwLock<IndexState>,
+    pub(crate) store: Store,
+    pub(crate) index: RwLock<IndexState>,
     cache: Mutex<PreviewCache>,
     trash_count: AtomicU32,
     watcher_handle: watcher::WatchHandle,
     watcher_dirty: Arc<AtomicBool>,
     http_api: LocalHttpApi,
+    pub(crate) session_families: RwLock<HashSet<String>>,
+    pub(crate) last_imported_families: RwLock<HashSet<String>>,
+    pub(crate) activated_at: RwLock<HashMap<String, u64>>,
+    char_match_cache: Mutex<Option<(u32, HashSet<String>)>>,
     #[cfg(not(windows))]
     sys: Mutex<System>,
+}
+
+impl Drop for FontManagerCore {
+    fn drop(&mut self) {
+        let _ = self.revert_session_activations();
+    }
 }
 
 impl FontManagerCore {
@@ -108,6 +125,10 @@ impl FontManagerCore {
             watcher_handle: watcher::WatchHandle(Mutex::new(None)),
             watcher_dirty,
             http_api,
+            session_families: RwLock::new(HashSet::new()),
+            last_imported_families: RwLock::new(HashSet::new()),
+            activated_at: RwLock::new(HashMap::new()),
+            char_match_cache: Mutex::new(None),
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
@@ -160,12 +181,68 @@ impl FontManagerCore {
                 search_blob.push(' ');
                 search_blob.push_str(&loc.name.to_lowercase());
             }
+            if let Some(ps) = &primary.postscript_name {
+                search_blob.push(' ');
+                search_blob.push_str(&ps.to_lowercase());
+            }
+
+            let mut formats: Vec<String> = Vec::new();
+            let mut scripts: Vec<String> = Vec::new();
+            let mut features: Vec<String> = Vec::new();
+            let mut seen_paths: HashSet<&str> = HashSet::new();
+            let mut total_size: u64 = 0;
+            let mut max_glyph_count: u32 = 0;
+            let mut broken_faces: u32 = 0;
+            let mut toggleable = false;
+            let mut conflict_keys: HashMap<String, HashSet<String>> = HashMap::new();
+
+            for &fi in &idxs {
+                let f = &faces[fi];
+                let fs_str = format_str(f.format).to_string();
+                if !formats.contains(&fs_str) {
+                    formats.push(fs_str);
+                }
+                for sc in &f.scripts {
+                    let low = sc.to_ascii_lowercase();
+                    if !scripts.contains(&low) {
+                        scripts.push(low);
+                    }
+                }
+                for ft in &f.features {
+                    let low = ft.to_ascii_lowercase();
+                    if !features.contains(&low) {
+                        features.push(low);
+                    }
+                }
+                if seen_paths.insert(f.path.as_str()) {
+                    total_size = total_size.saturating_add(f.file_size);
+                }
+                max_glyph_count = max_glyph_count.max(f.glyph_count as u32);
+                if f.incomplete.is_some() {
+                    broken_faces += 1;
+                }
+                if f.deactivatable {
+                    toggleable = true;
+                }
+                let ck = parity::face_portable_key(
+                    f.postscript_name.as_deref(),
+                    &f.family,
+                    &f.style,
+                    f.weight,
+                );
+                conflict_keys
+                    .entry(ck)
+                    .or_default()
+                    .insert(activation::norm_path(&f.path));
+            }
+            let has_conflict = conflict_keys.values().any(|p| p.len() > 1);
 
             families.push(FamilyRecord {
                 name,
                 display_name,
                 classification: classification_str(primary.classification).into(),
                 format: format_str(primary.format).into(),
+                formats,
                 copyright_class: primary
                     .copyright_class
                     .clone()
@@ -174,11 +251,21 @@ impl FontManagerCore {
                 face_indices: idxs,
                 primary_face_idx,
                 is_variable,
+                toggleable,
+                broken_faces,
+                has_conflict,
+                total_size,
+                max_glyph_count,
+                scripts,
+                features,
                 latest_added_at,
                 search_blob,
             });
         }
 
+        if let Ok(mut cc) = self.char_match_cache.lock() {
+            *cc = None;
+        }
         let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
         idx.faces = faces;
         idx.face_by_id = face_by_id;
@@ -197,21 +284,116 @@ impl FontManagerCore {
                 copyright_filter: query.copyright_filter.clone(),
                 nav_mode: query.nav_mode.clone(),
                 sort_by: query.sort_by.clone(),
+                rating_min: query.rating_min,
+                source_filter: query.source_filter.clone(),
+                script_filter: query.script_filter.clone(),
+                format_filter: query.format_filter.clone(),
+                feature_filter: query.feature_filter.clone(),
+                char_filter: query.char_filter.clone(),
+                variable_only: query.variable_only,
+                toggleable_only: query.toggleable_only,
+                incomplete_only: query.incomplete_only,
             };
         }
         self.recompute_filter()
     }
 
-    fn recompute_filter(&self) -> u32 {
-        let (favorites, tags, collections, snapshots) = {
+    fn families_containing_codepoint(&self, cp: u32) -> HashSet<String> {
+        if let Ok(guard) = self.char_match_cache.lock() {
+            if let Some((cached_cp, ref set)) = *guard {
+                if cached_cp == cp {
+                    return set.clone();
+                }
+            }
+        }
+        let scan_list: Vec<(String, String, u32)> = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            idx.families
+                .iter()
+                .map(|fam| {
+                    let f = &idx.faces[fam.primary_face_idx];
+                    (
+                        fam.name.clone(),
+                        f.preview_path.clone().unwrap_or_else(|| f.path.clone()),
+                        f.face_index,
+                    )
+                })
+                .collect()
+        };
+        let mut matched = HashSet::new();
+        if let Some(ch) = char::from_u32(cp) {
+            for (fam_name, path, face_index) in scan_list {
+                let Ok(bytes) = fs::read(&path) else {
+                    continue;
+                };
+                let Ok(face) = ttf_parser::Face::parse(&bytes, face_index) else {
+                    continue;
+                };
+                if face.glyph_index(ch).is_some() {
+                    matched.insert(fam_name);
+                }
+            }
+        }
+        if let Ok(mut guard) = self.char_match_cache.lock() {
+            *guard = Some((cp, matched.clone()));
+        }
+        matched
+    }
+
+    pub(crate) fn recompute_filter(&self) -> u32 {
+        let (favorites, tags, collections, snapshots, ratings_map, cpy_overrides, notes_map) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+            let ratings: HashMap<String, u8> = st
+                .prefs
+                .get("ratings")
+                .and_then(|v| v.as_object())
+                .map(|obj| {
+                    obj.iter()
+                        .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n.min(5) as u8)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cpy_ov: HashMap<String, String> = st
+                .prefs
+                .get("copyrightStatus")
+                .and_then(|v| v.as_object())
+                .map(|obj| {
+                    obj.iter()
+                        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default();
             (
                 st.favorites.clone(),
                 st.tags.clone(),
                 st.collections.clone(),
                 st.snapshots.clone(),
+                ratings,
+                cpy_ov,
+                st.notes.clone(),
             )
         };
+        let session_set = self
+            .session_families
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let last_imported_set = self
+            .last_imported_families
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let activated_at_map = self
+            .activated_at
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+
+        let char_cp: Option<u32> = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            idx.query.char_filter.trim().chars().next().map(|c| c as u32)
+        };
+        let char_matches = char_cp.map(|cp| self.families_containing_codepoint(cp));
 
         let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
         let search = idx.query.search.trim().to_lowercase();
@@ -219,6 +401,14 @@ impl FontManagerCore {
         let cpy = idx.query.copyright_filter.trim().to_lowercase();
         let nav = idx.query.nav_mode.trim().to_string();
         let sort_by = idx.query.sort_by.trim().to_string();
+        let rating_min = idx.query.rating_min;
+        let src_flt = idx.query.source_filter.trim().to_lowercase();
+        let script_flt = idx.query.script_filter.trim().to_lowercase();
+        let format_flt = idx.query.format_filter.trim().to_lowercase();
+        let feature_flt = idx.query.feature_filter.trim().to_lowercase();
+        let variable_only = idx.query.variable_only;
+        let toggleable_only = idx.query.toggleable_only;
+        let incomplete_only = idx.query.incomplete_only;
 
         let snap_families: Option<HashSet<String>> = nav
             .strip_prefix("snapshot:")
@@ -233,13 +423,86 @@ impl FontManagerCore {
                 if !cls.is_empty() && fam.classification != cls {
                     return false;
                 }
-                if !cpy.is_empty() && fam.copyright_class.to_lowercase() != cpy {
+                if rating_min > 0 && ratings_map.get(&fam.name).copied().unwrap_or(0) < rating_min {
                     return false;
                 }
+                if !src_flt.is_empty() && src_flt != "all" {
+                    let match_src = match src_flt.as_str() {
+                        "system" => fam.source == "system",
+                        "user" => fam.source != "system",
+                        other => fam.source == other,
+                    };
+                    if !match_src {
+                        return false;
+                    }
+                }
+                if !cpy.is_empty() {
+                    let effective = cpy_overrides
+                        .get(&fam.name)
+                        .map(|s| normalize_copyright_status(s))
+                        .unwrap_or_else(|| {
+                            let raw = fam.copyright_class.to_lowercase();
+                            match raw.as_str() {
+                                "free" | "free_commercial" => "free_commercial",
+                                "free_personal" => "free_personal",
+                                "paid" => "paid",
+                                "timelimited" => "timelimited",
+                                _ => "unknown",
+                            }
+                        });
+                    let cpy_ok = match cpy.as_str() {
+                        "free" => effective == "free_commercial" || effective == "free_personal",
+                        other => effective == other,
+                    };
+                    if !cpy_ok {
+                        return false;
+                    }
+                }
+                if !script_flt.is_empty() {
+                    let ok = fam.scripts.iter().any(|sc| {
+                        sc == &script_flt
+                            || (script_flt == "latin" && sc.starts_with("latn"))
+                            || (script_flt == "han" && (sc == "han" || sc == "hani" || sc == "cjk"))
+                            || (script_flt == "kana" && (sc == "kana" || sc == "hira" || sc == "jpan"))
+                            || (script_flt == "korean" && (sc == "korean" || sc == "hang" || sc == "kore"))
+                            || (script_flt == "cyrillic" && sc.starts_with("cyrl"))
+                            || (script_flt == "greek" && sc.starts_with("grek"))
+                            || (script_flt == "arabic" && sc.starts_with("arab"))
+                    });
+                    if !ok {
+                        return false;
+                    }
+                }
+                if !format_flt.is_empty() && !fam.formats.iter().any(|f| f == &format_flt) {
+                    return false;
+                }
+                if !feature_flt.is_empty() && !fam.features.iter().any(|f| f == &feature_flt) {
+                    return false;
+                }
+                if variable_only && !fam.is_variable {
+                    return false;
+                }
+                if toggleable_only && !fam.toggleable {
+                    return false;
+                }
+                if incomplete_only && fam.broken_faces == 0 {
+                    return false;
+                }
+                if let Some(ref set) = char_matches {
+                    if !set.contains(&fam.name) {
+                        return false;
+                    }
+                }
+                let any_active = fam.face_indices.iter().any(|&fi| idx.faces[fi].active);
+                let all_active = !fam.face_indices.is_empty()
+                    && fam.face_indices.iter().all(|&fi| idx.faces[fi].active);
                 let nav_ok = match nav.as_str() {
                     "" | "all" => true,
-                    "active" => fam.face_indices.iter().any(|&fi| idx.faces[fi].active),
+                    "active" => any_active && !session_set.contains(&fam.name),
+                    "session" => session_set.contains(&fam.name),
+                    "deactivated" => !all_active,
                     "favorites" => favorites.contains(&fam.name),
+                    "lastImported" => last_imported_set.contains(&fam.name),
                     "system" => fam.source == "system",
                     "variable" => fam.is_variable,
                     other => {
@@ -267,7 +530,10 @@ impl FontManagerCore {
                     let in_tag = tags
                         .get(&fam.name)
                         .is_some_and(|list| list.iter().any(|t| t.to_lowercase().contains(&search)));
-                    if !in_name && !in_tag {
+                    let in_note = notes_map
+                        .get(&fam.name)
+                        .is_some_and(|n| n.to_lowercase().contains(&search));
+                    if !in_name && !in_tag && !in_note {
                         return false;
                     }
                 }
@@ -284,10 +550,34 @@ impl FontManagerCore {
                     .cmp(&idx.families[a].face_indices.len())
                     .then_with(|| idx.families[a].display_name.cmp(&idx.families[b].display_name))
             }),
-            "recent" => out.sort_by(|&a, &b| {
+            "size" => out.sort_by(|&a, &b| {
+                idx.families[b]
+                    .total_size
+                    .cmp(&idx.families[a].total_size)
+                    .then_with(|| idx.families[a].display_name.cmp(&idx.families[b].display_name))
+            }),
+            "glyphs" => out.sort_by(|&a, &b| {
+                idx.families[b]
+                    .max_glyph_count
+                    .cmp(&idx.families[a].max_glyph_count)
+                    .then_with(|| idx.families[a].display_name.cmp(&idx.families[b].display_name))
+            }),
+            "recent" | "added" => out.sort_by(|&a, &b| {
                 idx.families[b]
                     .latest_added_at
                     .cmp(&idx.families[a].latest_added_at)
+                    .then_with(|| idx.families[a].display_name.cmp(&idx.families[b].display_name))
+            }),
+            "activated" => out.sort_by(|&a, &b| {
+                let ta = activated_at_map
+                    .get(&idx.families[a].name)
+                    .copied()
+                    .unwrap_or(0);
+                let tb = activated_at_map
+                    .get(&idx.families[b].name)
+                    .copied()
+                    .unwrap_or(0);
+                tb.cmp(&ta)
                     .then_with(|| idx.families[a].display_name.cmp(&idx.families[b].display_name))
             }),
             _ => out.sort_by(|&a, &b| {
@@ -322,7 +612,7 @@ impl FontManagerCore {
             .count() as u32;
         let face_count = fam.face_indices.len() as u32;
 
-        let (favorite, rating, tags) = {
+        let (favorite, rating, tags, cpy_override, cpy_expiry) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
             let r = st
                 .prefs
@@ -331,19 +621,41 @@ impl FontManagerCore {
                 .and_then(|v| v.as_u64())
                 .map(|v| v.min(5) as u8)
                 .unwrap_or(0);
+            let ov = st
+                .prefs
+                .get("copyrightStatus")
+                .and_then(|v| v.get(&fam.name))
+                .and_then(|v| v.as_str())
+                .map(|s| normalize_copyright_status(s).to_string());
+            let exp = st
+                .prefs
+                .get("copyrightExpiry")
+                .and_then(|v| v.get(&fam.name))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             (
                 st.favorites.contains(&fam.name),
                 r,
                 st.tags.get(&fam.name).cloned().unwrap_or_default(),
+                ov,
+                exp,
             )
         };
+        let session_active = self
+            .session_families
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&fam.name);
+        let eff_copyright = cpy_override.unwrap_or_else(|| fam.copyright_class.clone());
+        let copyright_expired = eff_copyright == "timelimited" && is_expiry_past(&cpy_expiry);
 
         FamilyRowDto {
             name: fam.name.clone(),
             display_name: fam.display_name.clone(),
             classification: fam.classification.clone(),
             format: fam.format.clone(),
-            copyright_class: fam.copyright_class.clone(),
+            copyright_class: eff_copyright,
             source: fam.source.clone(),
             face_count,
             active_count,
@@ -356,6 +668,12 @@ impl FontManagerCore {
             primary_path: primary.path.clone(),
             primary_face_index: primary.face_index,
             tags,
+            session_active,
+            has_conflict: fam.has_conflict,
+            broken_faces: fam.broken_faces,
+            total_size: fam.total_size,
+            glyph_count: fam.max_glyph_count,
+            copyright_expired,
         }
     }
 
@@ -403,13 +721,77 @@ impl FontManagerCore {
     }
 
     pub fn get_family_detail_meta(&self, family_name: &str) -> FamilyDetailMetaDto {
-        let primary = {
+        let (primary, total_size, conflict_paths) = {
             let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
-            idx.families
-                .iter()
-                .find(|f| f.name == family_name)
-                .map(|fam| idx.faces[fam.primary_face_idx].clone())
+            if let Some(fam) = idx.families.iter().find(|f| f.name == family_name) {
+                let mut by_key: HashMap<String, Vec<String>> = HashMap::new();
+                for &fi in &fam.face_indices {
+                    let f = &idx.faces[fi];
+                    let ck = parity::face_portable_key(
+                        f.postscript_name.as_deref(),
+                        &f.family,
+                        &f.style,
+                        f.weight,
+                    );
+                    let list = by_key.entry(ck).or_default();
+                    if !list.iter().any(|p| activation::norm_path(p) == activation::norm_path(&f.path)) {
+                        list.push(f.path.clone());
+                    }
+                }
+                let mut conflicts: Vec<String> = by_key
+                    .into_values()
+                    .filter(|v| v.len() > 1)
+                    .flatten()
+                    .collect();
+                conflicts.sort();
+                conflicts.dedup();
+                (
+                    Some(idx.faces[fam.primary_face_idx].clone()),
+                    fam.total_size,
+                    conflicts,
+                )
+            } else {
+                (None, 0, Vec::new())
+            }
         };
+
+        let (han_count, charset_total) = primary
+            .as_ref()
+            .and_then(|f| {
+                let p = f.preview_path.as_deref().unwrap_or(&f.path);
+                let data = fs::read(p).ok()?;
+                let face = ttf_parser::Face::parse(&data, f.face_index).ok()?;
+                let mut total_cps = 0u32;
+                let mut han_cps = 0u32;
+                if let Some(cmap) = face.tables().cmap {
+                    let mut uniq: HashSet<u32> = HashSet::new();
+                    for sub in cmap.subtables {
+                        if sub.is_unicode() {
+                            sub.codepoints(|cp| {
+                                if cp > 0x20 && cp != 0x7f && uniq.insert(cp) {
+                                    if (0x4E00..=0x9FFF).contains(&cp)
+                                        || (0x3400..=0x4DBF).contains(&cp)
+                                        || (0x20000..=0x2A6DF).contains(&cp)
+                                    {
+                                        han_cps += 1;
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    total_cps = uniq.len() as u32;
+                }
+                Some((han_cps, total_cps))
+            })
+            .unwrap_or((0, 0));
+
+        let info_files = self.collect_family_info_files(family_name);
+        let session_active = self
+            .session_families
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(family_name);
+
         let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
         let rating = st
             .prefs
@@ -433,6 +815,37 @@ impl FontManagerCore {
             })
             .collect();
         collections.sort();
+        let snapshots: Vec<String> = st
+            .snapshots
+            .iter()
+            .filter(|sn| sn.entries.iter().any(|e| e.family == family_name))
+            .map(|sn| sn.name.clone())
+            .collect();
+
+        let copyright_override = st
+            .prefs
+            .get("copyrightStatus")
+            .and_then(|v| v.get(family_name))
+            .and_then(|v| v.as_str())
+            .map(|s| normalize_copyright_status(s).to_string())
+            .unwrap_or_else(|| "auto".into());
+        let copyright_expiry = st
+            .prefs
+            .get("copyrightExpiry")
+            .and_then(|v| v.get(family_name))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let eff_copyright_class = if copyright_override != "auto" {
+            copyright_override.clone()
+        } else {
+            primary
+                .as_ref()
+                .and_then(|f| f.copyright_class.clone())
+                .unwrap_or_else(|| "unknown".into())
+        };
+        let copyright_expired =
+            eff_copyright_class == "timelimited" && is_expiry_past(&copyright_expiry);
 
         FamilyDetailMetaDto {
             family: family_name.to_string(),
@@ -443,13 +856,17 @@ impl FontManagerCore {
                 .as_ref()
                 .and_then(|f| f.copyright.clone())
                 .unwrap_or_default(),
-            copyright_class: primary
-                .as_ref()
-                .and_then(|f| f.copyright_class.clone())
-                .unwrap_or_else(|| "unknown".into()),
+            copyright_class: eff_copyright_class,
+            copyright_override,
+            copyright_expiry,
+            copyright_expired,
             license: primary
                 .as_ref()
                 .and_then(|f| f.license.clone())
+                .unwrap_or_default(),
+            license_url: primary
+                .as_ref()
+                .and_then(|f| f.license_url.clone())
                 .unwrap_or_default(),
             license_note: primary
                 .as_ref()
@@ -461,6 +878,13 @@ impl FontManagerCore {
                 .unwrap_or_default(),
             tags,
             collections,
+            snapshots,
+            info_files,
+            conflict_paths,
+            han_count,
+            charset_total,
+            session_active,
+            total_size,
         }
     }
 
@@ -518,6 +942,23 @@ impl FontManagerCore {
             services::fonts::publish(idx.faces.clone());
         }
         let succeeded = paths.len().saturating_sub(failed.len()) as u32;
+        if active {
+            let now = now_unix_ms();
+            if let Ok(mut act) = self.activated_at.write() {
+                for fam in families {
+                    act.insert(fam.clone(), now);
+                }
+            }
+            if let Ok(mut sess) = self.session_families.write() {
+                for fam in families {
+                    sess.remove(fam);
+                }
+            }
+        } else if let Ok(mut sess) = self.session_families.write() {
+            for fam in families {
+                sess.remove(fam);
+            }
+        }
         activation::batch_error(&failed, paths.len())?;
         Ok(succeeded)
     }
@@ -601,7 +1042,15 @@ impl FontManagerCore {
         }
         counts
             .into_iter()
-            .map(|(name, count)| TagCountDto { name, count })
+            .map(|(name, count)| {
+                let meta = st.tag_meta.get(&name);
+                TagCountDto {
+                    name,
+                    count,
+                    color: meta.and_then(|m| m.color.clone()).unwrap_or_default(),
+                    group: meta.and_then(|m| m.group.clone()).unwrap_or_default(),
+                }
+            })
             .collect()
     }
 
@@ -613,6 +1062,8 @@ impl FontManagerCore {
             .map(|(name, list)| TagCountDto {
                 name: name.clone(),
                 count: list.len() as u32,
+                color: String::new(),
+                group: String::new(),
             })
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -714,7 +1165,7 @@ impl FontManagerCore {
         })
     }
 
-    fn sync_active_flags_from_probe(&self) {
+    pub(crate) fn sync_active_flags_from_probe(&self) {
         let probe = activation::probe();
         let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
         let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
@@ -870,6 +1321,14 @@ impl FontManagerCore {
             let _ = store::save(&st);
         }
 
+        if !result.installed.is_empty() {
+            if let Ok(mut li) = self.last_imported_families.write() {
+                li.clear();
+                for face in &result.installed {
+                    li.insert(face.family.clone());
+                }
+            }
+        }
         let installed_count = result.installed.len() as u32;
         let duplicate_count = result.duplicates.len() as u32;
         let error_count = result.errors.len() as u32;
@@ -887,11 +1346,39 @@ impl FontManagerCore {
 
     pub fn library_stats(&self) -> LibraryStatsDto {
         let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
-        let active_families = idx
-            .families
-            .iter()
-            .filter(|fam| fam.face_indices.iter().any(|&fi| idx.faces[fi].active))
-            .count() as u32;
+        let session_set = self
+            .session_families
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        let last_imported_families = self
+            .last_imported_families
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .len() as u32;
+        let mut active_families = 0u32;
+        let mut session_families = 0u32;
+        let mut deactivated_families = 0u32;
+        let mut system_families = 0u32;
+        let mut variable_families = 0u32;
+        for fam in &idx.families {
+            let any_act = fam.face_indices.iter().any(|&fi| idx.faces[fi].active);
+            let all_act = !fam.face_indices.is_empty()
+                && fam.face_indices.iter().all(|&fi| idx.faces[fi].active);
+            if session_set.contains(&fam.name) {
+                session_families += 1;
+            } else if any_act {
+                active_families += 1;
+            }
+            if !all_act {
+                deactivated_families += 1;
+            }
+            if fam.source == "system" {
+                system_families += 1;
+            }
+            if fam.is_variable {
+                variable_families += 1;
+            }
+        }
         let (favorite_families, snapshot_count) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
             (st.favorites.len() as u32, st.snapshots.len() as u32)
@@ -908,6 +1395,11 @@ impl FontManagerCore {
             filtered_families: idx.filtered_family_indices.len() as u32,
             total_faces: idx.faces.len() as u32,
             active_families,
+            session_families,
+            deactivated_families,
+            system_families,
+            last_imported_families,
+            variable_families,
             favorite_families,
             trash_count,
             snapshot_count,
@@ -968,6 +1460,7 @@ impl FontManagerCore {
         sys.process(pid).map(|p| p.memory()).unwrap_or(0)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn render_preview_rgba(
         &self,
         face_id: &str,
@@ -977,6 +1470,7 @@ impl FontManagerCore {
         max_width_px: u32,
         color_rgba: u32,
         variation_spec: &str,
+        features_spec: &str,
     ) -> RasterImageDto {
         let key = RasterKey {
             face_id: face_id.to_string(),
@@ -986,6 +1480,7 @@ impl FontManagerCore {
             max_width_px: max_width_px.clamp(24, 4096),
             color_rgba,
             variation_spec: variation_spec.to_string(),
+            features_spec: features_spec.to_string(),
         };
 
         if let Some(hit) = self
@@ -1034,6 +1529,7 @@ impl FontManagerCore {
             max_width_px,
             color_rgba,
             variation_spec,
+            features_spec,
         ) else {
             return RasterImageDto::default();
         };
@@ -1176,6 +1672,7 @@ impl FontManagerCore {
     pub fn get_settings(&self) -> SettingsDto {
         let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
         let managed = scanner::effective_managed_dir(st.active_library_dir());
+        let default_lib = scanner::managed_font_dir();
         let data_root = store::data_root();
         let import_mode = st
             .prefs
@@ -1189,8 +1686,50 @@ impl FontManagerCore {
             .get("closeToTray")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
+        let start_minimized = st
+            .prefs
+            .get("startMinimized")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let restore_on_launch = st
+            .prefs
+            .get("restoreOnLaunch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let reduce_motion = st
+            .prefs
+            .get("motionPref")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s == "reduced");
+        let sound_level = st
+            .prefs
+            .get("soundPref")
+            .and_then(|v| v.as_str())
+            .unwrap_or("subtle")
+            .to_string();
+        let quickbar_hotkey = st
+            .prefs
+            .get("quickbarHotkeyLabel")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Alt+`")
+            .to_string();
+        let text_render_mode = st
+            .prefs
+            .get("textRenderMode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("freetype")
+            .to_string();
+        let frame_glow = st
+            .prefs
+            .get("frameGlowMain")
+            .and_then(|v| v.as_str())
+            .unwrap_or("none")
+            .to_string();
         SettingsDto {
             library_dir: managed.to_string_lossy().into_owned(),
+            default_library_dir: default_lib.to_string_lossy().into_owned(),
+            library_dir_enabled: st.library_dir_enabled,
+            library_dirs: st.library_dirs.clone(),
             data_root: data_root.to_string_lossy().into_owned(),
             extra_dirs: st.extra_dirs.clone(),
             auto_activate_imports: st.auto_activate_imports,
@@ -1199,6 +1738,14 @@ impl FontManagerCore {
             affinity_enabled: st.affinity_enabled,
             affinity_deactivate_on_quit: st.affinity_deactivate_on_quit,
             close_to_tray,
+            start_minimized,
+            restore_on_launch,
+            reduce_motion,
+            sound_level,
+            quickbar_hotkey,
+            text_render_mode,
+            frame_glow,
+            autostart: parity::get_autostart(),
             import_mode,
         }
     }
@@ -1319,7 +1866,7 @@ impl FontManagerCore {
         store::save(&st)
     }
 
-    fn restart_watcher_if_enabled(&self) {
+    pub(crate) fn restart_watcher_if_enabled(&self) {
         let (enabled, dirs) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
             let mut dirs = vec![scanner::effective_managed_dir(st.active_library_dir())];
@@ -1897,7 +2444,7 @@ fn preferred_display_name(face: &FontFace) -> String {
     face.family.clone()
 }
 
-fn format_str(fmt: FontFormat) -> &'static str {
+pub(crate) fn format_str(fmt: FontFormat) -> &'static str {
     match fmt {
         FontFormat::Otf => "otf",
         FontFormat::Ttf => "ttf",
@@ -1994,6 +2541,10 @@ mod tests {
             trash_count: AtomicU32::new(0),
             watcher_handle: watcher::WatchHandle(Mutex::new(None)),
             watcher_dirty,
+            session_families: RwLock::new(HashSet::new()),
+            last_imported_families: RwLock::new(HashSet::new()),
+            activated_at: RwLock::new(HashMap::new()),
+            char_match_cache: Mutex::new(None),
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
@@ -2010,21 +2561,18 @@ mod tests {
         assert_eq!(meta.collections, vec!["Web".to_string()]);
 
         let free_only = core.set_filter(&FilterQueryDto {
-            search: String::new(),
-            classification: String::new(),
             copyright_filter: "free".into(),
             nav_mode: "all".into(),
             sort_by: "name".into(),
+            ..Default::default()
         });
         assert_eq!(free_only, 1);
         assert_eq!(core.get_family_row(0).name, "Inter");
 
         let by_collection = core.set_filter(&FilterQueryDto {
-            search: String::new(),
-            classification: String::new(),
-            copyright_filter: String::new(),
             nav_mode: "collection:Web".into(),
             sort_by: "name".into(),
+            ..Default::default()
         });
         assert_eq!(by_collection, 1);
     }
@@ -2045,6 +2593,10 @@ mod tests {
             trash_count: AtomicU32::new(0),
             watcher_handle: watcher::WatchHandle(Mutex::new(None)),
             watcher_dirty,
+            session_families: RwLock::new(HashSet::new()),
+            last_imported_families: RwLock::new(HashSet::new()),
+            activated_at: RwLock::new(HashMap::new()),
+            char_match_cache: Mutex::new(None),
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
@@ -2087,6 +2639,10 @@ mod tests {
             trash_count: AtomicU32::new(0),
             watcher_handle: watcher::WatchHandle(Mutex::new(None)),
             watcher_dirty,
+            session_families: RwLock::new(HashSet::new()),
+            last_imported_families: RwLock::new(HashSet::new()),
+            activated_at: RwLock::new(HashMap::new()),
+            char_match_cache: Mutex::new(None),
             #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };

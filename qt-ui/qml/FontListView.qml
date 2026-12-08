@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import FontManager 2.9
 
 Item {
     id: root
@@ -8,10 +9,21 @@ Item {
     property string sampleText: ""
     property int previewSize: 22
     property string selectedFamily: ""
+    property string lastClickedFamily: ""
 
     signal familySelected(string name)
+    signal contextMenuRequested(string name, real gx, real gy)
+    signal wheelZoom(int delta)
 
-    readonly property int rowH: Math.max(Theme.dp(46), Math.round(Math.min(previewSize, 42) * 1.45) + Theme.dp(16))
+    readonly property int rowH: Math.max(Theme.dp(46), Math.round(Math.min(previewSize, 42) * 1.5) + Theme.dp(14))
+
+    WheelHandler {
+        acceptedModifiers: Qt.ControlModifier
+        onWheel: function(event) {
+            root.wheelZoom(event.angleDelta.y > 0 ? 4 : -4)
+            event.accepted = true
+        }
+    }
 
     ListView {
         id: listView
@@ -45,17 +57,25 @@ Item {
             border.width: Theme.hairline()
             border.color: isDetail ? Theme.accent : (rowHover.containsMouse ? Theme.borderHover : Theme.border)
 
-            Behavior on color { ColorAnimation { duration: 110 } }
+            Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
 
             MouseArea {
                 id: rowHover
                 anchors.fill: parent
                 hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
                 onClicked: function(mouse) {
-                    if (mouse.modifiers & Qt.ControlModifier) {
+                    if (mouse.button === Qt.RightButton) {
+                        var gp = mapToItem(null, mouse.x, mouse.y)
+                        root.contextMenuRequested(model.familyName, gp.x, gp.y)
+                    } else if (mouse.modifiers & Qt.ShiftModifier && root.lastClickedFamily) {
+                        Backend.selectRange(root.lastClickedFamily, model.familyName)
+                    } else if (mouse.modifiers & Qt.ControlModifier) {
                         Backend.toggleSelect(model.familyName)
+                        root.lastClickedFamily = model.familyName
                     } else {
+                        root.lastClickedFamily = model.familyName
                         root.familySelected(model.familyName)
                     }
                 }
@@ -69,8 +89,8 @@ Item {
 
                 // Multi-select checkbox
                 Rectangle {
-                    width: Theme.dp(16)
-                    height: Theme.dp(16)
+                    width: Theme.dp(15)
+                    height: Theme.dp(15)
                     radius: Theme.dp(3)
                     color: row.checked ? Theme.accent : "transparent"
                     border.width: Theme.hairline()
@@ -81,7 +101,8 @@ Item {
                         anchors.centerIn: parent
                         text: "✓"
                         color: Theme.canvas
-                        font.pixelSize: Theme.fs(10)
+                        font.family: Theme.fontUi
+                        font.pixelSize: Theme.fs(9)
                         font.weight: Font.Bold
                     }
                     MouseArea {
@@ -93,6 +114,16 @@ Item {
                             Backend.toggleSelect(model.familyName)
                         }
                     }
+                }
+
+                // Active status dot
+                Rectangle {
+                    width: Theme.dp(6)
+                    height: Theme.dp(6)
+                    radius: width / 2
+                    color: model.anyActive
+                        ? (model.sessionActive ? Theme.blueAccent : Theme.activeGreen)
+                        : Theme.textDisabled
                 }
 
                 // Family name + style count
@@ -111,52 +142,34 @@ Item {
                     Text {
                         text: model.faceCount + " 样式 · " + model.format.toUpperCase()
                               + (model.isVariable ? " · VAR" : "")
+                              + (model.hasConflict ? " · ⚠冲突" : "")
                         color: Theme.textTertiary
-                        font.family: Theme.fontMono
+                        font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
                     }
                 }
 
-                // Inline 4K rasterized preview
-                Item {
-                    id: previewSlot
+                // Inline 1:1 physical-pixel preview
+                FontPreview {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
-
-                    Image {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        asynchronous: true
-                        cache: false
-                        smooth: false
-                        source: {
-                            if (!model.primaryFaceId || previewSlot.width < 20) return ""
-                            var w = Math.max(120, Math.round(previewSlot.width / 16) * 16)
-                            var sz = Math.min(root.previewSize, 40)
-                            return "image://fontpreview/" + encodeURIComponent(model.primaryFaceId)
-                                + "?text=" + encodeURIComponent(root.sampleText)
-                                + "&size=" + sz
-                                + "&dpr=" + Math.max(1.0, Theme.dpr).toFixed(2)
-                                + "&w=" + w
-                                + "&color=" + encodeURIComponent(Theme.previewHex)
-                        }
-                    }
+                    faceId: model.primaryFaceId
+                    text: root.sampleText.trim().length > 0 ? root.sampleText : model.displayName
+                    fontSize: Math.min(root.previewSize, 40)
+                    color: Theme.previewColor
                 }
 
                 // Copyright pill
                 Rectangle {
                     height: Theme.dp(18)
-                    width: Theme.dp(34)
+                    width: cpyListTxt.implicitWidth + Theme.dp(10)
                     radius: Theme.dp(4)
-                    color: model.copyrightClass === "free" ? Theme.greenBg
-                         : (model.copyrightClass === "paid" ? Theme.amberBg : Theme.e2)
+                    color: Theme.copyrightBg(model.copyrightClass, model.copyrightExpired)
                     Text {
+                        id: cpyListTxt
                         anchors.centerIn: parent
-                        text: model.copyrightClass === "free" ? "免费"
-                              : (model.copyrightClass === "paid" ? "收费" : "未知")
-                        color: model.copyrightClass === "free" ? Theme.activeGreen
-                             : (model.copyrightClass === "paid" ? Theme.starAmber : Theme.textTertiary)
+                        text: Theme.copyrightLabel(model.copyrightClass, model.copyrightExpired)
+                        color: Theme.copyrightFg(model.copyrightClass, model.copyrightExpired)
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(9)
                     }
@@ -166,6 +179,7 @@ Item {
                 Text {
                     text: model.favorite ? "★" : "☆"
                     color: model.favorite ? Theme.starAmber : Theme.textTertiary
+                    font.family: Theme.fontUi
                     font.pixelSize: Theme.fs(13)
                     MouseArea {
                         anchors.fill: parent
@@ -184,7 +198,7 @@ Item {
                     width: Theme.dp(30)
                     height: Theme.dp(16)
                     radius: height / 2
-                    color: model.anyActive ? Theme.activeGreen : Theme.e3
+                    color: model.anyActive ? (model.sessionActive ? Theme.blueAccent : Theme.activeGreen) : Theme.e3
                     Rectangle {
                         width: parent.height - Theme.dp(4)
                         height: width

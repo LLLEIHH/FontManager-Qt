@@ -2,6 +2,8 @@
 
 #include <QMetaObject>
 
+#include <QStringList>
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shellapi.h>
@@ -11,6 +13,44 @@ namespace zfm {
 
 #ifdef Q_OS_WIN
 namespace {
+
+bool parseWinHotkey(const QString &label, UINT &modsOut, UINT &vkOut) {
+    modsOut = MOD_NOREPEAT;
+    vkOut = 0;
+    const QStringList parts = label.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+    for (const QString &raw : parts) {
+        const QString p = raw.trimmed().toLower();
+        if (p == QStringLiteral("alt")) {
+            modsOut |= MOD_ALT;
+        } else if (p == QStringLiteral("ctrl") || p == QStringLiteral("control")) {
+            modsOut |= MOD_CONTROL;
+        } else if (p == QStringLiteral("shift")) {
+            modsOut |= MOD_SHIFT;
+        } else if (p == QStringLiteral("win") || p == QStringLiteral("meta")) {
+            modsOut |= MOD_WIN;
+        } else if (p == QStringLiteral("`") || p == QStringLiteral("~") ||
+                   p == QStringLiteral("backquote") || p == QStringLiteral("grave")) {
+            vkOut = VK_OEM_3;
+        } else if (p == QStringLiteral("space")) {
+            vkOut = VK_SPACE;
+        } else if (p == QStringLiteral("tab")) {
+            vkOut = VK_TAB;
+        } else if (p.size() == 1) {
+            const QChar ch = p[0].toUpper();
+            if ((ch >= QLatin1Char('A') && ch <= QLatin1Char('Z')) ||
+                (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'))) {
+                vkOut = static_cast<UINT>(ch.unicode());
+            }
+        } else if (p.startsWith(QLatin1Char('f')) && p.size() <= 3) {
+            bool ok = false;
+            const int fnum = p.mid(1).toInt(&ok);
+            if (ok && fnum >= 1 && fnum <= 12) {
+                vkOut = VK_F1 + static_cast<UINT>(fnum - 1);
+            }
+        }
+    }
+    return (modsOut != MOD_NOREPEAT) && (vkOut != 0);
+}
 
 constexpr UINT kTrayMsg = WM_APP + 0x42;
 constexpr int kHotkeyQuickBarId = 1;
@@ -35,8 +75,11 @@ LRESULT CALLBACK trayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU) {
             HMENU menu = ::CreatePopupMenu();
             if (menu) {
+                const std::wstring qbLabel =
+                    (QStringLiteral("速览选字浮窗 (") + mgr->hotkeyLabel() + QStringLiteral(")"))
+                        .toStdWString();
                 ::AppendMenuW(menu, MF_STRING, kMenuShow, L"显示主窗口 FontManager");
-                ::AppendMenuW(menu, MF_STRING, kMenuQuickBar, L"速览选字浮窗 (Alt+`)");
+                ::AppendMenuW(menu, MF_STRING, kMenuQuickBar, qbLabel.c_str());
                 ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                 ::AppendMenuW(menu, MF_STRING, kMenuRescan, L"重新扫描字库");
                 ::AppendMenuW(menu, MF_STRING, kMenuTrim, L"释放缓存与显存");
@@ -139,6 +182,45 @@ void TrayAndHotkeyManager::initNative() {
 
     // Register global Alt+` (VK_OEM_3 = 0xC0) hotkey for cross-app QuickBar activation.
     m_hotkeyOk = (::RegisterHotKey(hwnd, kHotkeyQuickBarId, MOD_ALT | MOD_NOREPEAT, VK_OEM_3) != FALSE);
+#endif
+}
+
+bool TrayAndHotkeyManager::setHotkey(const QString &label) {
+    const QString clean = label.trimmed().isEmpty() ? QStringLiteral("Alt+`") : label.trimmed();
+#ifdef Q_OS_WIN
+    HWND hwnd = static_cast<HWND>(m_hwnd);
+    if (!hwnd) {
+        return false;
+    }
+    UINT mods = 0;
+    UINT vk = 0;
+    if (!parseWinHotkey(clean, mods, vk)) {
+        return false;
+    }
+    if (m_hotkeyOk) {
+        ::UnregisterHotKey(hwnd, kHotkeyQuickBarId);
+        m_hotkeyOk = false;
+    }
+    m_hotkeyOk = (::RegisterHotKey(hwnd, kHotkeyQuickBarId, mods, vk) != FALSE);
+    m_hotkeyLabel = clean;
+    if (m_trayAdded) {
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = hwnd;
+        nid.uID = 1;
+        nid.uFlags = NIF_TIP;
+        const std::wstring tip =
+            (QStringLiteral("FontManager (") + m_hotkeyLabel + QStringLiteral(" 速览选字)"))
+                .toStdWString();
+        ::wcsncpy_s(nid.szTip, tip.c_str(), _TRUNCATE);
+        ::Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+    emit hotkeyChanged();
+    return m_hotkeyOk;
+#else
+    m_hotkeyLabel = clean;
+    emit hotkeyChanged();
+    return false;
 #endif
 }
 

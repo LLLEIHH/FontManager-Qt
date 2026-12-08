@@ -13,18 +13,24 @@ namespace zfm {
  */
 class TrayAndHotkeyManager : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool hotkeyRegistered READ hotkeyRegistered CONSTANT)
+    Q_PROPERTY(bool hotkeyRegistered READ hotkeyRegistered NOTIFY hotkeyChanged)
+    Q_PROPERTY(QString hotkeyLabel READ hotkeyLabel NOTIFY hotkeyChanged)
 
 public:
     explicit TrayAndHotkeyManager(QObject *parent = nullptr);
     ~TrayAndHotkeyManager() override;
 
     bool hotkeyRegistered() const { return m_hotkeyOk; }
+    QString hotkeyLabel() const { return m_hotkeyLabel; }
+
+    /// Dynamically re-register the global QuickBar hotkey (e.g. "Alt+`", "Ctrl+Alt+F", "Alt+Space").
+    Q_INVOKABLE bool setHotkey(const QString &label);
 
     /// Show a native Windows tray balloon notification (used when minimizing to tray).
     Q_INVOKABLE void showTrayNotice(const QString &title, const QString &message);
 
 signals:
+    void hotkeyChanged();
     void showMainWindowRequested();
     void toggleQuickBarRequested();
     void rescanRequested();
@@ -39,6 +45,7 @@ private:
     void *m_icon = nullptr;
     bool m_trayAdded = false;
     bool m_hotkeyOk = false;
+    QString m_hotkeyLabel = QStringLiteral("Alt+`");
 };
 
 } // namespace zfm

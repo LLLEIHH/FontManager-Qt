@@ -52,6 +52,7 @@ FontBackend::FontBackend(QObject *parent)
     refreshTrash();
     refreshSettings();
     refreshApiStatus();
+    refreshPlugins();
     refreshStats();
 }
 
@@ -376,9 +377,17 @@ QVariantMap FontBackend::familyDetailMeta(const QString &familyName) const {
     out.insert(QStringLiteral("note"), toQString(dto.note));
     out.insert(QStringLiteral("copyright"), toQString(dto.copyright));
     out.insert(QStringLiteral("copyrightClass"), toQString(dto.copyright_class));
+    out.insert(QStringLiteral("copyrightOverride"), toQString(dto.copyright_override));
+    out.insert(QStringLiteral("copyrightExpiry"), toQString(dto.copyright_expiry));
+    out.insert(QStringLiteral("copyrightExpired"), dto.copyright_expired);
     out.insert(QStringLiteral("license"), toQString(dto.license));
+    out.insert(QStringLiteral("licenseUrl"), toQString(dto.license_url));
     out.insert(QStringLiteral("licenseNote"), toQString(dto.license_note));
     out.insert(QStringLiteral("foundry"), toQString(dto.foundry));
+    out.insert(QStringLiteral("hanCount"), static_cast<int>(dto.han_count));
+    out.insert(QStringLiteral("charsetTotal"), static_cast<int>(dto.charset_total));
+    out.insert(QStringLiteral("sessionActive"), dto.session_active);
+    out.insert(QStringLiteral("totalSize"), static_cast<qulonglong>(dto.total_size));
 
     QStringList tags;
     for (const auto &t : dto.tags) {
@@ -391,6 +400,24 @@ QVariantMap FontBackend::familyDetailMeta(const QString &familyName) const {
         cols.push_back(toQString(c));
     }
     out.insert(QStringLiteral("collections"), cols);
+
+    QStringList snaps;
+    for (const auto &s : dto.snapshots) {
+        snaps.push_back(toQString(s));
+    }
+    out.insert(QStringLiteral("snapshots"), snaps);
+
+    QStringList infos;
+    for (const auto &p : dto.info_files) {
+        infos.push_back(toQString(p));
+    }
+    out.insert(QStringLiteral("infoFiles"), infos);
+
+    QStringList conflicts;
+    for (const auto &p : dto.conflict_paths) {
+        conflicts.push_back(toQString(p));
+    }
+    out.insert(QStringLiteral("conflictPaths"), conflicts);
     return out;
 }
 
@@ -855,6 +882,11 @@ void FontBackend::refreshStats() {
     m_filteredFamilies = static_cast<int>(st.filtered_families);
     m_totalFaces = static_cast<int>(st.total_faces);
     m_activeFamilies = static_cast<int>(st.active_families);
+    m_sessionFamilies = static_cast<int>(st.session_families);
+    m_deactivatedFamilies = static_cast<int>(st.deactivated_families);
+    m_systemFamilies = static_cast<int>(st.system_families);
+    m_lastImportedFamilies = static_cast<int>(st.last_imported_families);
+    m_variableFamilies = static_cast<int>(st.variable_families);
     m_favoriteFamilies = static_cast<int>(st.favorite_families);
     m_trashCount = static_cast<int>(st.trash_count);
     m_snapshotCount = static_cast<int>(st.snapshot_count);
@@ -871,6 +903,20 @@ void FontBackend::refreshStats() {
         emit appsChanged();
     }
 
+    if (m_affinityEnabled) {
+        const AffinityStatusDto aff = get_affinity_status(*m_core);
+        QVariantMap nextAff;
+        nextAff.insert(QStringLiteral("enabled"), aff.enabled);
+        nextAff.insert(QStringLiteral("reachable"), aff.reachable);
+        nextAff.insert(QStringLiteral("version"), toQString(aff.version));
+        nextAff.insert(QStringLiteral("docCount"), static_cast<int>(aff.doc_count));
+        nextAff.insert(QStringLiteral("error"), toQString(aff.error));
+        if (nextAff != m_affinityStatus) {
+            m_affinityStatus = nextAff;
+            emit settingsChanged();
+        }
+    }
+
     if (!m_scanning && poll_watcher_dirty(*m_core)) {
         startScan();
     }
@@ -883,6 +929,15 @@ void FontBackend::applyFilterNow() {
     q.copyright_filter = rust::String(m_copyrightFilter.toStdString());
     q.nav_mode = rust::String(m_navMode.toStdString());
     q.sort_by = rust::String(m_sortBy.toStdString());
+    q.rating_min = static_cast<uint8_t>(qBound(0, m_ratingFilter, 5));
+    q.source_filter = rust::String(m_sourceFilter.toStdString());
+    q.script_filter = rust::String(m_scriptFilter.toStdString());
+    q.format_filter = rust::String(m_formatFilter.toStdString());
+    q.feature_filter = rust::String(m_featureFilter.toStdString());
+    q.char_filter = rust::String(m_charFilter.toStdString());
+    q.variable_only = m_variableOnly;
+    q.toggleable_only = m_toggleableOnly;
+    q.incomplete_only = m_incompleteOnly;
     set_filter(*m_core, q);
     m_familyModel.reload();
     refreshStats();
@@ -894,7 +949,16 @@ void FontBackend::refreshSidebarLists() {
         QVariantMap m;
         m.insert(QStringLiteral("name"), toQString(item.name));
         m.insert(QStringLiteral("count"), static_cast<int>(item.count));
+        m.insert(QStringLiteral("color"), toQString(item.color));
+        m.insert(QStringLiteral("group"), toQString(item.group));
         m_tags.push_back(m);
+    }
+    m_tagGroups.clear();
+    for (const auto &g : list_tag_groups(*m_core)) {
+        QVariantMap m;
+        m.insert(QStringLiteral("name"), toQString(g.name));
+        m.insert(QStringLiteral("color"), toQString(g.color));
+        m_tagGroups.push_back(m);
     }
     m_collections.clear();
     for (const auto &item : list_collections(*m_core)) {
@@ -964,6 +1028,12 @@ void FontBackend::clearCompare() {
 void FontBackend::refreshSettings() {
     const SettingsDto s = get_settings(*m_core);
     m_libraryDir = toQString(s.library_dir);
+    m_defaultLibraryDir = toQString(s.default_library_dir);
+    m_libraryDirEnabled = s.library_dir_enabled;
+    m_libraryDirs.clear();
+    for (const auto &d : s.library_dirs) {
+        m_libraryDirs.push_back(toQString(d));
+    }
     m_dataRoot = toQString(s.data_root);
     m_extraDirs.clear();
     for (const auto &d : s.extra_dirs) {
@@ -973,8 +1043,30 @@ void FontBackend::refreshSettings() {
     m_watchEnabled = s.watch_enabled;
     m_onlineFontsEnabled = s.online_fonts_enabled;
     m_affinityEnabled = s.affinity_enabled;
+    m_affinityDeactivateOnQuit = s.affinity_deactivate_on_quit;
     m_closeToTray = s.close_to_tray;
+    m_startMinimized = s.start_minimized;
+    m_restoreOnLaunch = s.restore_on_launch;
+    m_reduceMotion = s.reduce_motion;
+    m_soundLevel = toQString(s.sound_level);
+    m_quickbarHotkey = toQString(s.quickbar_hotkey);
+    m_textRenderMode = toQString(s.text_render_mode);
+    m_frameGlow = toQString(s.frame_glow);
+    m_autostart = s.autostart;
     m_importMode = toQString(s.import_mode);
+
+    const AffinityStatusDto aff = get_affinity_status(*m_core);
+    m_affinityStatus.clear();
+    m_affinityStatus.insert(QStringLiteral("enabled"), aff.enabled);
+    m_affinityStatus.insert(QStringLiteral("reachable"), aff.reachable);
+    m_affinityStatus.insert(QStringLiteral("version"), toQString(aff.version));
+    m_affinityStatus.insert(QStringLiteral("docCount"), static_cast<int>(aff.doc_count));
+    m_affinityStatus.insert(QStringLiteral("error"), toQString(aff.error));
+
+    m_apiDangerousAllow.clear();
+    for (const auto &id : get_api_dangerous_allow(*m_core)) {
+        m_apiDangerousAllow.push_back(toQString(id));
+    }
     emit settingsChanged();
 }
 

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import FontManager 2.9
 
 Item {
     id: root
@@ -10,14 +11,24 @@ Item {
     property string selectedFamily: ""
 
     signal familySelected(string name)
+    signal contextMenuRequested(string name, real gx, real gy)
+    signal wheelZoom(int delta)
 
     // Dense 4K multi-column specimen wall (2..5 columns depending on logical width)
     readonly property int columns: {
         var usable = Math.max(300, width - Theme.dp(24))
-        var tileMin = Theme.dp(290)
+        var tileMin = Theme.dp(280)
         return Math.max(2, Math.min(5, Math.floor(usable / tileMin)))
     }
-    readonly property int tileHeight: Math.max(Theme.dp(120), Theme.dp(62) + Math.round(previewSize * 1.65))
+    readonly property int tileHeight: Math.max(Theme.dp(116), Theme.dp(58) + Math.round(previewSize * 1.65))
+
+    WheelHandler {
+        acceptedModifiers: Qt.ControlModifier
+        onWheel: function(event) {
+            root.wheelZoom(event.angleDelta.y > 0 ? 4 : -4)
+            event.accepted = true
+        }
+    }
 
     GridView {
         id: wall
@@ -29,7 +40,11 @@ Item {
         cellHeight: root.tileHeight + Theme.dp(10)
         cacheBuffer: root.tileHeight * 2
 
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+            width: Theme.dp(6)
+            contentItem: Rectangle { radius: width / 2; color: Theme.borderHover }
+        }
 
         delegate: Item {
             width: wall.cellWidth
@@ -40,19 +55,23 @@ Item {
                 anchors.fill: parent
                 anchors.rightMargin: Theme.dp(10)
                 anchors.bottomMargin: Theme.dp(10)
-                radius: Theme.radiusSm
+                radius: Theme.radius
                 property bool isSelected: root.selectedFamily === model.familyName
-                color: isSelected ? Theme.e3 : (tileMouse.containsMouse ? Theme.e2 : Theme.e1)
+                color: isSelected ? Theme.cardSelected : (tileMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
                 border.width: Theme.hairline()
-                border.color: isSelected ? Theme.accent : Theme.border
+                border.color: isSelected ? Theme.accent : (tileMouse.containsMouse ? Theme.borderHover : Theme.border)
 
                 MouseArea {
                     id: tileMouse
                     anchors.fill: parent
                     hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                     cursorShape: Qt.PointingHandCursor
                     onClicked: function(mouse) {
-                        if (mouse.modifiers & Qt.ControlModifier) {
+                        if (mouse.button === Qt.RightButton) {
+                            var gp = mapToItem(null, mouse.x, mouse.y)
+                            root.contextMenuRequested(model.familyName, gp.x, gp.y)
+                        } else if (mouse.modifiers & Qt.ControlModifier) {
                             Backend.toggleSelect(model.familyName)
                         } else {
                             Backend.copyText(model.displayName, "已复制字族名：" + model.displayName)
@@ -68,7 +87,15 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: Theme.dp(4)
+                        spacing: Theme.dp(5)
+
+                        Rectangle {
+                            visible: model.anyActive
+                            width: Theme.dp(6)
+                            height: Theme.dp(6)
+                            radius: width / 2
+                            color: model.sessionActive ? Theme.blueAccent : Theme.activeGreen
+                        }
 
                         Text {
                             text: model.displayName
@@ -81,21 +108,29 @@ Item {
                         }
                         Text {
                             visible: model.source === "system"
-                            text: "SYS"
+                            text: "系统"
                             color: Theme.textTertiary
-                            font.family: Theme.fontMono
-                            font.pixelSize: Theme.fs(9)
-                        }
-                        Text {
-                            text: model.copyrightClass === "free" ? "免费"
-                                  : (model.copyrightClass === "paid" ? "收费" : "未知")
-                            color: model.copyrightClass === "free" ? Theme.activeGreen : Theme.textTertiary
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fs(9)
+                        }
+                        Rectangle {
+                            height: Theme.dp(16)
+                            width: specCpyTxt.implicitWidth + Theme.dp(8)
+                            radius: Theme.dp(3)
+                            color: Theme.copyrightBg(model.copyrightClass, model.copyrightExpired)
+                            Text {
+                                id: specCpyTxt
+                                anchors.centerIn: parent
+                                text: Theme.copyrightLabel(model.copyrightClass, model.copyrightExpired)
+                                color: Theme.copyrightFg(model.copyrightClass, model.copyrightExpired)
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(9)
+                            }
                         }
                         Text {
                             text: model.favorite ? "★" : "☆"
                             color: model.favorite ? Theme.starAmber : Theme.textTertiary
+                            font.family: Theme.fontUi
                             font.pixelSize: Theme.fs(11)
                             MouseArea {
                                 anchors.fill: parent
@@ -109,29 +144,13 @@ Item {
                         }
                     }
 
-                    Item {
-                        id: specBox
+                    FontPreview {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        clip: true
-
-                        Image {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            asynchronous: true
-                            cache: false
-                            smooth: false
-                            source: {
-                                if (!model.primaryFaceId || specBox.width < 16) return ""
-                                var w = Math.max(96, Math.round(specBox.width / 16) * 16)
-                                return "image://fontpreview/" + encodeURIComponent(model.primaryFaceId)
-                                    + "?text=" + encodeURIComponent(root.sampleText)
-                                    + "&size=" + root.previewSize
-                                    + "&dpr=" + Math.max(1.0, Theme.dpr).toFixed(2)
-                                    + "&w=" + w
-                                    + "&color=" + encodeURIComponent(Theme.previewHex)
-                            }
-                        }
+                        faceId: model.primaryFaceId
+                        text: root.sampleText.trim().length > 0 ? root.sampleText : model.displayName
+                        fontSize: root.previewSize
+                        color: Theme.previewColor
                     }
                 }
             }

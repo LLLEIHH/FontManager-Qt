@@ -5,67 +5,150 @@ QtObject {
     id: theme
 
     property bool dark: true
-    // Active UI density multiplier (1.0 = standard 1080p density, up to 2.0 for 4K)
     property real uiScale: 1.0
     property real dpr: 1.0
+    property bool reduceMotion: false
 
     // Scaled logical dimension helper
     function dp(value) {
         return Math.round(value * uiScale)
     }
 
-    // Scaled typography size (minimum floor avoids unreadably tiny 9px text on 4K)
+    // Scaled typography size (minimum floor avoids unreadably tiny text on 4K)
     function fs(value) {
         return Math.max(10, Math.round(value * uiScale))
     }
 
-    // Physical-pixel hairline: guarantees crisp 1px borders at 125% / 150% / 175% / 200% DPI
+    // Physical-pixel hairline: guarantees crisp 1px borders at 100% / 125% / 150% / 175% / 200% DPI
     function hairline() {
         var ratio = dpr > 0 ? dpr : 1.0
         return 1.0 / ratio
     }
 
-    // Refined 4K HiDPI surface & semantic tokens (dark + crisp neutral light mode)
-    readonly property color canvas: dark ? "#0c0d10" : "#f8f9fb"
-    readonly property color sidebarBg: dark ? "#111216" : "#f1f3f6"
-    readonly property color panelBg: dark ? "#15171c" : "#ffffff"
-    readonly property color cardBg: dark ? "#14161b" : "#ffffff"
-    readonly property color cardHover: dark ? "#1a1d24" : "#f5f7fa"
-    readonly property color cardSelected: dark ? "#1e222b" : "#eef2f8"
-    readonly property color scrim: dark ? "#c8060709" : "#b8e6e9ef"
+    // Motion-aware animation duration
+    function animMs(ms) {
+        return reduceMotion ? 1 : ms
+    }
 
-    readonly property color e1: dark ? "#0dffffff" : "#08141a24"
-    readonly property color e2: dark ? "#14ffffff" : "#0f141a24"
-    readonly property color e3: dark ? "#1effffff" : "#18141a24"
-    readonly property color e4: dark ? "#28ffffff" : "#24141a24"
+    // Original FontManager refined monochrome-graphite / clean light palette
+    readonly property color canvas: dark ? "#0e0e0f" : "#ffffff"
+    readonly property color sidebarBg: dark ? "#121215" : "#f5f6f8"
+    readonly property color panelBg: dark ? "#161619" : "#ffffff"
+    readonly property color cardBg: dark ? "#141518" : "#ffffff"
+    readonly property color cardHover: dark ? "#1a1b20" : "#f6f7fa"
+    readonly property color cardSelected: dark ? "#1f2128" : "#eef2f8"
+    readonly property color scrim: dark ? "#cc08080a" : "#b8e6e9ef"
 
-    readonly property color textPrimary: dark ? "#ededf0" : "#14161f"
-    readonly property color textSecondary: dark ? "#a8ededf0" : "#b014161f"
-    readonly property color textTertiary: dark ? "#6ee8e8ef" : "#7814161f"
-    readonly property color textDisabled: dark ? "#42e8e8ef" : "#4814161f"
-    readonly property string previewHex: dark ? "#ededf0" : "#14161f"
+    readonly property color e1: dark ? "#0affffff" : "#0a161620"
+    readonly property color e2: dark ? "#13ffffff" : "#12161620"
+    readonly property color e3: dark ? "#1cffffff" : "#1c161620"
+    readonly property color e4: dark ? "#26ffffff" : "#26161620"
 
-    readonly property color border: dark ? "#1affffff" : "#160f172a"
-    readonly property color borderHover: dark ? "#34ffffff" : "#2c0f172a"
-    readonly property color accent: dark ? "#e4e4ec" : "#272732"
-    readonly property color accentSoft: dark ? "#2cd4d4e0" : "#1f272732"
+    readonly property color textPrimary: dark ? "#eaeaf0" : "#1c1c24"
+    readonly property color textSecondary: dark ? "#a6eaeaf0" : "#a81c1c24"
+    readonly property color textTertiary: dark ? "#6eeaeaf0" : "#731c1c24"
+    readonly property color textDisabled: dark ? "#40eaeaf0" : "#451c1c24"
+    readonly property color previewColor: dark ? "#eaeaf0" : "#1c1c24"
+    readonly property string previewHex: dark ? "#eaeaf0" : "#1c1c24"
+
+    readonly property color border: dark ? "#18ffffff" : "#18161620"
+    readonly property color borderHover: dark ? "#32ffffff" : "#2e161620"
+    readonly property color accent: dark ? "#dcdce4" : "#3f3f46"
+    readonly property color accentSoft: dark ? "#28d4d4dc" : "#1c3f3f46"
     readonly property color activeGreen: dark ? "#4ade80" : "#15803d"
-    readonly property color greenBg: dark ? "#224ade80" : "#1a16a34a"
+    readonly property color greenBg: dark ? "#1f4ade80" : "#1816a34a"
     readonly property color starAmber: dark ? "#fbbf24" : "#b45309"
-    readonly property color amberBg: dark ? "#22fbbf24" : "#1ad97706"
-    readonly property color expiryRed: dark ? "#f05252" : "#c81e1e"
-    readonly property color redBg: dark ? "#24f05252" : "#18dc2626"
-    readonly property color blueAccent: dark ? "#60a5fa" : "#2563eb"
-    readonly property color blueBg: dark ? "#2260a5fa" : "#182563eb"
+    readonly property color amberBg: dark ? "#1ffbbf24" : "#18d97706"
+    readonly property color expiryRed: dark ? "#e5484d" : "#d13438"
+    readonly property color redBg: dark ? "#22e5484d" : "#18d13438"
+    readonly property color blueAccent: dark ? "#4c8dff" : "#2563eb"
+    readonly property color blueBg: dark ? "#204c8dff" : "#182563eb"
 
-    readonly property string fontUi: Qt.platform.os === "windows"
-        ? "Segoe UI, Microsoft YaHei UI, Inter, sans-serif"
-        : "Inter, PingFang SC, Noto Sans CJK SC, sans-serif"
-    readonly property string fontMono: "JetBrains Mono, Cascadia Mono, Consolas, monospace"
+    // Application UI uses Microsoft YaHei universally (rendered via built-in FreeType,
+    // never Windows GDI/DirectWrite); font previews use their own font via Rust swash.
+    readonly property string fontUi: "Microsoft YaHei"
+    readonly property string fontMono: "Microsoft YaHei"
 
-    readonly property int ctlH: dp(30)
+    readonly property int ctlH: dp(28)
+    readonly property int ctlLgH: dp(30)
     readonly property int ctlSmH: dp(24)
-    readonly property int radiusLg: dp(11)
-    readonly property int radius: dp(8)
+    readonly property int radiusLg: dp(10)
+    readonly property int radius: dp(7)
     readonly property int radiusSm: dp(5)
+
+    // 10 semantic tag colors matching original TagDock
+    function tagColorHex(key) {
+        if (dark) {
+            switch (key) {
+            case "gray":   return "#9ca3af"
+            case "red":    return "#f87171"
+            case "orange": return "#fb923c"
+            case "amber":  return "#fbbf24"
+            case "green":  return "#4ade80"
+            case "teal":   return "#2dd4bf"
+            case "blue":   return "#60a5fa"
+            case "indigo": return "#818cf8"
+            case "violet": return "#a78bfa"
+            case "pink":   return "#f472b6"
+            default:       return "#8c8c98"
+            }
+        } else {
+            switch (key) {
+            case "gray":   return "#6b7280"
+            case "red":    return "#dc2626"
+            case "orange": return "#ea580c"
+            case "amber":  return "#d97706"
+            case "green":  return "#16a34a"
+            case "teal":   return "#0d9488"
+            case "blue":   return "#2563eb"
+            case "indigo": return "#4f46e5"
+            case "violet": return "#7c3aed"
+            case "pink":   return "#db2777"
+            default:       return "#71717a"
+            }
+        }
+    }
+
+    function copyrightLabel(cls, expired) {
+        if (expired) return "已过期"
+        switch (cls) {
+        case "free":
+        case "free_commercial": return "商用免费"
+        case "free_personal":   return "个人免费"
+        case "paid":            return "商业收费"
+        case "timelimited":     return "限时/已购"
+        default:                return "未知"
+        }
+    }
+
+    function copyrightBg(cls, expired) {
+        if (expired) return redBg
+        switch (cls) {
+        case "free":
+        case "free_commercial": return greenBg
+        case "free_personal":   return blueBg
+        case "paid":            return amberBg
+        case "timelimited":     return amberBg
+        default:                return e2
+        }
+    }
+
+    function copyrightFg(cls, expired) {
+        if (expired) return expiryRed
+        switch (cls) {
+        case "free":
+        case "free_commercial": return activeGreen
+        case "free_personal":   return blueAccent
+        case "paid":            return starAmber
+        case "timelimited":     return starAmber
+        default:                return textTertiary
+        }
+    }
+
+    function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return "0 B"
+        if (bytes < 1024) return bytes + " B"
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + " KB"
+        return (bytes / 1048576).toFixed(2) + " MB"
+    }
 }

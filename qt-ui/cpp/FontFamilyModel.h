@@ -37,6 +37,12 @@ public:
         PrimaryPathRole,
         PrimaryFaceIndexRole,
         TagsRole,
+        SessionActiveRole,
+        HasConflictRole,
+        BrokenFacesRole,
+        TotalSizeRole,
+        GlyphCountRole,
+        CopyrightExpiredRole,
     };
 
     explicit FontFamilyModel(const FontManagerCore *core, QObject *parent = nullptr);
@@ -48,6 +54,7 @@ public:
     void reload();
     void notifyFamilyMutated(const QString &familyName);
     QStringList allFilteredNames() const;
+    QStringList rangeNames(const QString &fromFamily, const QString &toFamily) const;
 
 signals:
     void countChanged();

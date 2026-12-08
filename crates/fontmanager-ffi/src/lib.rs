@@ -3,6 +3,7 @@
 mod engine;
 mod http_api;
 mod i18n;
+mod parity;
 mod raster;
 
 pub use engine::FontManagerCore;
@@ -59,6 +60,12 @@ pub mod ffi {
         primary_path: String,
         primary_face_index: u32,
         tags: Vec<String>,
+        session_active: bool,
+        has_conflict: bool,
+        broken_faces: u32,
+        total_size: u64,
+        glyph_count: u32,
+        copyright_expired: bool,
     }
 
     #[derive(Default)]
@@ -69,11 +76,22 @@ pub mod ffi {
         note: String,
         copyright: String,
         copyright_class: String,
+        copyright_override: String,
+        copyright_expiry: String,
+        copyright_expired: bool,
         license: String,
+        license_url: String,
         license_note: String,
         foundry: String,
         tags: Vec<String>,
         collections: Vec<String>,
+        snapshots: Vec<String>,
+        info_files: Vec<String>,
+        conflict_paths: Vec<String>,
+        han_count: u32,
+        charset_total: u32,
+        session_active: bool,
+        total_size: u64,
     }
 
     #[derive(Default)]
@@ -83,6 +101,15 @@ pub mod ffi {
         copyright_filter: String,
         nav_mode: String,
         sort_by: String,
+        rating_min: u8,
+        source_filter: String,
+        script_filter: String,
+        format_filter: String,
+        feature_filter: String,
+        char_filter: String,
+        variable_only: bool,
+        toggleable_only: bool,
+        incomplete_only: bool,
     }
 
     #[derive(Default)]
@@ -91,6 +118,11 @@ pub mod ffi {
         filtered_families: u32,
         total_faces: u32,
         active_families: u32,
+        session_families: u32,
+        deactivated_families: u32,
+        system_families: u32,
+        last_imported_families: u32,
+        variable_families: u32,
         favorite_families: u32,
         trash_count: u32,
         snapshot_count: u32,
@@ -111,6 +143,14 @@ pub mod ffi {
     struct TagCountDto {
         name: String,
         count: u32,
+        color: String,
+        group: String,
+    }
+
+    #[derive(Default)]
+    struct TagGroupDto {
+        name: String,
+        color: String,
     }
 
     #[derive(Default)]
@@ -154,6 +194,9 @@ pub mod ffi {
     #[derive(Default)]
     struct SettingsDto {
         library_dir: String,
+        default_library_dir: String,
+        library_dir_enabled: bool,
+        library_dirs: Vec<String>,
         data_root: String,
         extra_dirs: Vec<String>,
         auto_activate_imports: bool,
@@ -162,7 +205,45 @@ pub mod ffi {
         affinity_enabled: bool,
         affinity_deactivate_on_quit: bool,
         close_to_tray: bool,
+        start_minimized: bool,
+        restore_on_launch: bool,
+        reduce_motion: bool,
+        sound_level: String,
+        quickbar_hotkey: String,
+        text_render_mode: String,
+        frame_glow: String,
+        autostart: bool,
         import_mode: String,
+    }
+
+    #[derive(Default)]
+    struct AffinityStatusDto {
+        enabled: bool,
+        reachable: bool,
+        version: String,
+        doc_count: u32,
+        error: String,
+    }
+
+    #[derive(Default)]
+    struct LabelResyncReportDto {
+        dry_run: bool,
+        checked: u32,
+        changed: u32,
+        unchanged: u32,
+        no_evidence: u32,
+        errors: Vec<String>,
+        samples: Vec<String>,
+    }
+
+    #[derive(Default)]
+    struct InstalledPluginDto {
+        id: String,
+        name: String,
+        version: String,
+        description: String,
+        dir: String,
+        enabled: bool,
     }
 
     #[derive(Default)]
@@ -330,6 +411,7 @@ pub mod ffi {
             max_width_px: u32,
             color_rgba: u32,
             variation_spec: &str,
+            features_spec: &str,
         ) -> RasterImageDto;
         fn set_raster_cache_limit_mb(core: &FontManagerCore, mb: u32);
         fn clear_raster_cache(core: &FontManagerCore);
@@ -399,6 +481,120 @@ pub mod ffi {
             dry_run: bool,
         ) -> Result<SystemDedupeReportDto>;
         fn restore_system_deduped(core: &FontManagerCore) -> Result<SystemDedupeReportDto>;
+
+        // Phase 6: Full Original Feature Parity
+        fn activate_families_session(
+            core: &FontManagerCore,
+            families: &[String],
+        ) -> Result<u32>;
+        fn revert_session_activations(core: &FontManagerCore) -> u32;
+        fn set_copyright_status(
+            core: &FontManagerCore,
+            family: &str,
+            status: &str,
+        ) -> Result<String>;
+        fn set_copyright_expiry(
+            core: &FontManagerCore,
+            family: &str,
+            expiry: &str,
+        ) -> Result<()>;
+
+        fn list_tag_groups(core: &FontManagerCore) -> Vec<TagGroupDto>;
+        fn set_tag_color(core: &FontManagerCore, tag: &str, color: &str) -> Result<()>;
+        fn set_tag_group(core: &FontManagerCore, tag: &str, group: &str) -> Result<()>;
+        fn rename_tag(core: &FontManagerCore, old_name: &str, new_name: &str) -> Result<u32>;
+        fn delete_tag(core: &FontManagerCore, tag: &str) -> Result<u32>;
+        fn create_tag_group(core: &FontManagerCore, name: &str, color: &str) -> Result<()>;
+        fn rename_tag_group(
+            core: &FontManagerCore,
+            old_name: &str,
+            new_name: &str,
+        ) -> Result<()>;
+        fn delete_tag_group(core: &FontManagerCore, name: &str) -> Result<()>;
+
+        fn rename_collection(
+            core: &FontManagerCore,
+            old_name: &str,
+            new_name: &str,
+        ) -> Result<()>;
+        fn remove_families_from_collection(
+            core: &FontManagerCore,
+            name: &str,
+            families: &[String],
+        ) -> Result<u32>;
+        fn create_snapshot_from_collection(
+            core: &FontManagerCore,
+            col_name: &str,
+            snap_name: &str,
+        ) -> Result<u32>;
+        fn rename_snapshot(
+            core: &FontManagerCore,
+            old_name: &str,
+            new_name: &str,
+        ) -> Result<()>;
+        fn clear_snapshot(core: &FontManagerCore, name: &str) -> Result<()>;
+        fn add_active_to_snapshot(core: &FontManagerCore, name: &str) -> Result<u32>;
+        fn toggle_family_in_snapshot(
+            core: &FontManagerCore,
+            snap_name: &str,
+            family_name: &str,
+        ) -> Result<bool>;
+        fn remove_missing_from_snapshot(core: &FontManagerCore, name: &str) -> Result<u32>;
+        fn export_snapshot_file(
+            core: &FontManagerCore,
+            name: &str,
+            dest_path: &str,
+        ) -> Result<String>;
+        fn import_snapshot_file(
+            core: &FontManagerCore,
+            src_path: &str,
+            mode: &str,
+        ) -> Result<String>;
+
+        fn export_single_face(
+            core: &FontManagerCore,
+            face_id: &str,
+            dest_path: &str,
+        ) -> Result<String>;
+        fn export_families_to_dir(
+            core: &FontManagerCore,
+            families: &[String],
+            dest_dir: &str,
+        ) -> Result<u32>;
+        fn export_font_list_md(
+            core: &FontManagerCore,
+            families: &[String],
+            title: &str,
+            dest_path: &str,
+        ) -> Result<String>;
+        fn export_curation_json(core: &FontManagerCore, dest_path: &str) -> Result<String>;
+        fn import_curation_json(core: &FontManagerCore, src_path: &str) -> Result<String>;
+
+        fn set_library_dir_enabled(core: &FontManagerCore, enabled: bool) -> Result<()>;
+        fn add_library_dir(core: &FontManagerCore, dir: &str) -> Result<()>;
+        fn switch_library_dir(core: &FontManagerCore, dir: &str) -> Result<()>;
+        fn remove_library_dir(core: &FontManagerCore, dir: &str) -> Result<()>;
+        fn resync_library_labels(
+            core: &FontManagerCore,
+            dry_run: bool,
+        ) -> Result<LabelResyncReportDto>;
+
+        fn set_affinity_deactivate_on_quit(core: &FontManagerCore, on: bool) -> Result<()>;
+        fn get_affinity_status(core: &FontManagerCore) -> AffinityStatusDto;
+        fn set_bool_pref(core: &FontManagerCore, key: &str, val: bool) -> Result<()>;
+        fn set_string_pref(core: &FontManagerCore, key: &str, val: &str) -> Result<()>;
+        fn get_string_pref(core: &FontManagerCore, key: &str, default_val: &str) -> String;
+        fn play_ui_sound(core: &FontManagerCore, kind: &str);
+        fn get_api_dangerous_allow(core: &FontManagerCore) -> Vec<String>;
+        fn set_api_dangerous_allow(
+            core: &FontManagerCore,
+            client_id: &str,
+            allowed: bool,
+        ) -> Result<Vec<String>>;
+        fn get_autostart() -> bool;
+        fn set_autostart(enabled: bool) -> Result<()>;
+        fn plugins_dir_path() -> String;
+        fn list_installed_plugins() -> Vec<InstalledPluginDto>;
     }
 }
 
@@ -579,6 +775,7 @@ fn render_preview_rgba(
     max_width_px: u32,
     color_rgba: u32,
     variation_spec: &str,
+    features_spec: &str,
 ) -> ffi::RasterImageDto {
     core.render_preview_rgba(
         face_id,
@@ -588,6 +785,7 @@ fn render_preview_rgba(
         max_width_px,
         color_rgba,
         variation_spec,
+        features_spec,
     )
 }
 
@@ -765,4 +963,236 @@ fn dedupe_against_system(
 
 fn restore_system_deduped(core: &FontManagerCore) -> Result<ffi::SystemDedupeReportDto, String> {
     core.restore_system_deduped()
+}
+
+fn activate_families_session(core: &FontManagerCore, families: &[String]) -> Result<u32, String> {
+    core.activate_families_session(families)
+}
+
+fn revert_session_activations(core: &FontManagerCore) -> u32 {
+    core.revert_session_activations()
+}
+
+fn set_copyright_status(
+    core: &FontManagerCore,
+    family: &str,
+    status: &str,
+) -> Result<String, String> {
+    core.set_copyright_status(family, status)
+}
+
+fn set_copyright_expiry(core: &FontManagerCore, family: &str, expiry: &str) -> Result<(), String> {
+    core.set_copyright_expiry(family, expiry)
+}
+
+fn list_tag_groups(core: &FontManagerCore) -> Vec<ffi::TagGroupDto> {
+    core.list_tag_groups()
+}
+
+fn set_tag_color(core: &FontManagerCore, tag: &str, color: &str) -> Result<(), String> {
+    core.set_tag_color(tag, color)
+}
+
+fn set_tag_group(core: &FontManagerCore, tag: &str, group: &str) -> Result<(), String> {
+    core.set_tag_group(tag, group)
+}
+
+fn rename_tag(core: &FontManagerCore, old_name: &str, new_name: &str) -> Result<u32, String> {
+    core.rename_tag(old_name, new_name)
+}
+
+fn delete_tag(core: &FontManagerCore, tag: &str) -> Result<u32, String> {
+    core.delete_tag(tag)
+}
+
+fn create_tag_group(core: &FontManagerCore, name: &str, color: &str) -> Result<(), String> {
+    core.create_tag_group(name, color)
+}
+
+fn rename_tag_group(
+    core: &FontManagerCore,
+    old_name: &str,
+    new_name: &str,
+) -> Result<(), String> {
+    core.rename_tag_group(old_name, new_name)
+}
+
+fn delete_tag_group(core: &FontManagerCore, name: &str) -> Result<(), String> {
+    core.delete_tag_group(name)
+}
+
+fn rename_collection(
+    core: &FontManagerCore,
+    old_name: &str,
+    new_name: &str,
+) -> Result<(), String> {
+    core.rename_collection(old_name, new_name)
+}
+
+fn remove_families_from_collection(
+    core: &FontManagerCore,
+    name: &str,
+    families: &[String],
+) -> Result<u32, String> {
+    core.remove_families_from_collection(name, families)
+}
+
+fn create_snapshot_from_collection(
+    core: &FontManagerCore,
+    col_name: &str,
+    snap_name: &str,
+) -> Result<u32, String> {
+    core.create_snapshot_from_collection(col_name, snap_name)
+}
+
+fn rename_snapshot(
+    core: &FontManagerCore,
+    old_name: &str,
+    new_name: &str,
+) -> Result<(), String> {
+    core.rename_snapshot(old_name, new_name)
+}
+
+fn clear_snapshot(core: &FontManagerCore, name: &str) -> Result<(), String> {
+    core.clear_snapshot(name)
+}
+
+fn add_active_to_snapshot(core: &FontManagerCore, name: &str) -> Result<u32, String> {
+    core.add_active_to_snapshot(name)
+}
+
+fn toggle_family_in_snapshot(
+    core: &FontManagerCore,
+    snap_name: &str,
+    family_name: &str,
+) -> Result<bool, String> {
+    core.toggle_family_in_snapshot(snap_name, family_name)
+}
+
+fn remove_missing_from_snapshot(core: &FontManagerCore, name: &str) -> Result<u32, String> {
+    core.remove_missing_from_snapshot(name)
+}
+
+fn export_snapshot_file(
+    core: &FontManagerCore,
+    name: &str,
+    dest_path: &str,
+) -> Result<String, String> {
+    core.export_snapshot_file(name, dest_path)
+}
+
+fn import_snapshot_file(
+    core: &FontManagerCore,
+    src_path: &str,
+    mode: &str,
+) -> Result<String, String> {
+    core.import_snapshot_file(src_path, mode)
+}
+
+fn export_single_face(
+    core: &FontManagerCore,
+    face_id: &str,
+    dest_path: &str,
+) -> Result<String, String> {
+    core.export_single_face(face_id, dest_path)
+}
+
+fn export_families_to_dir(
+    core: &FontManagerCore,
+    families: &[String],
+    dest_dir: &str,
+) -> Result<u32, String> {
+    core.export_families_to_dir(families, dest_dir)
+}
+
+fn export_font_list_md(
+    core: &FontManagerCore,
+    families: &[String],
+    title: &str,
+    dest_path: &str,
+) -> Result<String, String> {
+    core.export_font_list_md(families, title, dest_path)
+}
+
+fn export_curation_json(core: &FontManagerCore, dest_path: &str) -> Result<String, String> {
+    core.export_curation_json(dest_path)
+}
+
+fn import_curation_json(core: &FontManagerCore, src_path: &str) -> Result<String, String> {
+    core.import_curation_json(src_path)
+}
+
+fn set_library_dir_enabled(core: &FontManagerCore, enabled: bool) -> Result<(), String> {
+    core.set_library_dir_enabled(enabled)
+}
+
+fn add_library_dir(core: &FontManagerCore, dir: &str) -> Result<(), String> {
+    core.add_library_dir(dir)
+}
+
+fn switch_library_dir(core: &FontManagerCore, dir: &str) -> Result<(), String> {
+    core.switch_library_dir(dir)
+}
+
+fn remove_library_dir(core: &FontManagerCore, dir: &str) -> Result<(), String> {
+    core.remove_library_dir(dir)
+}
+
+fn resync_library_labels(
+    core: &FontManagerCore,
+    dry_run: bool,
+) -> Result<ffi::LabelResyncReportDto, String> {
+    core.resync_library_labels(dry_run)
+}
+
+fn set_affinity_deactivate_on_quit(core: &FontManagerCore, on: bool) -> Result<(), String> {
+    core.set_affinity_deactivate_on_quit(on)
+}
+
+fn get_affinity_status(core: &FontManagerCore) -> ffi::AffinityStatusDto {
+    core.get_affinity_status()
+}
+
+fn set_bool_pref(core: &FontManagerCore, key: &str, val: bool) -> Result<(), String> {
+    core.set_bool_pref(key, val)
+}
+
+fn set_string_pref(core: &FontManagerCore, key: &str, val: &str) -> Result<(), String> {
+    core.set_string_pref(key, val)
+}
+
+fn get_string_pref(core: &FontManagerCore, key: &str, default_val: &str) -> String {
+    core.get_string_pref(key, default_val)
+}
+
+fn play_ui_sound(core: &FontManagerCore, kind: &str) {
+    core.play_ui_sound(kind)
+}
+
+fn get_api_dangerous_allow(core: &FontManagerCore) -> Vec<String> {
+    core.get_api_dangerous_allow()
+}
+
+fn set_api_dangerous_allow(
+    core: &FontManagerCore,
+    client_id: &str,
+    allowed: bool,
+) -> Result<Vec<String>, String> {
+    core.set_api_dangerous_allow(client_id, allowed)
+}
+
+fn get_autostart() -> bool {
+    parity::get_autostart()
+}
+
+fn set_autostart(enabled: bool) -> Result<(), String> {
+    parity::set_autostart(enabled)
+}
+
+fn plugins_dir_path() -> String {
+    parity::plugins_dir_path()
+}
+
+fn list_installed_plugins() -> Vec<ffi::InstalledPluginDto> {
+    parity::list_installed_plugins()
 }

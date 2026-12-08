@@ -1,11 +1,14 @@
 #include <QDir>
 #include <QFile>
+#include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTextStream>
+#include <QtQml>
 #include <mutex>
 
 #ifdef Q_OS_WIN
@@ -14,6 +17,7 @@
 
 #include "FontBackend.h"
 #include "FontPreviewImageProvider.h"
+#include "FontPreviewItem.h"
 #include "TrayAndHotkeyManager.h"
 #include "WindowHelper.h"
 
@@ -76,25 +80,85 @@ LONG WINAPI unhandledExceptionFilter(EXCEPTION_POINTERS *ep) {
     }
     return EXCEPTION_EXECUTE_HANDLER;
 }
+
+void ensureMicrosoftYaHeiInFreeType() {
+    // Under Qt's built-in FreeType fontengine (`windows:fontengine=freetype`), explicitly
+    // load Microsoft YaHei font files from C:\Windows\Fonts if not already indexed so UI
+    // text always renders via Qt's internal FreeType + HarfBuzz pipeline (never GDI/DirectWrite).
+    const QStringList existing = QFontDatabase::families();
+    bool hasYaHei = false;
+    for (const QString &f : existing) {
+        if (f.compare(QStringLiteral("Microsoft YaHei"), Qt::CaseInsensitive) == 0) {
+            hasYaHei = true;
+            break;
+        }
+    }
+    if (!hasYaHei) {
+        const QString winFonts = QStringLiteral("C:/Windows/Fonts/");
+        const QStringList files = {
+            winFonts + QStringLiteral("msyh.ttc"),
+            winFonts + QStringLiteral("msyhbd.ttc"),
+            winFonts + QStringLiteral("msyhl.ttc"),
+        };
+        for (const QString &p : files) {
+            if (QFile::exists(p)) {
+                QFontDatabase::addApplicationFont(p);
+            }
+        }
+    }
+}
 #endif
 
 } // namespace
 
 int main(int argc, char *argv[]) {
+#ifdef Q_OS_WIN
+    // Single-instance guard: bring existing window to front instead of spawning duplicates.
+    HANDLE singleMutex = ::CreateMutexW(nullptr, TRUE, L"Local\\FontManagerQt_SingleInstance_v2");
+    if (singleMutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+        HWND existing = ::FindWindowW(nullptr, L"FontManager");
+        if (existing) {
+            ::ShowWindow(existing, SW_RESTORE);
+            ::SetForegroundWindow(existing);
+        }
+        ::CloseHandle(singleMutex);
+        return 0;
+    }
+
+    // Force Qt's built-in FreeType + HarfBuzz font engine instead of Windows GDI/DirectWrite
+    // (immune to ClearType color fringing, DirectWrite blur, or third-party Windows hooks).
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+        qputenv("QT_QPA_PLATFORM", QByteArrayLiteral("windows:fontengine=freetype"));
+    }
+#endif
+
     // PassThrough preserves exact fractional HiDPI scaling (125% / 150% / 175% / 200%)
     // on 4K displays instead of rounding to coarse integer steps.
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
         Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 
-    // NativeTextRendering uses DirectWrite on Windows / CoreText on macOS for
-    // crisp small UI typography at 4K without distance-field blur.
-    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("FontManager"));
     app.setOrganizationName(QStringLiteral("IIEOzo"));
     app.setQuitOnLastWindowClosed(false);
+
+#ifdef Q_OS_WIN
+    ensureMicrosoftYaHeiInFreeType();
+#endif
+
+    // Configure Microsoft YaHei as the universal application UI font (excluding font previews)
+    // using crisp grayscale FreeType antialiasing & vertical hinting.
+    QFont uiFont(QStringLiteral("Microsoft YaHei"));
+    uiFont.setPixelSize(13);
+    uiFont.setStyleStrategy(static_cast<QFont::StyleStrategy>(
+        QFont::PreferAntialias | QFont::NoSubpixelAntialias));
+    uiFont.setHintingPreference(QFont::PreferVerticalHinting);
+    app.setFont(uiFont);
+    QFont::insertSubstitutions(
+        QStringLiteral("Microsoft YaHei"),
+        {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI Symbol")});
 
     g_logPath = QDir::temp().filePath(QStringLiteral("FontManagerQt-crash.log"));
     qInstallMessageHandler(qtLogHandler);
@@ -105,6 +169,33 @@ int main(int argc, char *argv[]) {
     zfm::FontBackend backend;
     zfm::WindowHelper windowHelper;
     zfm::TrayAndHotkeyManager trayManager;
+
+    // Select Qt Quick's built-in text rendering path (all backed by Qt's internal FreeType
+    // engine, never Windows GDI/DirectWrite):
+    // - "freetype" (default): NativeTextRendering on QWindowsFontDatabaseFT = exact 1:1 FreeType
+    //   rasterized alpha masks (sharpest small 11-13px Microsoft YaHei CJK strokes).
+    // - "curve": Qt 6.8 GPU quadratic Bezier curve shader (pure vector curves on GPU).
+    // - "sdf": Qt 6 distance-field shader.
+    const QString renderMode = backend.textRenderMode();
+    if (renderMode == QStringLiteral("curve")) {
+        QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+    } else if (renderMode == QStringLiteral("sdf")) {
+        QQuickWindow::setTextRenderType(QQuickWindow::QtTextRendering);
+    } else {
+        QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
+    }
+
+    // Bind custom 1:1 physical-pixel FontPreview QQuickItem to Rust core.
+    zfm::FontPreviewItem::setCore(backend.corePtr());
+    qmlRegisterType<zfm::FontPreviewItem>("FontManager", 2, 9, "FontPreview");
+
+    // Sync persisted QuickBar global hotkey to Win32 RegisterHotKey.
+    trayManager.setHotkey(backend.quickbarHotkey());
+    QObject::connect(&backend, &zfm::FontBackend::settingsChanged, &trayManager, [&backend, &trayManager]() {
+        if (trayManager.hotkeyLabel() != backend.quickbarHotkey()) {
+            trayManager.setHotkey(backend.quickbarHotkey());
+        }
+    });
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(
@@ -128,9 +219,34 @@ int main(int argc, char *argv[]) {
     engine.loadFromModule(QStringLiteral("FontManager"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) {
         appendLogLine(QStringLiteral("[FATAL] engine.rootObjects() is empty"));
+        zfm::FontPreviewItem::shutdownPool();
+#ifdef Q_OS_WIN
+        if (singleMutex) {
+            ::CloseHandle(singleMutex);
+        }
+#endif
         return -1;
     }
 
     backend.startScan();
-    return app.exec();
+
+    // Handle CLI file open argument (e.g. double-clicking .P-FontManager / .S-FontManager / .ttf)
+    const QStringList args = app.arguments();
+    if (args.size() > 1 && QFile::exists(args.at(1))) {
+        const QString fileArg = args.at(1);
+        QMetaObject::invokeMethod(
+            &backend,
+            [&backend, fileArg]() { backend.openCliFile(fileArg); },
+            Qt::QueuedConnection);
+    }
+
+    const int rc = app.exec();
+    zfm::FontPreviewItem::shutdownPool();
+    zfm::FontPreviewItem::setCore(nullptr);
+#ifdef Q_OS_WIN
+    if (singleMutex) {
+        ::CloseHandle(singleMutex);
+    }
+#endif
+    return rc;
 }

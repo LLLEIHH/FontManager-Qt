@@ -67,10 +67,13 @@ qt_add_executable(FontManagerQt
     cpp/main.cpp
     cpp/FontBackend.h
     cpp/FontBackend.cpp
+    cpp/FontBackendParity.cpp
     cpp/FontFamilyModel.h
     cpp/FontFamilyModel.cpp
     cpp/FontPreviewImageProvider.h
     cpp/FontPreviewImageProvider.cpp
+    cpp/FontPreviewItem.h
+    cpp/FontPreviewItem.cpp
     cpp/TrayAndHotkeyManager.h
     cpp/TrayAndHotkeyManager.cpp
     cpp/WindowHelper.h
@@ -108,6 +111,10 @@ qt_add_qml_module(FontManagerQt
         qml/QuickBarWindow.qml
         qml/ShortcutsOverlay.qml
         qml/DuplicateOverlay.qml
+        qml/ContextMenuPopup.qml
+        qml/ConfirmDialog.qml
+        qml/CollectionSnapshotBar.qml
+        qml/AboutView.qml
 )
 
 target_include_directories(FontManagerQt PRIVATE

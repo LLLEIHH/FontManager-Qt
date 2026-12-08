@@ -51,6 +51,77 @@ void WindowHelper::applyNativeChrome(QQuickWindow *window, bool dark, bool micaE
 #endif
 }
 
+void WindowHelper::applyFrameGlow(QQuickWindow *window, const QString &glowKey, bool dark) {
+    if (!window) {
+        return;
+    }
+#ifdef Q_OS_WIN
+    HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    if (!hwnd) {
+        return;
+    }
+    // DWMWA_BORDER_COLOR (34): COLORREF (0x00BBGGRR) or DWMWA_COLOR_DEFAULT (0xFFFFFFFF)
+    const DWORD borderAttr = 34;
+    DWORD colorRef = 0xFFFFFFFFu; // DWMWA_COLOR_DEFAULT
+    const QString k = glowKey.trimmed().toLower();
+    if (k == QStringLiteral("subtle") || k == QStringLiteral("silver")) {
+        colorRef = dark ? RGB(110, 110, 120) : RGB(150, 150, 165);
+    } else if (k == QStringLiteral("blue")) {
+        colorRef = RGB(76, 141, 255);
+    } else if (k == QStringLiteral("green")) {
+        colorRef = RGB(74, 222, 128);
+    } else if (k == QStringLiteral("amber")) {
+        colorRef = RGB(251, 191, 36);
+    } else if (k == QStringLiteral("violet")) {
+        colorRef = RGB(167, 139, 250);
+    } else if (k == QStringLiteral("rose") || k == QStringLiteral("red")) {
+        colorRef = RGB(244, 63, 94);
+    }
+    ::DwmSetWindowAttribute(hwnd, borderAttr, &colorRef, sizeof(colorRef));
+#else
+    Q_UNUSED(glowKey);
+    Q_UNUSED(dark);
+#endif
+}
+
+bool WindowHelper::isSystemDarkTheme() const {
+#ifdef Q_OS_WIN
+    HKEY hKey = nullptr;
+    if (::RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            0,
+            KEY_READ,
+            &hKey) == ERROR_SUCCESS) {
+        DWORD val = 0;
+        DWORD sz = sizeof(val);
+        const LONG rc = ::RegQueryValueExW(
+            hKey, L"AppsUseLightTheme", nullptr, nullptr, reinterpret_cast<LPBYTE>(&val), &sz);
+        ::RegCloseKey(hKey);
+        if (rc == ERROR_SUCCESS) {
+            return val == 0;
+        }
+    }
+#endif
+    return true;
+}
+
+void WindowHelper::openLocalFile(const QString &path) const {
+    if (path.isEmpty()) {
+        return;
+    }
+    const QFileInfo fi(path);
+    if (!fi.exists()) {
+        return;
+    }
+#ifdef Q_OS_WIN
+    const std::wstring wpath = QDir::toNativeSeparators(fi.absoluteFilePath()).toStdWString();
+    ::ShellExecuteW(nullptr, L"open", wpath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath()));
+#endif
+}
+
 double WindowHelper::monitorScaleFactor(QQuickWindow *window) const {
     if (!window) {
         return 1.0;

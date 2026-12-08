@@ -15,8 +15,10 @@ Rectangle {
 
     Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
+    property var hostWindow: null
     property bool tagPromptOpen: false
     property bool colPromptOpen: false
+    signal requestConfirm(string title, string msg, string btnLabel, var callback)
 
     RowLayout {
         id: barRow
@@ -54,6 +56,30 @@ Rectangle {
                 enabled: !Backend.busy
                 cursorShape: Qt.PointingHandCursor
                 onClicked: Backend.bulkSetSelectedActive(true)
+            }
+        }
+
+        // Bulk Session Activate ("启用直到关闭")
+        Rectangle {
+            height: Theme.ctlSmH
+            width: sessTxt.implicitWidth + Theme.dp(14)
+            radius: Theme.radiusSm
+            color: Theme.blueBg
+            border.width: Theme.hairline()
+            border.color: Theme.blueAccent
+            Text {
+                id: sessTxt
+                anchors.centerIn: parent
+                text: "临时启用"
+                color: Theme.blueAccent
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !Backend.busy
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Backend.activateSelectedSession()
             }
         }
 
@@ -226,7 +252,33 @@ Rectangle {
             }
         }
 
-        // Bulk Trash
+        // Bulk Export to Dir
+        Rectangle {
+            height: Theme.ctlSmH
+            width: expDirTxt.implicitWidth + Theme.dp(14)
+            radius: Theme.radiusSm
+            color: Theme.e1
+            border.width: Theme.hairline()
+            border.color: Theme.border
+            Text {
+                id: expDirTxt
+                anchors.centerIn: parent
+                text: "导出文件"
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    var dir = WinHelper.pickDirectory(bar.hostWindow, "选择批量导出目标文件夹")
+                    if (dir) Backend.exportFamiliesToDir(Backend.selectedFamilies, dir)
+                }
+            }
+        }
+
+        // Bulk Trash (confirmed!)
         Rectangle {
             height: Theme.ctlSmH
             width: trashBtnTxt.implicitWidth + Theme.dp(14)
@@ -246,7 +298,14 @@ Rectangle {
                 anchors.fill: parent
                 enabled: !Backend.busy
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Backend.trashSelected()
+                onClicked: {
+                    var cnt = Backend.selectionCount
+                    bar.requestConfirm(
+                        "批量移入回收站",
+                        "确定将已选中的 " + cnt + " 个字族移入回收站吗？（系统字体将自动跳过）",
+                        "移入回收站",
+                        function() { Backend.trashSelected() })
+                }
             }
         }
 

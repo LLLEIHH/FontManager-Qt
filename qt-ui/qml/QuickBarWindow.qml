@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import FontManager 2.9
 
 Window {
     id: qbWin
@@ -168,28 +169,13 @@ Window {
                             }
                         }
 
-                        Item {
-                            id: prevWrap
+                        FontPreview {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            clip: true
-                            Image {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                asynchronous: true
-                                cache: false
-                                smooth: false
-                                source: {
-                                    if (!model.primaryFaceId || prevWrap.width < 20) return ""
-                                    var w = Math.max(100, Math.round(prevWrap.width / 16) * 16)
-                                    return "image://fontpreview/" + encodeURIComponent(model.primaryFaceId)
-                                        + "?text=" + encodeURIComponent(qbWin.sampleText)
-                                        + "&size=22"
-                                        + "&dpr=" + Math.max(1.0, Theme.dpr).toFixed(2)
-                                        + "&w=" + w
-                                        + "&color=" + encodeURIComponent(Theme.previewHex)
-                                }
-                            }
+                            faceId: model.primaryFaceId
+                            text: qbWin.sampleText.trim().length > 0 ? qbWin.sampleText : model.displayName
+                            fontSize: 22
+                            color: Theme.previewColor
                         }
 
                         Rectangle {

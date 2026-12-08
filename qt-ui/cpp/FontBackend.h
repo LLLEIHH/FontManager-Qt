@@ -25,6 +25,11 @@ class FontBackend : public QObject {
     Q_PROPERTY(int filteredFamilies READ filteredFamilies NOTIFY statsChanged)
     Q_PROPERTY(int totalFaces READ totalFaces NOTIFY statsChanged)
     Q_PROPERTY(int activeFamilies READ activeFamilies NOTIFY statsChanged)
+    Q_PROPERTY(int sessionFamilies READ sessionFamilies NOTIFY statsChanged)
+    Q_PROPERTY(int deactivatedFamilies READ deactivatedFamilies NOTIFY statsChanged)
+    Q_PROPERTY(int systemFamilies READ systemFamilies NOTIFY statsChanged)
+    Q_PROPERTY(int lastImportedFamilies READ lastImportedFamilies NOTIFY statsChanged)
+    Q_PROPERTY(int variableFamilies READ variableFamilies NOTIFY statsChanged)
     Q_PROPERTY(int favoriteFamilies READ favoriteFamilies NOTIFY statsChanged)
     Q_PROPERTY(int trashCount READ trashCount NOTIFY statsChanged)
     Q_PROPERTY(int snapshotCount READ snapshotCount NOTIFY statsChanged)
@@ -43,8 +48,19 @@ class FontBackend : public QObject {
     Q_PROPERTY(QString classificationFilter READ classificationFilter WRITE setClassificationFilter NOTIFY filterChanged)
     Q_PROPERTY(QString copyrightFilter READ copyrightFilter WRITE setCopyrightFilter NOTIFY filterChanged)
     Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY filterChanged)
+    Q_PROPERTY(int ratingFilter READ ratingFilter WRITE setRatingFilter NOTIFY filterChanged)
+    Q_PROPERTY(QString sourceFilter READ sourceFilter WRITE setSourceFilter NOTIFY filterChanged)
+    Q_PROPERTY(QString scriptFilter READ scriptFilter WRITE setScriptFilter NOTIFY filterChanged)
+    Q_PROPERTY(QString formatFilter READ formatFilter WRITE setFormatFilter NOTIFY filterChanged)
+    Q_PROPERTY(QString featureFilter READ featureFilter WRITE setFeatureFilter NOTIFY filterChanged)
+    Q_PROPERTY(QString charFilter READ charFilter WRITE setCharFilter NOTIFY filterChanged)
+    Q_PROPERTY(bool variableOnly READ variableOnly WRITE setVariableOnly NOTIFY filterChanged)
+    Q_PROPERTY(bool toggleableOnly READ toggleableOnly WRITE setToggleableOnly NOTIFY filterChanged)
+    Q_PROPERTY(bool incompleteOnly READ incompleteOnly WRITE setIncompleteOnly NOTIFY filterChanged)
+    Q_PROPERTY(int activeFilterCount READ activeFilterCount NOTIFY filterChanged)
 
     Q_PROPERTY(QVariantList tagList READ tagList NOTIFY sidebarChanged)
+    Q_PROPERTY(QVariantList tagGroups READ tagGroups NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantList collectionList READ collectionList NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantList snapshotList READ snapshotList NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantList trashList READ trashList NOTIFY trashChanged)
@@ -58,14 +74,33 @@ class FontBackend : public QObject {
     Q_PROPERTY(int compareCount READ compareCount NOTIFY compareChanged)
 
     Q_PROPERTY(QString libraryDir READ libraryDir NOTIFY settingsChanged)
+    Q_PROPERTY(QString defaultLibraryDir READ defaultLibraryDir NOTIFY settingsChanged)
+    Q_PROPERTY(bool libraryDirEnabled READ libraryDirEnabled WRITE setLibraryDirEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QStringList libraryDirs READ libraryDirs NOTIFY settingsChanged)
     Q_PROPERTY(QString dataRoot READ dataRoot NOTIFY settingsChanged)
     Q_PROPERTY(QStringList extraDirs READ extraDirs NOTIFY settingsChanged)
     Q_PROPERTY(bool autoActivateImports READ autoActivateImports WRITE setAutoActivateImports NOTIFY settingsChanged)
     Q_PROPERTY(bool watchEnabled READ watchEnabled WRITE setWatchEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool onlineFontsEnabled READ onlineFontsEnabled WRITE setOnlineFontsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool affinityEnabled READ affinityEnabled WRITE setAffinityEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool affinityDeactivateOnQuit READ affinityDeactivateOnQuit WRITE setAffinityDeactivateOnQuit NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap affinityStatus READ affinityStatus NOTIFY settingsChanged)
     Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY settingsChanged)
+    Q_PROPERTY(bool startMinimized READ startMinimized WRITE setStartMinimized NOTIFY settingsChanged)
+    Q_PROPERTY(bool restoreOnLaunch READ restoreOnLaunch WRITE setRestoreOnLaunch NOTIFY settingsChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
+    Q_PROPERTY(QString soundLevel READ soundLevel WRITE setSoundLevel NOTIFY settingsChanged)
+    Q_PROPERTY(QString quickbarHotkey READ quickbarHotkey WRITE setQuickbarHotkey NOTIFY settingsChanged)
+    Q_PROPERTY(QString textRenderMode READ textRenderMode WRITE setTextRenderMode NOTIFY settingsChanged)
+    Q_PROPERTY(QString frameGlow READ frameGlow WRITE setFrameGlow NOTIFY settingsChanged)
+    Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY settingsChanged)
     Q_PROPERTY(QString importMode READ importMode WRITE setImportMode NOTIFY settingsChanged)
+
+    Q_PROPERTY(QStringList apiDangerousAllow READ apiDangerousAllow NOTIFY apiChanged)
+    Q_PROPERTY(QVariantList installedPlugins READ installedPlugins NOTIFY pluginsChanged)
+    Q_PROPERTY(QString pluginsDir READ pluginsDir CONSTANT)
+    Q_PROPERTY(bool labelResyncBusy READ labelResyncBusy NOTIFY resyncChanged)
+    Q_PROPERTY(QVariantMap labelResyncReport READ labelResyncReport NOTIFY resyncChanged)
 
     Q_PROPERTY(bool checkingUpdate READ checkingUpdate NOTIFY updateChanged)
     Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateChanged)
@@ -114,6 +149,11 @@ public:
     int filteredFamilies() const { return m_filteredFamilies; }
     int totalFaces() const { return m_totalFaces; }
     int activeFamilies() const { return m_activeFamilies; }
+    int sessionFamilies() const { return m_sessionFamilies; }
+    int deactivatedFamilies() const { return m_deactivatedFamilies; }
+    int systemFamilies() const { return m_systemFamilies; }
+    int lastImportedFamilies() const { return m_lastImportedFamilies; }
+    int variableFamilies() const { return m_variableFamilies; }
     int favoriteFamilies() const { return m_favoriteFamilies; }
     int trashCount() const { return m_trashCount; }
     int snapshotCount() const { return m_snapshotCount; }
@@ -147,7 +187,28 @@ public:
     QString sortBy() const { return m_sortBy; }
     void setSortBy(const QString &sort);
 
+    int ratingFilter() const { return m_ratingFilter; }
+    void setRatingFilter(int minStars);
+    QString sourceFilter() const { return m_sourceFilter; }
+    void setSourceFilter(const QString &src);
+    QString scriptFilter() const { return m_scriptFilter; }
+    void setScriptFilter(const QString &sc);
+    QString formatFilter() const { return m_formatFilter; }
+    void setFormatFilter(const QString &fmt);
+    QString featureFilter() const { return m_featureFilter; }
+    void setFeatureFilter(const QString &feat);
+    QString charFilter() const { return m_charFilter; }
+    void setCharFilter(const QString &ch);
+    bool variableOnly() const { return m_variableOnly; }
+    void setVariableOnly(bool on);
+    bool toggleableOnly() const { return m_toggleableOnly; }
+    void setToggleableOnly(bool on);
+    bool incompleteOnly() const { return m_incompleteOnly; }
+    void setIncompleteOnly(bool on);
+    int activeFilterCount() const;
+
     QVariantList tagList() const { return m_tags; }
+    QVariantList tagGroups() const { return m_tagGroups; }
     QVariantList collectionList() const { return m_collections; }
     QVariantList snapshotList() const { return m_snapshots; }
     QVariantList trashList() const { return m_trash; }
@@ -160,6 +221,10 @@ public:
     int compareCount() const { return static_cast<int>(m_compare.size()); }
 
     QString libraryDir() const { return m_libraryDir; }
+    QString defaultLibraryDir() const { return m_defaultLibraryDir; }
+    bool libraryDirEnabled() const { return m_libraryDirEnabled; }
+    void setLibraryDirEnabled(bool on);
+    QStringList libraryDirs() const { return m_libraryDirs; }
     QString dataRoot() const { return m_dataRoot; }
     QStringList extraDirs() const { return m_extraDirs; }
     bool autoActivateImports() const { return m_autoActivateImports; }
@@ -170,10 +235,35 @@ public:
     void setOnlineFontsEnabled(bool on);
     bool affinityEnabled() const { return m_affinityEnabled; }
     void setAffinityEnabled(bool on);
+    bool affinityDeactivateOnQuit() const { return m_affinityDeactivateOnQuit; }
+    void setAffinityDeactivateOnQuit(bool on);
+    QVariantMap affinityStatus() const { return m_affinityStatus; }
     bool closeToTray() const { return m_closeToTray; }
     void setCloseToTray(bool on);
+    bool startMinimized() const { return m_startMinimized; }
+    void setStartMinimized(bool on);
+    bool restoreOnLaunch() const { return m_restoreOnLaunch; }
+    void setRestoreOnLaunch(bool on);
+    bool reduceMotion() const { return m_reduceMotion; }
+    void setReduceMotion(bool on);
+    QString soundLevel() const { return m_soundLevel; }
+    void setSoundLevel(const QString &lvl);
+    QString quickbarHotkey() const { return m_quickbarHotkey; }
+    void setQuickbarHotkey(const QString &hk);
+    QString textRenderMode() const { return m_textRenderMode; }
+    void setTextRenderMode(const QString &mode);
+    QString frameGlow() const { return m_frameGlow; }
+    void setFrameGlow(const QString &glow);
+    bool autostart() const { return m_autostart; }
+    void setAutostart(bool on);
     QString importMode() const { return m_importMode; }
     void setImportMode(const QString &mode);
+
+    QStringList apiDangerousAllow() const { return m_apiDangerousAllow; }
+    QVariantList installedPlugins() const { return m_installedPlugins; }
+    QString pluginsDir() const;
+    bool labelResyncBusy() const { return m_labelResyncBusy; }
+    QVariantMap labelResyncReport() const { return m_labelResyncReport; }
 
     bool checkingUpdate() const { return m_checkingUpdate; }
     bool updateAvailable() const { return m_updateAvailable; }
@@ -290,6 +380,50 @@ public:
     Q_INVOKABLE void runSystemDedupe(bool dryRun);
     Q_INVOKABLE void restoreSystemDeduped();
 
+    // Phase 6: Full Original Feature Parity
+    Q_INVOKABLE QStringList filteredFamilyNames() const;
+    Q_INVOKABLE void resetAllFilters();
+    Q_INVOKABLE void selectRange(const QString &fromFamily, const QString &toFamily);
+    Q_INVOKABLE void activateFamiliesSession(const QStringList &families);
+    Q_INVOKABLE void activateSelectedSession();
+    Q_INVOKABLE void setCopyrightStatus(const QString &familyName, const QString &status);
+    Q_INVOKABLE void setCopyrightExpiry(const QString &familyName, const QString &expiry);
+
+    Q_INVOKABLE void setTagColor(const QString &tag, const QString &color);
+    Q_INVOKABLE void setTagGroup(const QString &tag, const QString &group);
+    Q_INVOKABLE void renameTag(const QString &oldName, const QString &newName);
+    Q_INVOKABLE void deleteTag(const QString &tag);
+    Q_INVOKABLE void createTagGroup(const QString &name, const QString &color = QString());
+    Q_INVOKABLE void renameTagGroup(const QString &oldName, const QString &newName);
+    Q_INVOKABLE void deleteTagGroup(const QString &name);
+
+    Q_INVOKABLE void renameCollection(const QString &oldName, const QString &newName);
+    Q_INVOKABLE void removeFamiliesFromCollection(const QString &name, const QStringList &families);
+    Q_INVOKABLE void createSnapshotFromCollection(const QString &colName, const QString &snapName = QString());
+    Q_INVOKABLE void renameSnapshot(const QString &oldName, const QString &newName);
+    Q_INVOKABLE void clearSnapshot(const QString &name);
+    Q_INVOKABLE void addActiveToSnapshot(const QString &name);
+    Q_INVOKABLE void toggleFamilyInSnapshot(const QString &snapName, const QString &familyName);
+    Q_INVOKABLE void removeMissingFromSnapshot(const QString &name);
+    Q_INVOKABLE void exportSnapshotFile(const QString &name, const QString &destPath);
+    Q_INVOKABLE void importSnapshotFile(const QString &srcPath, const QString &mode = QStringLiteral("none"));
+
+    Q_INVOKABLE void exportSingleFace(const QString &faceId, const QString &destPath);
+    Q_INVOKABLE void exportFamiliesToDir(const QStringList &families, const QString &destDir);
+    Q_INVOKABLE void exportFontListMd(const QStringList &families, const QString &title, const QString &destPath);
+    Q_INVOKABLE void exportCurationJson(const QString &destPath);
+    Q_INVOKABLE void importCurationJson(const QString &srcPath);
+
+    Q_INVOKABLE void addLibraryDir(const QString &dir);
+    Q_INVOKABLE void switchLibraryDir(const QString &dir);
+    Q_INVOKABLE void removeLibraryDir(const QString &dir);
+    Q_INVOKABLE void runLabelResync(bool dryRun);
+
+    Q_INVOKABLE void setApiDangerousAllow(const QString &clientId, bool allowed);
+    Q_INVOKABLE void playSound(const QString &kind);
+    Q_INVOKABLE void refreshPlugins();
+    Q_INVOKABLE void openCliFile(const QString &path);
+
 signals:
     void scanningChanged();
     void busyChanged();
@@ -308,6 +442,8 @@ signals:
     void updateChanged();
     void apiChanged();
     void duplicatesChanged();
+    void pluginsChanged();
+    void resyncChanged();
     void detailMutated(const QString &familyName);
     void toast(const QString &message, const QString &kind);
     void errorMessage(const QString &message);
@@ -331,6 +467,11 @@ private:
     int m_filteredFamilies = 0;
     int m_totalFaces = 0;
     int m_activeFamilies = 0;
+    int m_sessionFamilies = 0;
+    int m_deactivatedFamilies = 0;
+    int m_systemFamilies = 0;
+    int m_lastImportedFamilies = 0;
+    int m_variableFamilies = 0;
     int m_favoriteFamilies = 0;
     int m_trashCount = 0;
     int m_snapshotCount = 0;
@@ -350,7 +491,17 @@ private:
     QString m_classification;
     QString m_copyrightFilter;
     QString m_sortBy = QStringLiteral("name");
+    int m_ratingFilter = 0;
+    QString m_sourceFilter;
+    QString m_scriptFilter;
+    QString m_formatFilter;
+    QString m_featureFilter;
+    QString m_charFilter;
+    bool m_variableOnly = false;
+    bool m_toggleableOnly = false;
+    bool m_incompleteOnly = false;
     QVariantList m_tags;
+    QVariantList m_tagGroups;
     QVariantList m_collections;
     QVariantList m_snapshots;
     QVariantList m_trash;
@@ -358,14 +509,32 @@ private:
     QStringList m_compare;
 
     QString m_libraryDir;
+    QString m_defaultLibraryDir;
+    bool m_libraryDirEnabled = false;
+    QStringList m_libraryDirs;
     QString m_dataRoot;
     QStringList m_extraDirs;
     bool m_autoActivateImports = false;
     bool m_watchEnabled = false;
     bool m_onlineFontsEnabled = false;
     bool m_affinityEnabled = false;
+    bool m_affinityDeactivateOnQuit = true;
+    QVariantMap m_affinityStatus;
     bool m_closeToTray = false;
+    bool m_startMinimized = false;
+    bool m_restoreOnLaunch = true;
+    bool m_reduceMotion = false;
+    QString m_soundLevel = QStringLiteral("subtle");
+    QString m_quickbarHotkey = QStringLiteral("Alt+`");
+    QString m_textRenderMode = QStringLiteral("freetype");
+    QString m_frameGlow = QStringLiteral("none");
+    bool m_autostart = false;
     QString m_importMode = QStringLiteral("copy");
+
+    QStringList m_apiDangerousAllow;
+    QVariantList m_installedPlugins;
+    bool m_labelResyncBusy = false;
+    QVariantMap m_labelResyncReport;
 
     bool m_checkingUpdate = false;
     bool m_updateAvailable = false;
