@@ -13,9 +13,12 @@ Popup {
 
     readonly property bool showAllSource: Backend.activeFilterCount === 0
 
-    width: Theme.dp(218)
-    height: Math.min(Theme.dp(490), Math.max(Theme.dp(260), (hostWindow ? hostWindow.height - Theme.dp(130) : Theme.dp(490))))
-    padding: Theme.dp(4)
+    width: Theme.dp(188)
+    height: Math.min(Theme.dp(480), Math.max(Theme.dp(240), (hostWindow ? hostWindow.height - Theme.dp(130) : Theme.dp(480))))
+    topPadding: Theme.dp(4)
+    bottomPadding: Theme.dp(4)
+    leftPadding: Theme.dp(4)
+    rightPadding: Theme.dp(2)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     onVisibleChanged: {
@@ -59,15 +62,15 @@ Popup {
         signal triggered()
 
         width: menuCol.width
-        height: Theme.dp(30)
+        height: Theme.dp(28)
         radius: Theme.dp(4)
         color: rowMa.containsMouse ? Theme.e2 : "transparent"
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: Theme.dp(10)
-            anchors.rightMargin: Theme.dp(10)
-            spacing: Theme.dp(8)
+            anchors.leftMargin: Theme.dp(8)
+            anchors.rightMargin: Theme.dp(8)
+            spacing: Theme.dp(6)
 
             Text {
                 text: parent.parent.label
@@ -106,14 +109,14 @@ Popup {
         property bool open: popup.activeSubKind === subKind
 
         width: menuCol.width
-        height: Theme.dp(30)
+        height: Theme.dp(28)
         radius: Theme.dp(4)
         color: (open || scopeMa.containsMouse) ? Theme.e2 : "transparent"
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: Theme.dp(10)
-            anchors.rightMargin: Theme.dp(8)
+            anchors.leftMargin: Theme.dp(8)
+            anchors.rightMargin: Theme.dp(6)
             spacing: Theme.dp(6)
 
             Text {
@@ -160,26 +163,26 @@ Popup {
         }
     }
 
-    contentItem: Flickable {
-        id: flick
-        clip: true
-        contentWidth: width
-        contentHeight: menuCol.implicitHeight + Theme.dp(4)
-        boundsBehavior: Flickable.StopAtBounds
+    contentItem: Item {
+        id: popBody
 
-        ScrollBar.vertical: ScrollBar {
-            policy: ScrollBar.AsNeeded
-            width: Theme.dp(5)
-            contentItem: Rectangle {
-                radius: width / 2
-                color: Theme.borderHover
-            }
-        }
+        Flickable {
+            id: flick
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.rightMargin: vScroll.visible ? (vScroll.width + Theme.dp(2)) : Theme.dp(2)
+            clip: true
+            contentWidth: width
+            contentHeight: menuCol.implicitHeight + Theme.dp(2)
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: vScroll
 
-        Column {
-            id: menuCol
-            width: flick.width - Theme.dp(4)
-            spacing: Theme.dp(2)
+            Column {
+                id: menuCol
+                width: flick.width
+                spacing: Theme.dp(1)
 
             // Active filter reset strip (only visible when filters active)
             Rectangle {
@@ -229,12 +232,12 @@ Popup {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.dp(8)
-                    anchors.rightMargin: Theme.dp(8)
-                    spacing: Theme.dp(4)
+                    anchors.leftMargin: Theme.dp(6)
+                    anchors.rightMargin: Theme.dp(4)
+                    spacing: Theme.dp(2)
 
                     Rectangle {
-                        implicitWidth: anyTxt.implicitWidth + Theme.dp(12)
+                        implicitWidth: anyTxt.implicitWidth + Theme.dp(10)
                         implicitHeight: Theme.dp(22)
                         radius: Theme.dp(4)
                         color: Backend.ratingFilter === 0 ? Theme.e3 : (anyMa.containsMouse ? Theme.e2 : "transparent")
@@ -266,7 +269,7 @@ Popup {
                         delegate: Rectangle {
                             property int starN: index + 1
                             property bool lit: starN <= Backend.ratingFilter
-                            implicitWidth: Theme.dp(22)
+                            implicitWidth: Theme.dp(20)
                             implicitHeight: Theme.dp(22)
                             radius: Theme.dp(4)
                             color: stMa.containsMouse ? Theme.e2 : "transparent"
@@ -618,13 +621,13 @@ Popup {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.dp(9)
-                    anchors.rightMargin: Theme.dp(9)
-                    spacing: Theme.dp(7)
+                    anchors.leftMargin: Theme.dp(8)
+                    anchors.rightMargin: Theme.dp(6)
+                    spacing: Theme.dp(6)
 
                     Rectangle {
-                        implicitWidth: Theme.dp(42)
-                        implicitHeight: Theme.dp(28)
+                        implicitWidth: Theme.dp(36)
+                        implicitHeight: Theme.dp(26)
                         radius: Theme.dp(5)
                         color: Theme.e1
                         border.width: Theme.hairline()
@@ -656,7 +659,7 @@ Popup {
                     Text {
                         text: Backend.charFilter.length > 0
                             ? ("U+" + Backend.charFilter.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"))
-                            : "输入单个汉字或符号"
+                            : "输入单个字符"
                         color: Theme.textTertiary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
@@ -709,6 +712,28 @@ Popup {
                 checked: Backend.incompleteOnly
                 onTriggered: Backend.incompleteOnly = !Backend.incompleteOnly
             }
+        }
+        }
+
+        ScrollBar {
+            id: vScroll
+            parent: popBody
+            anchors.top: popBody.top
+            anchors.bottom: popBody.bottom
+            anchors.right: popBody.right
+            anchors.topMargin: Theme.dp(2)
+            anchors.bottomMargin: Theme.dp(2)
+            width: Theme.dp(4)
+            padding: 0
+            policy: ScrollBar.AsNeeded
+            visible: flick.contentHeight > flick.height + 1
+
+            contentItem: Rectangle {
+                implicitWidth: Theme.dp(4)
+                radius: width / 2
+                color: vScroll.pressed ? Theme.textSecondary : Theme.borderHover
+            }
+            background: Item {}
         }
     }
 }
