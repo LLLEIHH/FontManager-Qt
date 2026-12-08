@@ -33,16 +33,45 @@ Rectangle {
         color: Theme.border
     }
 
+    // Small section header icon-only button (+, import) matching original Sidebar
+    component SectionIconBtn: Rectangle {
+        property string iconName: ""
+        property string tip: ""
+        signal clicked()
+
+        implicitWidth: Theme.dp(22)
+        implicitHeight: Theme.dp(22)
+        Layout.alignment: Qt.AlignVCenter
+        radius: Theme.dp(4)
+        color: siMa.containsMouse ? Theme.e2 : "transparent"
+
+        LucideIcon {
+            anchors.centerIn: parent
+            name: parent.iconName
+            size: Theme.dp(12)
+            color: siMa.containsMouse ? Theme.textPrimary : Theme.textTertiary
+        }
+        MouseArea {
+            id: siMa
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: parent.clicked()
+        }
+        ToolTip.visible: siMa.containsMouse && tip.length > 0
+        ToolTip.delay: 450
+        ToolTip.text: tip
+    }
+
     component NavItem: Rectangle {
         property string label: ""
-        property string iconGlyph: ""
+        property string iconName: ""
         property string modeValue: ""
         property int badgeCount: -1
-        property color accentDot: "transparent"
         property bool active: Backend.navMode === modeValue
 
         Layout.fillWidth: true
-        height: Theme.dp(29)
+        implicitHeight: Theme.dp(30)
         radius: Theme.radiusSm
         color: active ? Theme.e3 : (hoverArea.containsMouse ? Theme.e2 : "transparent")
         border.width: active ? Theme.hairline() : 0
@@ -56,7 +85,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             anchors.leftMargin: Theme.dp(2)
             width: Theme.dp(3)
-            height: Theme.dp(13)
+            height: Theme.dp(14)
             radius: Theme.dp(2)
             color: Theme.accent
         }
@@ -65,24 +94,14 @@ Rectangle {
             anchors.fill: parent
             anchors.leftMargin: Theme.dp(10)
             anchors.rightMargin: Theme.dp(10)
-            spacing: Theme.dp(6)
+            spacing: Theme.dp(8)
 
-            Rectangle {
-                visible: accentDot !== Qt.rgba(0, 0, 0, 0) && accentDot.a > 0
-                width: Theme.dp(7)
-                height: Theme.dp(7)
-                radius: width / 2
-                color: accentDot
-            }
-
-            Text {
-                visible: iconGlyph.length > 0
-                text: iconGlyph
+            LucideIcon {
+                visible: iconName.length > 0
+                name: iconName
+                size: Theme.dp(14)
                 color: active ? Theme.textPrimary : Theme.textTertiary
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(11)
-                Layout.preferredWidth: Theme.dp(14)
-                horizontalAlignment: Text.AlignHCenter
+                Layout.alignment: Qt.AlignVCenter
             }
 
             Text {
@@ -93,6 +112,7 @@ Rectangle {
                 font.weight: active ? Font.DemiBold : Font.Normal
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
             }
 
             Text {
@@ -101,6 +121,7 @@ Rectangle {
                 color: Theme.textTertiary
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.fs(10)
+                Layout.alignment: Qt.AlignVCenter
             }
         }
 
@@ -118,11 +139,15 @@ Rectangle {
         spacing: 0
 
         // Scrollable top navigation sections
-        ScrollView {
+        Flickable {
+            id: sideFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            contentWidth: width
+            contentHeight: sideCol.implicitHeight + Theme.dp(12)
+            boundsBehavior: Flickable.StopAtBounds
+
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
                 width: Theme.dp(5)
@@ -130,11 +155,11 @@ Rectangle {
             }
 
             ColumnLayout {
-                width: root.width - Theme.dp(18)
+                id: sideCol
+                width: sideFlick.width - Theme.dp(18)
                 x: Theme.dp(9)
+                y: Theme.dp(8)
                 spacing: Theme.dp(3)
-
-                Item { height: Theme.dp(6) }
 
                 // Brand header
                 RowLayout {
@@ -144,8 +169,9 @@ Rectangle {
                     spacing: Theme.dp(8)
 
                     Rectangle {
-                        width: Theme.dp(24)
-                        height: Theme.dp(24)
+                        implicitWidth: Theme.dp(24)
+                        implicitHeight: Theme.dp(24)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.dp(6)
                         color: Theme.e3
                         border.width: Theme.hairline()
@@ -162,6 +188,7 @@ Rectangle {
 
                     ColumnLayout {
                         spacing: 0
+                        Layout.alignment: Qt.AlignVCenter
                         Text {
                             text: "FontManager"
                             color: Theme.textPrimary
@@ -170,7 +197,7 @@ Rectangle {
                             font.weight: Font.DemiBold
                         }
                         Text {
-                            text: "v" + Backend.version + " · FreeType"
+                            text: "v" + Backend.version
                             color: Theme.textTertiary
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fs(9)
@@ -178,18 +205,28 @@ Rectangle {
                     }
                 }
 
-                // ── Browse Section (Matches Original 7+ Views) ───────────────
+                // ── Browse Section (Matches Original 8 Views with exact Lucide icons) ──
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: Theme.dp(6)
+                    Layout.rightMargin: Theme.dp(2)
                     Layout.topMargin: Theme.dp(2)
+                    spacing: Theme.dp(4)
+
+                    LucideIcon {
+                        name: root.browseOpen ? "chevron-down" : "chevron-right"
+                        size: Theme.dp(11)
+                        color: Theme.textTertiary
+                        Layout.alignment: Qt.AlignVCenter
+                    }
                     Text {
-                        text: (root.browseOpen ? "▾ " : "▸ ") + "浏览"
+                        text: "浏览"
                         color: Theme.textTertiary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
@@ -203,71 +240,64 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: Theme.dp(2)
 
-                    NavItem { iconGlyph: "▤"; label: "字体库"; modeValue: "all"; badgeCount: Backend.totalFamilies }
-                    NavItem { iconGlyph: "★"; label: "已收藏"; modeValue: "favorites"; badgeCount: Backend.favoriteFamilies }
-                    NavItem { iconGlyph: "↺"; label: "最近导入"; modeValue: "lastImported"; badgeCount: Backend.lastImportedFamilies }
-                    NavItem { iconGlyph: "●"; label: "已启用"; modeValue: "active"; badgeCount: Backend.activeFamilies }
-                    NavItem { iconGlyph: "◷"; label: "启用至关闭"; modeValue: "session"; badgeCount: Backend.sessionFamilies }
-                    NavItem { iconGlyph: "○"; label: "已停用"; modeValue: "deactivated"; badgeCount: Backend.deactivatedFamilies }
-                    NavItem { iconGlyph: "⊞"; label: "系统字体"; modeValue: "system"; badgeCount: Backend.systemFamilies }
-                    NavItem { iconGlyph: "◈"; label: "可变字体"; modeValue: "variable"; badgeCount: Backend.variableFamilies }
+                    NavItem { iconName: "library"; label: "字体库"; modeValue: "all"; badgeCount: Backend.totalFamilies }
+                    NavItem { iconName: "star"; label: "已收藏"; modeValue: "favorites"; badgeCount: Backend.favoriteFamilies }
+                    NavItem { iconName: "history"; label: "最近导入"; modeValue: "lastImported"; badgeCount: Backend.lastImportedFamilies }
+                    NavItem { iconName: "power"; label: "已启用"; modeValue: "active"; badgeCount: Backend.activeFamilies }
+                    NavItem { iconName: "clock"; label: "启用至关闭"; modeValue: "session"; badgeCount: Backend.sessionFamilies }
+                    NavItem { iconName: "power-off"; label: "已停用"; modeValue: "deactivated"; badgeCount: Backend.deactivatedFamilies }
+                    NavItem { iconName: "monitor"; label: "系统字体"; modeValue: "system"; badgeCount: Backend.systemFamilies }
+                    NavItem { iconName: "sliders"; label: "可变字体"; modeValue: "variable"; badgeCount: Backend.variableFamilies }
                 }
 
-                // ── Snapshots Section ────────────────────────────────────────
+                // ── Snapshots Section (icon-only FileUp & Plus) ──────────────
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: Theme.dp(6)
-                    Layout.rightMargin: Theme.dp(4)
+                    Layout.rightMargin: Theme.dp(2)
                     Layout.topMargin: Theme.dp(10)
-                    spacing: Theme.dp(6)
+                    spacing: Theme.dp(4)
 
+                    LucideIcon {
+                        name: root.snapOpen ? "chevron-down" : "chevron-right"
+                        size: Theme.dp(11)
+                        color: Theme.textTertiary
+                        Layout.alignment: Qt.AlignVCenter
+                    }
                     Text {
-                        text: (root.snapOpen ? "▾ " : "▸ ") + "快照 (" + Backend.snapshotList.length + "/5)"
+                        text: "快照 (" + Backend.snapshotList.length + "/5)"
                         color: Theme.textTertiary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.snapOpen = !root.snapOpen
                         }
                     }
-                    Text {
-                        text: "导入"
-                        color: Theme.textSecondary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(10)
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -Theme.dp(3)
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                var src = WinHelper.pickOpenFile(
-                                    root.hostWindow,
-                                    "导入快照 (.S-FontManager)",
-                                    "FontManager Snapshot (*.S-FontManager;*.json)",
-                                    "*.S-FontManager;*.json")
-                                if (src) Backend.importSnapshotFile(src, "none")
-                            }
+                    SectionIconBtn {
+                        iconName: "file-up"
+                        tip: "导入快照 (.S-FontManager)"
+                        onClicked: {
+                            var src = WinHelper.pickOpenFile(
+                                root.hostWindow,
+                                "导入快照 (.S-FontManager)",
+                                "FontManager Snapshot (*.S-FontManager;*.json)",
+                                "*.S-FontManager;*.json")
+                            if (src) Backend.importSnapshotFile(src, "none")
                         }
                     }
-                    Text {
+                    SectionIconBtn {
                         visible: Backend.snapshotList.length < 5
-                        text: "+ 新建"
-                        color: Theme.textSecondary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(10)
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -Theme.dp(3)
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.snapOpen = true
-                                root.newSnapOpen = !root.newSnapOpen
-                                if (root.newSnapOpen) snapInput.forceActiveFocus()
-                            }
+                        iconName: "plus"
+                        tip: "新建快照"
+                        onClicked: {
+                            root.snapOpen = true
+                            root.newSnapOpen = !root.newSnapOpen
+                            if (root.newSnapOpen) snapInput.forceActiveFocus()
                         }
                     }
                 }
@@ -280,34 +310,40 @@ Rectangle {
                     Rectangle {
                         visible: root.newSnapOpen
                         Layout.fillWidth: true
-                        height: Theme.dp(26)
+                        implicitHeight: Theme.dp(28)
                         radius: Theme.radiusSm
                         color: Theme.e1
                         border.width: Theme.hairline()
                         border.color: Theme.accent
-                        TextInput {
-                            id: snapInput
+                        RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: Theme.dp(8)
                             anchors.rightMargin: Theme.dp(8)
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.textPrimary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
-                            onAccepted: {
-                                if (text.trim()) {
-                                    Backend.createSnapshot(text.trim())
-                                    text = ""
-                                    root.newSnapOpen = false
+                            spacing: Theme.dp(6)
+                            LucideIcon { name: "camera"; size: Theme.dp(13); color: Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
+                            TextInput {
+                                id: snapInput
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.textPrimary
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(11)
+                                onAccepted: {
+                                    if (text.trim()) {
+                                        Backend.createSnapshot(text.trim())
+                                        text = ""
+                                        root.newSnapOpen = false
+                                    }
                                 }
-                            }
-                            Keys.onEscapePressed: root.newSnapOpen = false
-                            Text {
-                                visible: !parent.text
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "快照名，回车保存当前启用..."
-                                color: Theme.textTertiary
-                                font: parent.font
+                                Keys.onEscapePressed: root.newSnapOpen = false
+                                Text {
+                                    visible: !parent.text
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "快照名回车保存..."
+                                    color: Theme.textTertiary
+                                    font: parent.font
+                                }
                             }
                         }
                     }
@@ -317,7 +353,7 @@ Rectangle {
                         delegate: Rectangle {
                             property bool active: Backend.navMode === ("snapshot:" + modelData.name)
                             Layout.fillWidth: true
-                            height: Theme.dp(28)
+                            implicitHeight: Theme.dp(28)
                             radius: Theme.radiusSm
                             color: active ? Theme.e3 : (snapMa.containsMouse ? Theme.e2 : "transparent")
 
@@ -340,13 +376,21 @@ Rectangle {
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: Theme.dp(10)
-                                anchors.rightMargin: Theme.dp(8)
-                                spacing: Theme.dp(5)
+                                anchors.rightMargin: Theme.dp(10)
+                                spacing: Theme.dp(6)
+
+                                LucideIcon {
+                                    name: "camera"
+                                    size: Theme.dp(13)
+                                    color: active ? Theme.textPrimary : Theme.textTertiary
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
                                 Text {
                                     text: (index + 1).toString()
                                     color: Theme.textTertiary
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fs(9)
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                                 Text {
                                     text: modelData.name
@@ -355,52 +399,55 @@ Rectangle {
                                     font.pixelSize: Theme.fs(11)
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                                 Text {
                                     text: modelData.count.toString()
                                     color: Theme.textTertiary
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fs(10)
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                             }
                         }
                     }
                 }
 
-                // ── Collections Section ──────────────────────────────────────
+                // ── Collections Section (icon-only Plus) ─────────────────────
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: Theme.dp(6)
-                    Layout.rightMargin: Theme.dp(4)
+                    Layout.rightMargin: Theme.dp(2)
                     Layout.topMargin: Theme.dp(10)
+                    spacing: Theme.dp(4)
 
+                    LucideIcon {
+                        name: root.colOpen ? "chevron-down" : "chevron-right"
+                        size: Theme.dp(11)
+                        color: Theme.textTertiary
+                        Layout.alignment: Qt.AlignVCenter
+                    }
                     Text {
-                        text: (root.colOpen ? "▾ " : "▸ ") + "分组 (" + Backend.collectionList.length + ")"
+                        text: "分组 (" + Backend.collectionList.length + ")"
                         color: Theme.textTertiary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.colOpen = !root.colOpen
                         }
                     }
-                    Text {
-                        text: "+ 新建"
-                        color: Theme.textSecondary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(10)
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -Theme.dp(3)
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.colOpen = true
-                                root.newColOpen = !root.newColOpen
-                                if (root.newColOpen) colInput.forceActiveFocus()
-                            }
+                    SectionIconBtn {
+                        iconName: "plus"
+                        tip: "新建分组"
+                        onClicked: {
+                            root.colOpen = true
+                            root.newColOpen = !root.newColOpen
+                            if (root.newColOpen) colInput.forceActiveFocus()
                         }
                     }
                 }
@@ -413,34 +460,40 @@ Rectangle {
                     Rectangle {
                         visible: root.newColOpen
                         Layout.fillWidth: true
-                        height: Theme.dp(26)
+                        implicitHeight: Theme.dp(28)
                         radius: Theme.radiusSm
                         color: Theme.e1
                         border.width: Theme.hairline()
                         border.color: Theme.accent
-                        TextInput {
-                            id: colInput
+                        RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: Theme.dp(8)
                             anchors.rightMargin: Theme.dp(8)
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.textPrimary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
-                            onAccepted: {
-                                if (text.trim()) {
-                                    Backend.createCollection(text.trim(), Backend.selectedFamilies)
-                                    text = ""
-                                    root.newColOpen = false
+                            spacing: Theme.dp(6)
+                            LucideIcon { name: "folder-open"; size: Theme.dp(13); color: Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
+                            TextInput {
+                                id: colInput
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.textPrimary
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(11)
+                                onAccepted: {
+                                    if (text.trim()) {
+                                        Backend.createCollection(text.trim(), Backend.selectedFamilies)
+                                        text = ""
+                                        root.newColOpen = false
+                                    }
                                 }
-                            }
-                            Keys.onEscapePressed: root.newColOpen = false
-                            Text {
-                                visible: !parent.text
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "输入分组名回车..."
-                                color: Theme.textTertiary
-                                font: parent.font
+                                Keys.onEscapePressed: root.newColOpen = false
+                                Text {
+                                    visible: !parent.text
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "输入分组名回车..."
+                                    color: Theme.textTertiary
+                                    font: parent.font
+                                }
                             }
                         }
                     }
@@ -448,15 +501,15 @@ Rectangle {
                     Rectangle {
                         visible: Backend.collectionList.length > 5
                         Layout.fillWidth: true
-                        height: Theme.dp(24)
+                        implicitHeight: Theme.dp(25)
                         radius: Theme.radiusSm
                         color: Theme.e1
                         border.width: Theme.hairline()
                         border.color: Theme.border
                         TextInput {
                             anchors.fill: parent
-                            anchors.leftMargin: Theme.dp(7)
-                            anchors.rightMargin: Theme.dp(7)
+                            anchors.leftMargin: Theme.dp(8)
+                            anchors.rightMargin: Theme.dp(8)
                             verticalAlignment: TextInput.AlignVCenter
                             color: Theme.textPrimary
                             font.family: Theme.fontUi
@@ -480,7 +533,7 @@ Rectangle {
                             property bool active: Backend.navMode === ("collection:" + modelData.name)
                             visible: matches
                             Layout.fillWidth: true
-                            height: matches ? Theme.dp(28) : 0
+                            implicitHeight: matches ? Theme.dp(28) : 0
                             radius: Theme.radiusSm
                             color: active ? Theme.e3 : (colMa.containsMouse ? Theme.e2 : "transparent")
 
@@ -503,13 +556,14 @@ Rectangle {
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: Theme.dp(10)
-                                anchors.rightMargin: Theme.dp(8)
-                                spacing: Theme.dp(6)
-                                Text {
-                                    text: "▤"
-                                    color: Theme.textTertiary
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: Theme.fs(10)
+                                anchors.rightMargin: Theme.dp(10)
+                                spacing: Theme.dp(7)
+
+                                LucideIcon {
+                                    name: "folder-open"
+                                    size: Theme.dp(13)
+                                    color: active ? Theme.textPrimary : Theme.textTertiary
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                                 Text {
                                     text: modelData.name
@@ -518,52 +572,55 @@ Rectangle {
                                     font.pixelSize: Theme.fs(11)
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                                 Text {
                                     text: modelData.count.toString()
                                     color: Theme.textTertiary
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fs(10)
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                             }
                         }
                     }
                 }
 
-                // ── Tags Section (with 10-color dots, groups & right-click menu) ─
+                // ── Tags Section (10-color dots, groups & icon-only Plus) ────
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: Theme.dp(6)
-                    Layout.rightMargin: Theme.dp(4)
+                    Layout.rightMargin: Theme.dp(2)
                     Layout.topMargin: Theme.dp(10)
+                    spacing: Theme.dp(4)
 
+                    LucideIcon {
+                        name: root.tagOpen ? "chevron-down" : "chevron-right"
+                        size: Theme.dp(11)
+                        color: Theme.textTertiary
+                        Layout.alignment: Qt.AlignVCenter
+                    }
                     Text {
-                        text: (root.tagOpen ? "▾ " : "▸ ") + "标签 (" + Backend.tagList.length + ")"
+                        text: "标签 (" + Backend.tagList.length + ")"
                         color: Theme.textTertiary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.tagOpen = !root.tagOpen
                         }
                     }
-                    Text {
-                        text: "+ 标签组"
-                        color: Theme.textSecondary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(10)
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -Theme.dp(3)
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.tagOpen = true
-                                root.newTagGroupOpen = !root.newTagGroupOpen
-                                if (root.newTagGroupOpen) tgInput.forceActiveFocus()
-                            }
+                    SectionIconBtn {
+                        iconName: "plus"
+                        tip: "新建标签组"
+                        onClicked: {
+                            root.tagOpen = true
+                            root.newTagGroupOpen = !root.newTagGroupOpen
+                            if (root.newTagGroupOpen) tgInput.forceActiveFocus()
                         }
                     }
                 }
@@ -571,39 +628,45 @@ Rectangle {
                 ColumnLayout {
                     visible: root.tagOpen
                     Layout.fillWidth: true
-                    spacing: Theme.dp(3)
+                    spacing: Theme.dp(2)
 
                     Rectangle {
                         visible: root.newTagGroupOpen
                         Layout.fillWidth: true
-                        height: Theme.dp(26)
+                        implicitHeight: Theme.dp(28)
                         radius: Theme.radiusSm
                         color: Theme.e1
                         border.width: Theme.hairline()
                         border.color: Theme.accent
-                        TextInput {
-                            id: tgInput
+                        RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: Theme.dp(8)
                             anchors.rightMargin: Theme.dp(8)
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.textPrimary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
-                            onAccepted: {
-                                if (text.trim()) {
-                                    Backend.createTagGroup(text.trim(), "blue")
-                                    text = ""
-                                    root.newTagGroupOpen = false
+                            spacing: Theme.dp(6)
+                            LucideIcon { name: "tag"; size: Theme.dp(12); color: Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
+                            TextInput {
+                                id: tgInput
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.textPrimary
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(11)
+                                onAccepted: {
+                                    if (text.trim()) {
+                                        Backend.createTagGroup(text.trim(), "blue")
+                                        text = ""
+                                        root.newTagGroupOpen = false
+                                    }
                                 }
-                            }
-                            Keys.onEscapePressed: root.newTagGroupOpen = false
-                            Text {
-                                visible: !parent.text
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "输入标签分组名回车..."
-                                color: Theme.textTertiary
-                                font: parent.font
+                                Keys.onEscapePressed: root.newTagGroupOpen = false
+                                Text {
+                                    visible: !parent.text
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "标签分组名回车..."
+                                    color: Theme.textTertiary
+                                    font: parent.font
+                                }
                             }
                         }
                     }
@@ -611,15 +674,15 @@ Rectangle {
                     Rectangle {
                         visible: Backend.tagList.length > 6
                         Layout.fillWidth: true
-                        height: Theme.dp(24)
+                        implicitHeight: Theme.dp(25)
                         radius: Theme.radiusSm
                         color: Theme.e1
                         border.width: Theme.hairline()
                         border.color: Theme.border
                         TextInput {
                             anchors.fill: parent
-                            anchors.leftMargin: Theme.dp(7)
-                            anchors.rightMargin: Theme.dp(7)
+                            anchors.leftMargin: Theme.dp(8)
+                            anchors.rightMargin: Theme.dp(8)
                             verticalAlignment: TextInput.AlignVCenter
                             color: Theme.textPrimary
                             font.family: Theme.fontUi
@@ -629,7 +692,7 @@ Rectangle {
                             Text {
                                 visible: !parent.text
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "过滤标签（右键可改色/分组）..."
+                                text: "过滤标签（右键改色）..."
                                 color: Theme.textTertiary
                                 font: parent.font
                             }
@@ -643,7 +706,7 @@ Rectangle {
                             property bool active: Backend.navMode === ("tag:" + modelData.name)
                             visible: matches
                             Layout.fillWidth: true
-                            height: matches ? Theme.dp(27) : 0
+                            implicitHeight: matches ? Theme.dp(27) : 0
                             radius: Theme.radiusSm
                             color: active ? Theme.e3 : (tagMa.containsMouse ? Theme.e2 : "transparent")
 
@@ -666,14 +729,15 @@ Rectangle {
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: Theme.dp(10)
-                                anchors.rightMargin: Theme.dp(8)
-                                spacing: Theme.dp(6)
+                                anchors.rightMargin: Theme.dp(10)
+                                spacing: Theme.dp(7)
 
                                 Rectangle {
-                                    width: Theme.dp(7)
-                                    height: Theme.dp(7)
-                                    radius: width / 2
+                                    implicitWidth: Theme.dp(7)
+                                    implicitHeight: Theme.dp(7)
+                                    radius: implicitWidth / 2
                                     color: modelData.color ? Theme.tagColorHex(modelData.color) : Theme.textTertiary
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
 
                                 Text {
@@ -683,6 +747,7 @@ Rectangle {
                                     font.pixelSize: Theme.fs(11)
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
 
                                 Text {
@@ -691,6 +756,7 @@ Rectangle {
                                     color: Theme.textTertiary
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fs(9)
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
 
                                 Text {
@@ -698,32 +764,32 @@ Rectangle {
                                     color: Theme.textTertiary
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fs(10)
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                             }
                         }
                     }
                 }
-
-                Item { height: Theme.dp(12) }
             }
         }
 
-        // Fixed Bottom Navigation Footer (Online, Trash, About, Duplicates, Shortcuts, Settings)
+        // Fixed Bottom Navigation Footer
         Rectangle {
             Layout.fillWidth: true
-            height: Theme.hairline()
+            implicitHeight: Theme.hairline()
             color: Theme.border
         }
 
         ColumnLayout {
             Layout.fillWidth: true
             Layout.margins: Theme.dp(8)
-            spacing: Theme.dp(3)
+            spacing: Theme.dp(2)
 
-            NavItem { iconGlyph: "◎"; label: "在线字体"; modeValue: "online" }
-            NavItem { iconGlyph: "⌫"; label: "回收站"; modeValue: "trash"; badgeCount: Backend.trashCount }
-            NavItem { iconGlyph: "ⓘ"; label: "关于"; modeValue: "about" }
+            NavItem { iconName: "globe"; label: "在线字体"; modeValue: "online" }
+            NavItem { iconName: "trash-2"; label: "回收站"; modeValue: "trash"; badgeCount: Backend.trashCount }
+            NavItem { iconName: "info"; label: "关于"; modeValue: "about" }
 
+            // Compact bottom utility row (icon-only with tooltips to stay airy)
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.dp(4)
@@ -731,26 +797,26 @@ Rectangle {
 
                 Repeater {
                     model: ListModel {
-                        ListElement { act: "duplicates"; label: "查重" }
-                        ListElement { act: "shortcuts"; label: "快捷键" }
-                        ListElement { act: "settings"; label: "设置" }
+                        ListElement { act: "duplicates"; ico: "layers"; tip: "重复字体检测与清理 (Ctrl+Shift+D)" }
+                        ListElement { act: "shortcuts"; ico: "keyboard"; tip: "快捷键说明 (F1)" }
+                        ListElement { act: "settings"; ico: "settings"; tip: "偏好设置 (Ctrl+,)" }
                     }
                     delegate: Rectangle {
                         required property string act
-                        required property string label
+                        required property string ico
+                        required property string tip
                         Layout.fillWidth: true
-                        height: Theme.dp(27)
+                        implicitHeight: Theme.dp(28)
                         radius: Theme.radiusSm
-                        color: footMa.containsMouse ? Theme.e3 : Theme.e1
+                        color: footMa.containsMouse ? Theme.e2 : Theme.e1
                         border.width: Theme.hairline()
                         border.color: footMa.containsMouse ? Theme.borderHover : Theme.border
 
-                        Text {
+                        LucideIcon {
                             anchors.centerIn: parent
-                            text: label
-                            color: Theme.textPrimary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
+                            name: ico
+                            size: Theme.dp(14)
+                            color: footMa.containsMouse ? Theme.textPrimary : Theme.textSecondary
                         }
                         MouseArea {
                             id: footMa
@@ -763,6 +829,9 @@ Rectangle {
                                 else root.openSettings()
                             }
                         }
+                        ToolTip.visible: footMa.containsMouse
+                        ToolTip.delay: 450
+                        ToolTip.text: tip
                     }
                 }
             }

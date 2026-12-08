@@ -430,7 +430,7 @@ ApplicationWindow {
         // Clean Bottom Status Bar
         Rectangle {
             Layout.fillWidth: true
-            height: Theme.dp(26)
+            implicitHeight: Theme.dp(26)
             color: Theme.sidebarBg
 
             Rectangle {
@@ -468,24 +468,26 @@ ApplicationWindow {
 
                 Rectangle {
                     visible: Backend.apiRunning
-                    height: Theme.dp(17)
-                    width: apiStatRow.implicitWidth + Theme.dp(10)
+                    implicitHeight: Theme.dp(17)
+                    implicitWidth: apiStatRow.implicitWidth + Theme.dp(10)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.dp(4)
                     color: Theme.greenBg
                     RowLayout {
                         id: apiStatRow
                         anchors.centerIn: parent
                         spacing: Theme.dp(4)
-                        Rectangle { width: Theme.dp(5); height: Theme.dp(5); radius: width / 2; color: Theme.activeGreen }
-                        Text { text: "API :" + Backend.apiPort; color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Medium }
+                        Rectangle { implicitWidth: Theme.dp(5); implicitHeight: Theme.dp(5); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2; color: Theme.activeGreen }
+                        Text { text: "API :" + Backend.apiPort; color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Medium; Layout.alignment: Qt.AlignVCenter }
                     }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeAllOverlays(); win.settingsOpen = true } }
                 }
 
                 Rectangle {
                     visible: Backend.psRunning || Backend.aiRunning || Backend.cdrRunning
-                    height: Theme.dp(17)
-                    width: appsStatTxt.implicitWidth + Theme.dp(10)
+                    implicitHeight: Theme.dp(17)
+                    implicitWidth: appsStatTxt.implicitWidth + Theme.dp(10)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.dp(4)
                     color: Theme.blueBg
                     Text {

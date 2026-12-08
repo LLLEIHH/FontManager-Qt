@@ -92,15 +92,16 @@ Window {
                 }
 
                 Rectangle {
-                    width: Theme.dp(24)
-                    height: Theme.dp(24)
+                    implicitWidth: Theme.dp(24)
+                    implicitHeight: Theme.dp(24)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: closeMa.containsMouse ? Theme.e3 : Theme.e1
-                    Text {
+                    LucideIcon {
                         anchors.centerIn: parent
-                        text: "✕"
+                        name: "x"
+                        size: Theme.dp(12)
                         color: Theme.textSecondary
-                        font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
                         id: closeMa
@@ -180,8 +181,9 @@ Window {
 
                         Rectangle {
                             visible: Backend.psRunning
-                            height: Theme.dp(22)
-                            width: Theme.dp(44)
+                            implicitHeight: Theme.dp(22)
+                            implicitWidth: Theme.dp(44)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(4)
                             color: Theme.e3
                             Text {
@@ -203,8 +205,9 @@ Window {
 
                         Rectangle {
                             visible: Backend.aiRunning
-                            height: Theme.dp(22)
-                            width: Theme.dp(42)
+                            implicitHeight: Theme.dp(22)
+                            implicitWidth: Theme.dp(42)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(4)
                             color: Theme.e3
                             Text {
@@ -226,8 +229,9 @@ Window {
 
                         Rectangle {
                             visible: Backend.cdrRunning
-                            height: Theme.dp(22)
-                            width: Theme.dp(48)
+                            implicitHeight: Theme.dp(22)
+                            implicitWidth: Theme.dp(48)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(4)
                             color: Theme.e3
                             Text {

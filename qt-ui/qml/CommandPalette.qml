@@ -189,8 +189,9 @@ Rectangle {
                         spacing: Theme.dp(10)
 
                         Rectangle {
-                            height: Theme.dp(18)
-                            width: catTxt.implicitWidth + Theme.dp(10)
+                            implicitHeight: Theme.dp(18)
+                            implicitWidth: catTxt.implicitWidth + Theme.dp(10)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(4)
                             color: Theme.e2
                             Text {

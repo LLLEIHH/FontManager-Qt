@@ -115,6 +115,8 @@ qt_add_qml_module(FontManagerQt
         qml/ConfirmDialog.qml
         qml/CollectionSnapshotBar.qml
         qml/AboutView.qml
+        qml/LucideIcon.qml
+        qml/FilterPopover.qml
 )
 
 target_include_directories(FontManagerQt PRIVATE

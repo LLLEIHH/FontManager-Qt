@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
-    height: Theme.dp(48)
+    implicitHeight: Theme.dp(48)
     color: Theme.canvas
 
     property var hostWindow: null
@@ -30,8 +30,8 @@ Rectangle {
         case "size":      return "体积"
         case "glyphs":    return "字形数"
         case "added":
-        case "recent":    return "入库时间"
-        case "activated": return "启用时间"
+        case "recent":    return "入库"
+        case "activated": return "启用"
         default:          return "名称"
         }
     }
@@ -44,42 +44,61 @@ Rectangle {
         color: Theme.border
     }
 
-    component BarPillBtn: Rectangle {
-        property string label: ""
+    // Compact icon-only square action button (matches original TopBar / Titlebar .tb-action)
+    component IconActionBtn: Rectangle {
+        id: icoBtn
+        property string iconName: ""
+        property string tip: ""
         property bool active: false
         property int badge: 0
         property bool enabledBtn: true
+        property bool spinning: false
+        property color iconColor: active ? Theme.textPrimary : Theme.textSecondary
         signal clicked()
 
-        height: Theme.ctlH
-        width: pillRow.implicitWidth + Theme.dp(14)
+        implicitWidth: badge > 0 ? (btnRow.implicitWidth + Theme.dp(14)) : Theme.ctlH
+        implicitHeight: Theme.ctlH
+        Layout.alignment: Qt.AlignVCenter
         radius: Theme.radiusSm
-        color: active ? Theme.accentSoft : (pMa.containsMouse ? Theme.e2 : Theme.e1)
+        color: active ? Theme.accentSoft : (btnMa.containsMouse ? Theme.e2 : Theme.e1)
         border.width: Theme.hairline()
-        border.color: active ? Theme.borderHover : (pMa.containsMouse ? Theme.borderHover : Theme.border)
+        border.color: active ? Theme.borderHover : (btnMa.containsMouse ? Theme.borderHover : Theme.border)
         opacity: enabledBtn ? 1.0 : 0.45
 
         RowLayout {
-            id: pillRow
+            id: btnRow
             anchors.centerIn: parent
-            spacing: Theme.dp(4)
-            Text {
-                text: parent.parent.label
-                color: parent.parent.active ? Theme.textPrimary : Theme.textSecondary
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(11)
-                font.weight: parent.parent.active ? Font.DemiBold : Font.Normal
+            spacing: Theme.dp(5)
+
+            LucideIcon {
+                id: btnIcon
+                name: icoBtn.iconName
+                size: Theme.dp(14)
+                color: icoBtn.iconColor
+                cutoutColor: icoBtn.color
+                Layout.alignment: Qt.AlignVCenter
+
+                RotationAnimation on rotation {
+                    running: icoBtn.spinning && !Theme.reduceMotion
+                    from: 0
+                    to: 360
+                    duration: 1100
+                    loops: Animation.Infinite
+                }
             }
+
             Rectangle {
-                visible: parent.parent.badge > 0
-                height: Theme.dp(15)
-                width: Math.max(Theme.dp(15), bdgTxt.implicitWidth + Theme.dp(6))
-                radius: height / 2
+                visible: icoBtn.badge > 0
+                implicitWidth: Math.max(Theme.dp(15), bdgTxt.implicitWidth + Theme.dp(6))
+                implicitHeight: Theme.dp(15)
+                radius: implicitHeight / 2
                 color: Theme.accent
+                Layout.alignment: Qt.AlignVCenter
+
                 Text {
                     id: bdgTxt
                     anchors.centerIn: parent
-                    text: parent.parent.parent.badge.toString()
+                    text: icoBtn.badge.toString()
                     color: Theme.canvas
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fs(9)
@@ -87,26 +106,80 @@ Rectangle {
                 }
             }
         }
+
         MouseArea {
-            id: pMa
+            id: btnMa
             anchors.fill: parent
             hoverEnabled: true
             enabled: parent.enabledBtn
             cursorShape: Qt.PointingHandCursor
             onClicked: parent.clicked()
         }
+
+        ToolTip.visible: btnMa.containsMouse && tip.length > 0
+        ToolTip.delay: 450
+        ToolTip.text: tip
+    }
+
+    // Flat titlebar-style icon-only button (matches original Titlebar right action strip)
+    component ChromeIconBtn: Rectangle {
+        id: chromeBtn
+        property string iconName: ""
+        property string tip: ""
+        property bool enabledBtn: true
+        property bool spinning: false
+        signal clicked()
+
+        implicitWidth: Theme.dp(30)
+        implicitHeight: Theme.dp(30)
+        Layout.alignment: Qt.AlignVCenter
+        radius: Theme.radiusSm
+        color: cMa.containsMouse ? Theme.e2 : "transparent"
+        opacity: enabledBtn ? 1.0 : 0.45
+
+        LucideIcon {
+            anchors.centerIn: parent
+            name: chromeBtn.iconName
+            size: Theme.dp(15)
+            color: cMa.containsMouse ? Theme.textPrimary : Theme.textSecondary
+            cutoutColor: cMa.containsMouse ? Theme.e2 : Theme.canvas
+
+            RotationAnimation on rotation {
+                running: chromeBtn.spinning && !Theme.reduceMotion
+                from: 0
+                to: 360
+                duration: 1100
+                loops: Animation.Infinite
+            }
+        }
+
+        MouseArea {
+            id: cMa
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: parent.enabledBtn
+            cursorShape: Qt.PointingHandCursor
+            onClicked: parent.clicked()
+        }
+
+        ToolTip.visible: cMa.containsMouse && tip.length > 0
+        ToolTip.delay: 450
+        ToolTip.text: tip
     }
 
     RowLayout {
+        id: mainRow
         anchors.fill: parent
         anchors.leftMargin: Theme.dp(14)
-        anchors.rightMargin: Theme.dp(14)
-        spacing: Theme.dp(8)
+        anchors.rightMargin: Theme.dp(12)
+        spacing: Theme.dp(7)
 
-        // Search box with instant clear button
+        // 1. Search Input (with Lucide Search + clear X icons)
         Rectangle {
-            Layout.preferredWidth: Theme.dp(200)
-            height: Theme.ctlH
+            Layout.preferredWidth: Theme.dp(186)
+            Layout.minimumWidth: Theme.dp(120)
+            implicitHeight: Theme.ctlH
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -116,7 +189,14 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: Theme.dp(9)
                 anchors.rightMargin: Theme.dp(6)
-                spacing: Theme.dp(4)
+                spacing: Theme.dp(6)
+
+                LucideIcon {
+                    name: "search"
+                    size: Theme.dp(13)
+                    color: searchInput.activeFocus ? Theme.textPrimary : Theme.textTertiary
+                    Layout.alignment: Qt.AlignVCenter
+                }
 
                 TextInput {
                     id: searchInput
@@ -134,21 +214,31 @@ Rectangle {
                     Text {
                         visible: !searchInput.text
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.t("top.searchPlaceholder", "搜索字族 / 标签 / 备注...")
+                        text: root.t("top.searchPlaceholder", "搜索字族 / 标签...")
                         color: Theme.textTertiary
                         font: searchInput.font
                     }
                 }
 
-                Text {
+                Rectangle {
                     visible: searchInput.text.length > 0
-                    text: "✕"
-                    color: Theme.textTertiary
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(10)
+                    implicitWidth: Theme.dp(18)
+                    implicitHeight: Theme.dp(18)
+                    radius: implicitWidth / 2
+                    color: clrSearchMa.containsMouse ? Theme.e2 : "transparent"
+                    Layout.alignment: Qt.AlignVCenter
+
+                    LucideIcon {
+                        anchors.centerIn: parent
+                        name: "x"
+                        size: Theme.dp(11)
+                        strokeWidth: 2.0
+                        color: Theme.textTertiary
+                    }
                     MouseArea {
+                        id: clrSearchMa
                         anchors.fill: parent
-                        anchors.margins: -Theme.dp(4)
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: { searchInput.text = ""; Backend.searchQuery = "" }
                     }
@@ -156,11 +246,12 @@ Rectangle {
             }
         }
 
-        // Custom sample text input (empty = previews each font's own family name!)
+        // 2. Sample Preview Input (with Lucide Type + clear X icons)
         Rectangle {
             Layout.fillWidth: true
-            Layout.minimumWidth: Theme.dp(150)
-            height: Theme.ctlH
+            Layout.minimumWidth: Theme.dp(140)
+            implicitHeight: Theme.ctlH
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -170,7 +261,14 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: Theme.dp(9)
                 anchors.rightMargin: Theme.dp(6)
-                spacing: Theme.dp(4)
+                spacing: Theme.dp(6)
+
+                LucideIcon {
+                    name: "type"
+                    size: Theme.dp(13)
+                    color: sampleInput.activeFocus ? Theme.textPrimary : Theme.textTertiary
+                    Layout.alignment: Qt.AlignVCenter
+                }
 
                 TextInput {
                     id: sampleInput
@@ -194,15 +292,25 @@ Rectangle {
                     }
                 }
 
-                Text {
+                Rectangle {
                     visible: sampleInput.text.length > 0
-                    text: "✕"
-                    color: Theme.textTertiary
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(10)
+                    implicitWidth: Theme.dp(18)
+                    implicitHeight: Theme.dp(18)
+                    radius: implicitWidth / 2
+                    color: clrSampleMa.containsMouse ? Theme.e2 : "transparent"
+                    Layout.alignment: Qt.AlignVCenter
+
+                    LucideIcon {
+                        anchors.centerIn: parent
+                        name: "x"
+                        size: Theme.dp(11)
+                        strokeWidth: 2.0
+                        color: Theme.textTertiary
+                    }
                     MouseArea {
+                        id: clrSampleMa
                         anchors.fill: parent
-                        anchors.margins: -Theme.dp(4)
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: { sampleInput.text = ""; root.sampleText = "" }
                     }
@@ -210,25 +318,21 @@ Rectangle {
             }
         }
 
-        // Preview font size slider (8..96px)
+        // 3. Preview Font Size Slider (hidden in List view, matches original TopBar)
         RowLayout {
-            spacing: Theme.dp(4)
-            Text {
-                text: root.previewSize + "px"
-                color: Theme.textSecondary
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(11)
-                Layout.preferredWidth: Theme.dp(34)
-                horizontalAlignment: Text.AlignRight
-            }
+            visible: root.viewMode !== "list"
+            spacing: Theme.dp(6)
+            Layout.alignment: Qt.AlignVCenter
+
             Slider {
                 id: sizeSlider
                 from: root.viewMode === "specimen" ? 8 : 14
                 to: 96
                 stepSize: 2
                 value: root.previewSize
-                implicitWidth: Theme.dp(88)
+                implicitWidth: Theme.dp(84)
                 implicitHeight: Theme.dp(20)
+                Layout.alignment: Qt.AlignVCenter
                 onMoved: root.previewSize = Math.round(value)
 
                 background: Rectangle {
@@ -250,44 +354,97 @@ Rectangle {
                 handle: Rectangle {
                     x: sizeSlider.leftPadding + sizeSlider.visualPosition * (sizeSlider.availableWidth - width)
                     y: sizeSlider.topPadding + sizeSlider.availableHeight / 2 - height / 2
-                    width: Theme.dp(12)
-                    height: Theme.dp(12)
+                    width: Theme.dp(13)
+                    height: Theme.dp(13)
                     radius: width / 2
                     color: sizeSlider.pressed ? Theme.textPrimary : Theme.accent
                     border.width: Theme.hairline()
                     border.color: Theme.canvas
                 }
             }
+
+            Text {
+                text: root.previewSize + "px"
+                color: Theme.textSecondary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(11)
+                Layout.preferredWidth: Theme.dp(32)
+                Layout.alignment: Qt.AlignVCenter
+                horizontalAlignment: Text.AlignRight
+            }
         }
 
-        // Sort Menu trigger
-        BarPillBtn {
-            id: sortBtn
-            label: "⇅ " + root.sortLabel(Backend.sortBy)
-            active: sortMenuPopup.visible
-            onClicked: sortMenuPopup.visible ? sortMenuPopup.close() : sortMenuPopup.open()
-        }
-
-        // Comprehensive Filter Menu trigger (with live active filter count badge!)
-        BarPillBtn {
+        // 4. Filter Button — ICON-ONLY with active count badge (matches original FilterMenu)
+        IconActionBtn {
             id: filterBtn
-            label: "筛选"
+            iconName: "filter"
+            tip: Backend.activeFilterCount > 0
+                ? ("筛选条件（已启用 " + Backend.activeFilterCount + " 项）")
+                : "筛选条件"
             active: filterMenuPopup.visible || Backend.activeFilterCount > 0
             badge: Backend.activeFilterCount
             onClicked: filterMenuPopup.visible ? filterMenuPopup.close() : filterMenuPopup.open()
         }
 
-        // Compare trigger
-        BarPillBtn {
-            label: Backend.compareCount > 0 ? ("对比 " + Backend.compareCount) : "对比"
+        // 5. Sort Menu Trigger (ArrowUpDown icon + compact current mode label)
+        Rectangle {
+            id: sortBtn
+            implicitWidth: sortBtnRow.implicitWidth + Theme.dp(18)
+            implicitHeight: Theme.ctlH
+            Layout.alignment: Qt.AlignVCenter
+            radius: Theme.radiusSm
+            color: sortMenuPopup.visible ? Theme.e2 : (sortBtnMa.containsMouse ? Theme.e2 : Theme.e1)
+            border.width: Theme.hairline()
+            border.color: sortMenuPopup.visible || sortBtnMa.containsMouse ? Theme.borderHover : Theme.border
+
+            RowLayout {
+                id: sortBtnRow
+                anchors.centerIn: parent
+                spacing: Theme.dp(5)
+
+                LucideIcon {
+                    name: "arrow-up-down"
+                    size: Theme.dp(13)
+                    color: sortMenuPopup.visible ? Theme.textPrimary : Theme.textTertiary
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                Text {
+                    text: root.sortLabel(Backend.sortBy)
+                    color: sortMenuPopup.visible ? Theme.textPrimary : Theme.textSecondary
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(11)
+                    font.weight: Font.Medium
+                    Layout.alignment: Qt.AlignVCenter
+                }
+            }
+            MouseArea {
+                id: sortBtnMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: sortMenuPopup.visible ? sortMenuPopup.close() : sortMenuPopup.open()
+            }
+            ToolTip.visible: sortBtnMa.containsMouse
+            ToolTip.delay: 450
+            ToolTip.text: "排序方式"
+        }
+
+        // 6. Compare Button — ICON-ONLY + count badge (saves space, matches Columns2)
+        IconActionBtn {
+            iconName: "columns-2"
+            tip: Backend.compareCount > 0
+                ? ("字体对比（已选 " + Backend.compareCount + " 个字族 · Ctrl+Shift+C）")
+                : "多字族对比 (Ctrl+Shift+C)"
             active: Backend.compareCount > 0
+            badge: Backend.compareCount
             onClicked: root.openCompare()
         }
 
-        // View Mode Segmented Control: Wide Card / Multi-Col Grid / List / Specimen
+        // 7. View Mode Segmented Control — ICON-ONLY (matches original view-toggle)
         Rectangle {
-            height: Theme.ctlH
-            width: viewRow.implicitWidth + Theme.dp(4)
+            implicitWidth: viewRow.implicitWidth + Theme.dp(6)
+            implicitHeight: Theme.ctlH
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -300,35 +457,36 @@ Rectangle {
 
                 Repeater {
                     model: ListModel {
-                        ListElement { modeKey: "card"; label: "卡片" }
-                        ListElement { modeKey: "grid"; label: "多列" }
-                        ListElement { modeKey: "list"; label: "列表" }
-                        ListElement { modeKey: "specimen"; label: "样张" }
+                        ListElement { modeKey: "card"; ico: "rows-2"; tip: "宽卡视图（可展开字重）" }
+                        ListElement { modeKey: "grid"; ico: "layout-grid"; tip: "多列网格视图" }
+                        ListElement { modeKey: "list"; ico: "list"; tip: "紧凑列表视图" }
+                        ListElement { modeKey: "specimen"; ico: "columns-3"; tip: "样张对比墙" }
                     }
                     delegate: Rectangle {
                         required property string modeKey
-                        required property string label
+                        required property string ico
+                        required property string tip
                         property bool active:
                             (modeKey === "card" && root.viewMode === "grid" && !root.multiColumn) ||
                             (modeKey === "grid" && root.viewMode === "grid" && root.multiColumn) ||
                             (modeKey === "list" && root.viewMode === "list") ||
                             (modeKey === "specimen" && root.viewMode === "specimen")
-                        height: Theme.ctlH - Theme.dp(4)
-                        width: vTxt.implicitWidth + Theme.dp(12)
+                        implicitWidth: Theme.dp(28)
+                        implicitHeight: Theme.ctlH - Theme.dp(6)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.dp(4)
-                        color: active ? Theme.e3 : "transparent"
+                        color: active ? Theme.e3 : (vMa.containsMouse ? Theme.e2 : "transparent")
 
-                        Text {
-                            id: vTxt
+                        LucideIcon {
                             anchors.centerIn: parent
-                            text: parent.label
-                            color: parent.active ? Theme.textPrimary : Theme.textSecondary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
-                            font.weight: parent.active ? Font.DemiBold : Font.Normal
+                            name: parent.ico
+                            size: Theme.dp(14)
+                            color: parent.active ? Theme.textPrimary : Theme.textTertiary
                         }
                         MouseArea {
+                            id: vMa
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 if (modeKey === "card") { root.viewMode = "grid"; root.multiColumn = false }
@@ -336,41 +494,65 @@ Rectangle {
                                 else { root.viewMode = modeKey }
                             }
                         }
+                        ToolTip.visible: vMa.containsMouse
+                        ToolTip.delay: 450
+                        ToolTip.text: tip
                     }
                 }
             }
         }
 
-        // Import Folder action (matches original Titlebar ImportFolderButton)
-        BarPillBtn {
-            label: "导入"
-            onClicked: {
-                var dir = WinHelper.pickDirectory(root.hostWindow, "选择要导入的字体文件夹")
-                if (dir) Backend.importDroppedUrls(["file:///" + dir.replace(/\\/g, "/")], Backend.importMode)
+        // Subtle divider before library/window icon actions
+        Rectangle {
+            implicitWidth: Theme.hairline()
+            implicitHeight: Theme.dp(18)
+            Layout.alignment: Qt.AlignVCenter
+            color: Theme.border
+        }
+
+        // 8. Icon-Only Library & Window Actions (matches original Titlebar action strip)
+        RowLayout {
+            spacing: Theme.dp(2)
+            Layout.alignment: Qt.AlignVCenter
+
+            ChromeIconBtn {
+                iconName: "refresh-cw"
+                tip: Backend.scanning ? "正在扫描字体库..." : "重新扫描字体库 (F5)"
+                enabledBtn: !Backend.scanning
+                spinning: Backend.scanning
+                onClicked: Backend.startScan()
             }
-        }
 
-        // QuickBar trigger
-        BarPillBtn {
-            label: "速览"
-            onClicked: root.openQuickBar()
-        }
+            ChromeIconBtn {
+                iconName: "import-folder"
+                tip: "导入字体文件夹"
+                onClicked: {
+                    var dir = WinHelper.pickDirectory(root.hostWindow, "选择要导入的字体文件夹")
+                    if (dir) Backend.importDroppedUrls(["file:///" + dir.replace(/\\/g, "/")], Backend.importMode)
+                }
+            }
 
-        // Rescan trigger
-        BarPillBtn {
-            label: Backend.scanning ? "扫描中" : "刷新"
-            enabledBtn: !Backend.scanning
-            onClicked: Backend.startScan()
+            ChromeIconBtn {
+                iconName: "panel-top"
+                tip: "速览选字 (" + Backend.quickbarHotkey + ")"
+                onClicked: root.openQuickBar()
+            }
+
+            ChromeIconBtn {
+                iconName: "settings"
+                tip: "设置 (Ctrl+,)"
+                onClicked: root.openSettings()
+            }
         }
     }
 
-    // ── 6-Mode Sort Popover Menu ─────────────────────────────────────────────
+    // ── 6-Mode Sort Popover Menu (matches original SortMenu) ─────────────────
     Popup {
         id: sortMenuPopup
-        x: Math.max(Theme.dp(8), sortBtn.x + Theme.dp(14))
+        x: Math.max(Theme.dp(8), Math.min(sortBtn.x + mainRow.anchors.leftMargin + sortBtn.width - width, root.width - width - Theme.dp(12)))
         y: root.height + Theme.dp(2)
-        width: Theme.dp(150)
-        padding: Theme.dp(5)
+        width: Theme.dp(156)
+        padding: Theme.dp(4)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
@@ -396,27 +578,32 @@ Rectangle {
                     required property string label
                     property bool sel: Backend.sortBy === key || (key === "added" && Backend.sortBy === "recent")
                     width: sortMenuPopup.availableWidth
-                    height: Theme.dp(28)
+                    height: Theme.dp(30)
                     radius: Theme.dp(4)
-                    color: sel ? Theme.e3 : (sMa.containsMouse ? Theme.e2 : "transparent")
+                    color: sMa.containsMouse ? Theme.e2 : "transparent"
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: Theme.dp(8)
-                        anchors.rightMargin: Theme.dp(8)
+                        anchors.leftMargin: Theme.dp(10)
+                        anchors.rightMargin: Theme.dp(10)
+                        spacing: Theme.dp(8)
+
                         Text {
                             text: label
                             color: sel ? Theme.textPrimary : Theme.textSecondary
                             font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
+                            font.pixelSize: Theme.fs(12)
+                            font.weight: sel ? Font.Medium : Font.Normal
                             Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
                         }
-                        Text {
+                        LucideIcon {
                             visible: sel
-                            text: "✓"
-                            color: Theme.activeGreen
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
+                            name: "check"
+                            size: Theme.dp(13)
+                            strokeWidth: 2.0
+                            color: Theme.accent
+                            Layout.alignment: Qt.AlignVCenter
                         }
                     }
                     MouseArea {
@@ -431,325 +618,11 @@ Rectangle {
         }
     }
 
-    // ── Comprehensive Original Filter Popover Menu ───────────────────────────
-    Popup {
+    // ── Original-Style Vertical Filter Popover Menu ──────────────────────────
+    FilterPopover {
         id: filterMenuPopup
-        x: Math.max(Theme.dp(8), Math.min(filterBtn.x, root.width - width - Theme.dp(14)))
+        hostWindow: root.hostWindow
+        x: Math.max(Theme.dp(8), Math.min(filterBtn.x + mainRow.anchors.leftMargin + filterBtn.width - width, root.width - width - Theme.dp(12)))
         y: root.height + Theme.dp(2)
-        width: Theme.dp(320)
-        height: Math.min(Theme.dp(540), (root.hostWindow ? root.hostWindow.height - Theme.dp(120) : Theme.dp(540)))
-        padding: Theme.dp(10)
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-
-        background: Rectangle {
-            radius: Theme.radius
-            color: Theme.panelBg
-            border.width: Theme.hairline()
-            border.color: Theme.borderHover
-        }
-
-        component FilterChip: Rectangle {
-            property string label: ""
-            property bool active: false
-            signal clicked()
-            height: Theme.dp(23)
-            width: fcTxt.implicitWidth + Theme.dp(12)
-            radius: Theme.dp(4)
-            color: active ? Theme.accentSoft : (fcMa.containsMouse ? Theme.e2 : Theme.e1)
-            border.width: Theme.hairline()
-            border.color: active ? Theme.accent : Theme.border
-            Text {
-                id: fcTxt
-                anchors.centerIn: parent
-                text: parent.label
-                color: parent.active ? Theme.textPrimary : Theme.textSecondary
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(10)
-            }
-            MouseArea {
-                id: fcMa
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: parent.clicked()
-            }
-        }
-
-        contentItem: ScrollView {
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ScrollBar.vertical: ScrollBar {
-                policy: ScrollBar.AsNeeded
-                width: Theme.dp(5)
-                contentItem: Rectangle { radius: width / 2; color: Theme.borderHover }
-            }
-
-            ColumnLayout {
-                width: filterMenuPopup.availableWidth - Theme.dp(6)
-                spacing: Theme.dp(10)
-
-                // Header + Reset
-                RowLayout {
-                    Layout.fillWidth: true
-                    Text {
-                        text: "筛选条件"
-                        color: Theme.textPrimary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(12)
-                        font.weight: Font.DemiBold
-                        Layout.fillWidth: true
-                    }
-                    Text {
-                        visible: Backend.activeFilterCount > 0
-                        text: "重置全部 (" + Backend.activeFilterCount + ")"
-                        color: Theme.blueAccent
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(10)
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: Backend.resetAllFilters()
-                        }
-                    }
-                }
-
-                // Rating filter
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "最低评分"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    RowLayout {
-                        spacing: Theme.dp(4)
-                        FilterChip { label: "不限"; active: Backend.ratingFilter === 0; onClicked: Backend.ratingFilter = 0 }
-                        Repeater {
-                            model: 5
-                            delegate: FilterChip {
-                                property int n: index + 1
-                                label: "★" + n + "+"
-                                active: Backend.ratingFilter === n
-                                onClicked: Backend.ratingFilter = (Backend.ratingFilter === n ? 0 : n)
-                            }
-                        }
-                    }
-                }
-
-                // Source filter
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "字体来源"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    RowLayout {
-                        spacing: Theme.dp(4)
-                        FilterChip { label: "全部"; active: Backend.sourceFilter === "" || Backend.sourceFilter === "all"; onClicked: Backend.sourceFilter = "" }
-                        FilterChip { label: "用户字体库"; active: Backend.sourceFilter === "user"; onClicked: Backend.sourceFilter = "user" }
-                        FilterChip { label: "系统字体"; active: Backend.sourceFilter === "system"; onClicked: Backend.sourceFilter = "system" }
-                    }
-                }
-
-                // Copyright filter (all 5 original classes)
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "版权状态"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Theme.dp(4)
-                        Repeater {
-                            model: ListModel {
-                                ListElement { key: ""; label: "全部" }
-                                ListElement { key: "free_commercial"; label: "商用免费" }
-                                ListElement { key: "free_personal"; label: "个人免费" }
-                                ListElement { key: "paid"; label: "商业收费" }
-                                ListElement { key: "timelimited"; label: "限时/已购" }
-                                ListElement { key: "unknown"; label: "未知" }
-                            }
-                            delegate: FilterChip {
-                                required property string key
-                                required property string label
-                                active: Backend.copyrightFilter === key
-                                onClicked: Backend.copyrightFilter = key
-                            }
-                        }
-                    }
-                }
-
-                // Classification
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "字形分类"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Theme.dp(4)
-                        Repeater {
-                            model: ListModel {
-                                ListElement { key: ""; label: "全部" }
-                                ListElement { key: "sans"; label: "无衬线" }
-                                ListElement { key: "serif"; label: "衬线" }
-                                ListElement { key: "mono"; label: "等宽" }
-                                ListElement { key: "display"; label: "展示" }
-                                ListElement { key: "script"; label: "手写" }
-                            }
-                            delegate: FilterChip {
-                                required property string key
-                                required property string label
-                                active: Backend.classificationFilter === key
-                                onClicked: Backend.classificationFilter = key
-                            }
-                        }
-                    }
-                }
-
-                // Language / Script support
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "文字 / 语言支持"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Theme.dp(4)
-                        Repeater {
-                            model: ListModel {
-                                ListElement { key: ""; label: "全部" }
-                                ListElement { key: "han"; label: "中文汉字" }
-                                ListElement { key: "latin"; label: "拉丁字母" }
-                                ListElement { key: "kana"; label: "日文假名" }
-                                ListElement { key: "korean"; label: "韩文" }
-                                ListElement { key: "cyrillic"; label: "西里尔" }
-                                ListElement { key: "greek"; label: "希腊" }
-                                ListElement { key: "arabic"; label: "阿拉伯" }
-                                ListElement { key: "thai"; label: "泰文" }
-                                ListElement { key: "vietnamese"; label: "越南文" }
-                            }
-                            delegate: FilterChip {
-                                required property string key
-                                required property string label
-                                active: Backend.scriptFilter === key
-                                onClicked: Backend.scriptFilter = key
-                            }
-                        }
-                    }
-                }
-
-                // File format
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "文件格式"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    RowLayout {
-                        spacing: Theme.dp(4)
-                        Repeater {
-                            model: ListModel {
-                                ListElement { key: ""; label: "全部" }
-                                ListElement { key: "otf"; label: "OTF" }
-                                ListElement { key: "ttf"; label: "TTF" }
-                                ListElement { key: "woff"; label: "WOFF" }
-                                ListElement { key: "woff2"; label: "WOFF2" }
-                            }
-                            delegate: FilterChip {
-                                required property string key
-                                required property string label
-                                active: Backend.formatFilter === key
-                                onClicked: Backend.formatFilter = key
-                            }
-                        }
-                    }
-                }
-
-                // OpenType Typography Features
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "OpenType 排版特性"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Theme.dp(4)
-                        Repeater {
-                            model: ListModel {
-                                ListElement { key: ""; label: "全部" }
-                                ListElement { key: "swsh"; label: "花体 swsh" }
-                                ListElement { key: "salt"; label: "替选 salt" }
-                                ListElement { key: "dlig"; label: "连字 dlig" }
-                                ListElement { key: "smcp"; label: "小大写 smcp" }
-                                ListElement { key: "onum"; label: "旧式数字 onum" }
-                                ListElement { key: "frac"; label: "分数 frac" }
-                            }
-                            delegate: FilterChip {
-                                required property string key
-                                required property string label
-                                active: Backend.featureFilter === key
-                                onClicked: Backend.featureFilter = key
-                            }
-                        }
-                    }
-                }
-
-                // Contains Character (live codepoint filter!)
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "包含指定字符（输入单个汉字或符号）"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.dp(6)
-                        Rectangle {
-                            Layout.preferredWidth: Theme.dp(56)
-                            height: Theme.ctlSmH
-                            radius: Theme.radiusSm
-                            color: Theme.e1
-                            border.width: Theme.hairline()
-                            border.color: charIn.activeFocus ? Theme.accent : Theme.border
-                            TextInput {
-                                id: charIn
-                                anchors.fill: parent
-                                horizontalAlignment: TextInput.AlignHCenter
-                                verticalAlignment: TextInput.AlignVCenter
-                                color: Theme.textPrimary
-                                font.family: Theme.fontUi
-                                font.pixelSize: Theme.fs(12)
-                                maximumLength: 2
-                                text: Backend.charFilter
-                                onTextChanged: if (Backend.charFilter !== text) Backend.charFilter = text
-                            }
-                        }
-                        Text {
-                            text: Backend.charFilter.length > 0
-                                ? ("U+" + Backend.charFilter.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"))
-                                : "输入任意字形查支持该字的字体"
-                            color: Theme.textTertiary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(10)
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            visible: Backend.charFilter.length > 0
-                            text: "清除"
-                            color: Theme.expiryRed
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(10)
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: { charIn.text = ""; Backend.charFilter = "" }
-                            }
-                        }
-                    }
-                }
-
-                // Boolean trait switches
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.dp(4)
-                    Text { text: "状态限定"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Theme.dp(4)
-                        FilterChip { label: "仅可变字体"; active: Backend.variableOnly; onClicked: Backend.variableOnly = !Backend.variableOnly }
-                        FilterChip { label: "仅可启停字体"; active: Backend.toggleableOnly; onClicked: Backend.toggleableOnly = !Backend.toggleableOnly }
-                        FilterChip { label: "仅损坏/不完整"; active: Backend.incompleteOnly; onClicked: Backend.incompleteOnly = !Backend.incompleteOnly }
-                    }
-                }
-            }
-        }
     }
 }

@@ -74,8 +74,9 @@ Rectangle {
                     spacing: Theme.dp(10)
 
                     Rectangle {
-                        height: Theme.dp(22)
-                        width: Theme.dp(116)
+                        implicitHeight: Theme.dp(22)
+                        implicitWidth: Theme.dp(116)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.dp(4)
                         color: Theme.e2
                         border.width: Theme.hairline()

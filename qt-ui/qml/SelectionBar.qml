@@ -37,8 +37,9 @@ Rectangle {
 
         // Bulk Activate
         Rectangle {
-            height: Theme.ctlSmH
-            width: actTxt.implicitWidth + Theme.dp(16)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: actTxt.implicitWidth + Theme.dp(16)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e2
             border.width: Theme.hairline()
@@ -61,8 +62,9 @@ Rectangle {
 
         // Bulk Session Activate ("启用直到关闭")
         Rectangle {
-            height: Theme.ctlSmH
-            width: sessTxt.implicitWidth + Theme.dp(14)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: sessTxt.implicitWidth + Theme.dp(14)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.blueBg
             border.width: Theme.hairline()
@@ -85,8 +87,9 @@ Rectangle {
 
         // Bulk Deactivate
         Rectangle {
-            height: Theme.ctlSmH
-            width: deactTxt.implicitWidth + Theme.dp(16)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: deactTxt.implicitWidth + Theme.dp(16)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e2
             border.width: Theme.hairline()
@@ -110,8 +113,9 @@ Rectangle {
         // Inline Bulk Tag Input
         Rectangle {
             visible: bar.tagPromptOpen
-            width: Theme.dp(120)
-            height: Theme.ctlSmH
+            implicitWidth: Theme.dp(120)
+            implicitHeight: Theme.ctlSmH
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -143,8 +147,9 @@ Rectangle {
         }
 
         Rectangle {
-            height: Theme.ctlSmH
-            width: tagBtnTxt.implicitWidth + Theme.dp(14)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: tagBtnTxt.implicitWidth + Theme.dp(14)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: bar.tagPromptOpen ? Theme.e3 : Theme.e1
             border.width: Theme.hairline()
@@ -171,8 +176,9 @@ Rectangle {
         // Inline Add to Collection Input
         Rectangle {
             visible: bar.colPromptOpen
-            width: Theme.dp(120)
-            height: Theme.ctlSmH
+            implicitWidth: Theme.dp(120)
+            implicitHeight: Theme.ctlSmH
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -204,8 +210,9 @@ Rectangle {
         }
 
         Rectangle {
-            height: Theme.ctlSmH
-            width: colBtnTxt.implicitWidth + Theme.dp(14)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: colBtnTxt.implicitWidth + Theme.dp(14)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: bar.colPromptOpen ? Theme.e3 : Theme.e1
             border.width: Theme.hairline()
@@ -231,8 +238,9 @@ Rectangle {
 
         // Bulk Add to Compare
         Rectangle {
-            height: Theme.ctlSmH
-            width: cmpBulkTxt.implicitWidth + Theme.dp(14)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: cmpBulkTxt.implicitWidth + Theme.dp(14)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -254,8 +262,9 @@ Rectangle {
 
         // Bulk Export to Dir
         Rectangle {
-            height: Theme.ctlSmH
-            width: expDirTxt.implicitWidth + Theme.dp(14)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: expDirTxt.implicitWidth + Theme.dp(14)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -280,8 +289,9 @@ Rectangle {
 
         // Bulk Trash (confirmed!)
         Rectangle {
-            height: Theme.ctlSmH
-            width: trashBtnTxt.implicitWidth + Theme.dp(14)
+            implicitHeight: Theme.ctlSmH
+            implicitWidth: trashBtnTxt.implicitWidth + Theme.dp(14)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()

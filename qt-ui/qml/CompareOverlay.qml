@@ -91,8 +91,9 @@ Rectangle {
 
                 Rectangle {
                     visible: Backend.compareCount > 0
-                    height: Theme.ctlSmH
-                    width: clrTxt.implicitWidth + Theme.dp(14)
+                    implicitHeight: Theme.ctlSmH
+                    implicitWidth: clrTxt.implicitWidth + Theme.dp(14)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: Theme.e1
                     border.width: Theme.hairline()
@@ -113,15 +114,16 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: Theme.dp(28)
-                    height: Theme.dp(28)
+                    implicitWidth: Theme.dp(28)
+                    implicitHeight: Theme.dp(28)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: closeCmpMouse.containsMouse ? Theme.e3 : Theme.e1
-                    Text {
+                    LucideIcon {
                         anchors.centerIn: parent
-                        text: "✕"
+                        name: "x"
+                        size: Theme.dp(13)
                         color: Theme.textSecondary
-                        font.pixelSize: Theme.fs(12)
                     }
                     MouseArea {
                         id: closeCmpMouse

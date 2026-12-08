@@ -82,9 +82,11 @@ Rectangle {
                 // Live design app indicators
                 RowLayout {
                     spacing: Theme.dp(4)
+                    Layout.alignment: Qt.AlignVCenter
                     Rectangle {
-                        height: Theme.dp(20)
-                        width: Theme.dp(28)
+                        implicitHeight: Theme.dp(20)
+                        implicitWidth: Theme.dp(28)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.dp(4)
                         color: Backend.psRunning ? Theme.activeGreen : Theme.e2
                         opacity: Backend.psRunning ? 0.9 : 0.45
@@ -98,8 +100,9 @@ Rectangle {
                         }
                     }
                     Rectangle {
-                        height: Theme.dp(20)
-                        width: Theme.dp(26)
+                        implicitHeight: Theme.dp(20)
+                        implicitWidth: Theme.dp(26)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.dp(4)
                         color: Backend.aiRunning ? Theme.activeGreen : Theme.e2
                         opacity: Backend.aiRunning ? 0.9 : 0.45
@@ -113,8 +116,9 @@ Rectangle {
                         }
                     }
                     Rectangle {
-                        height: Theme.dp(20)
-                        width: Theme.dp(34)
+                        implicitHeight: Theme.dp(20)
+                        implicitWidth: Theme.dp(34)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.dp(4)
                         color: Backend.cdrRunning ? Theme.activeGreen : Theme.e2
                         opacity: Backend.cdrRunning ? 0.9 : 0.45
@@ -130,15 +134,16 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: Theme.dp(26)
-                    height: Theme.dp(26)
+                    implicitWidth: Theme.dp(26)
+                    implicitHeight: Theme.dp(26)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: closeQbMa.containsMouse ? Theme.e3 : Theme.e1
-                    Text {
+                    LucideIcon {
                         anchors.centerIn: parent
-                        text: "✕"
+                        name: "x"
+                        size: Theme.dp(13)
                         color: Theme.textSecondary
-                        font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
                         id: closeQbMa
@@ -222,8 +227,9 @@ Rectangle {
                         // Quick apply buttons when design apps are running (or always available)
                         Rectangle {
                             visible: Backend.psRunning
-                            height: Theme.dp(22)
-                            width: Theme.dp(46)
+                            implicitHeight: Theme.dp(22)
+                            implicitWidth: Theme.dp(46)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(4)
                             color: Theme.e3
                             Text {
@@ -244,8 +250,9 @@ Rectangle {
                         }
                         Rectangle {
                             visible: Backend.aiRunning
-                            height: Theme.dp(22)
-                            width: Theme.dp(44)
+                            implicitHeight: Theme.dp(22)
+                            implicitWidth: Theme.dp(44)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(4)
                             color: Theme.e3
                             Text {
@@ -266,8 +273,9 @@ Rectangle {
                         }
                         Rectangle {
                             visible: Backend.cdrRunning
-                            height: Theme.dp(22)
-                            width: Theme.dp(50)
+                            implicitHeight: Theme.dp(22)
+                            implicitWidth: Theme.dp(50)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(4)
                             color: Theme.e3
                             Text {

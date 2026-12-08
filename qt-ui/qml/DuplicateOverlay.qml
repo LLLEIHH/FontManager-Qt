@@ -150,8 +150,9 @@ Rectangle {
 
                 // Segmented Tab Switcher
                 Rectangle {
-                    height: Theme.ctlH
-                    width: tabRow.implicitWidth + Theme.dp(6)
+                    implicitHeight: Theme.ctlH
+                    implicitWidth: tabRow.implicitWidth + Theme.dp(6)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: Theme.e1
                     border.width: Theme.hairline()
@@ -171,8 +172,9 @@ Rectangle {
                                 required property string tabId
                                 required property string label
                                 property bool active: dupOverlay.activeTab === tabId
-                                height: Theme.ctlH - Theme.dp(6)
-                                width: tabLbl.implicitWidth + Theme.dp(16)
+                                implicitHeight: Theme.ctlH - Theme.dp(6)
+                                implicitWidth: tabLbl.implicitWidth + Theme.dp(16)
+                                Layout.alignment: Qt.AlignVCenter
                                 radius: Theme.dp(4)
                                 color: active ? Theme.e3 : "transparent"
 
@@ -198,17 +200,18 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: Theme.dp(28)
-                    height: Theme.dp(28)
+                    implicitWidth: Theme.dp(28)
+                    implicitHeight: Theme.dp(28)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: closeDupMa.containsMouse ? Theme.e3 : Theme.e1
                     border.width: Theme.hairline()
                     border.color: Theme.border
-                    Text {
+                    LucideIcon {
                         anchors.centerIn: parent
-                        text: "✕"
+                        name: "x"
+                        size: Theme.dp(13)
                         color: Theme.textSecondary
-                        font.pixelSize: Theme.fs(12)
                     }
                     MouseArea {
                         id: closeDupMa
@@ -253,8 +256,9 @@ Rectangle {
                                 required property string key
                                 required property string label
                                 property bool active: dupOverlay.kindFilter === key
-                                height: Theme.ctlSmH
-                                width: kLbl.implicitWidth + Theme.dp(12)
+                                implicitHeight: Theme.ctlSmH
+                                implicitWidth: kLbl.implicitWidth + Theme.dp(12)
+                                Layout.alignment: Qt.AlignVCenter
                                 radius: Theme.radiusSm
                                 color: active ? Theme.e3 : "transparent"
                                 border.width: Theme.hairline()
@@ -290,8 +294,9 @@ Rectangle {
                         }
 
                         Rectangle {
-                            height: Theme.ctlSmH
-                            width: smartExactTxt.implicitWidth + Theme.dp(12)
+                            implicitHeight: Theme.ctlSmH
+                            implicitWidth: smartExactTxt.implicitWidth + Theme.dp(12)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.radiusSm
                             color: Theme.e2
                             border.width: Theme.hairline()
@@ -312,8 +317,9 @@ Rectangle {
                         }
 
                         Rectangle {
-                            height: Theme.ctlSmH
-                            width: smartAllTxt.implicitWidth + Theme.dp(12)
+                            implicitHeight: Theme.ctlSmH
+                            implicitWidth: smartAllTxt.implicitWidth + Theme.dp(12)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.radiusSm
                             color: Theme.e2
                             border.width: Theme.hairline()
@@ -334,8 +340,9 @@ Rectangle {
                         }
 
                         Rectangle {
-                            height: Theme.ctlSmH
-                            width: rescanDupTxt.implicitWidth + Theme.dp(12)
+                            implicitHeight: Theme.ctlSmH
+                            implicitWidth: rescanDupTxt.implicitWidth + Theme.dp(12)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.radiusSm
                             color: Theme.e2
                             border.width: Theme.hairline()
@@ -404,8 +411,9 @@ Rectangle {
                                     spacing: Theme.dp(8)
 
                                     Rectangle {
-                                        height: Theme.dp(18)
-                                        width: kindBadgeTxt.implicitWidth + Theme.dp(10)
+                                        implicitHeight: Theme.dp(18)
+                                        implicitWidth: kindBadgeTxt.implicitWidth + Theme.dp(10)
+                                        Layout.alignment: Qt.AlignVCenter
                                         radius: Theme.dp(4)
                                         color: modelData.kind === "exact" ? Theme.redBg : Theme.amberBg
                                         Text {
@@ -466,19 +474,20 @@ Rectangle {
 
                                             // Checkbox
                                             Rectangle {
-                                                width: Theme.dp(16)
-                                                height: Theme.dp(16)
+                                                implicitWidth: Theme.dp(16)
+                                                implicitHeight: Theme.dp(16)
+                                                Layout.alignment: Qt.AlignVCenter
                                                 radius: Theme.dp(3)
                                                 color: parent.parent.checked ? Theme.expiryRed : "transparent"
                                                 border.width: Theme.hairline()
                                                 border.color: parent.parent.checked ? Theme.expiryRed : Theme.borderHover
-                                                Text {
+                                                LucideIcon {
                                                     visible: parent.parent.parent.checked
                                                     anchors.centerIn: parent
-                                                    text: "✓"
+                                                    name: "check"
+                                                    size: Theme.dp(11)
+                                                    strokeWidth: 2.4
                                                     color: "#ffffff"
-                                                    font.pixelSize: Theme.fs(10)
-                                                    font.weight: Font.Bold
                                                 }
                                             }
 
@@ -496,8 +505,9 @@ Rectangle {
                                                     }
                                                     Rectangle {
                                                         visible: modelData.recommendedKeep
-                                                        height: Theme.dp(16)
-                                                        width: keepTxt.implicitWidth + Theme.dp(8)
+                                                        implicitHeight: Theme.dp(16)
+                                                        implicitWidth: keepTxt.implicitWidth + Theme.dp(8)
+                                                        Layout.alignment: Qt.AlignVCenter
                                                         radius: Theme.dp(3)
                                                         color: Theme.greenBg
                                                         Text {
@@ -512,8 +522,9 @@ Rectangle {
                                                     }
                                                     Rectangle {
                                                         visible: modelData.active
-                                                        height: Theme.dp(16)
-                                                        width: actBadgeTxt.implicitWidth + Theme.dp(8)
+                                                        implicitHeight: Theme.dp(16)
+                                                        implicitWidth: actBadgeTxt.implicitWidth + Theme.dp(8)
+                                                        Layout.alignment: Qt.AlignVCenter
                                                         radius: Theme.dp(3)
                                                         color: Theme.e3
                                                         Text {
@@ -550,8 +561,9 @@ Rectangle {
                                             }
 
                                             Rectangle {
-                                                height: Theme.dp(22)
-                                                width: revTxt.implicitWidth + Theme.dp(10)
+                                                implicitHeight: Theme.dp(22)
+                                                implicitWidth: revTxt.implicitWidth + Theme.dp(10)
+                                                Layout.alignment: Qt.AlignVCenter
                                                 radius: Theme.dp(4)
                                                 color: Theme.e2
                                                 border.width: Theme.hairline()
@@ -637,8 +649,9 @@ Rectangle {
 
                         Rectangle {
                             visible: dupOverlay.selectedPathsList().length > 0
-                            height: Theme.ctlH
-                            width: clrSelTxt.implicitWidth + Theme.dp(14)
+                            implicitHeight: Theme.ctlH
+                            implicitWidth: clrSelTxt.implicitWidth + Theme.dp(14)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.radiusSm
                             color: Theme.e2
                             border.width: Theme.hairline()
@@ -660,8 +673,9 @@ Rectangle {
 
                         Rectangle {
                             property int cnt: dupOverlay.selectedPathsList().length
-                            height: Theme.ctlH
-                            width: cleanBtnTxt.implicitWidth + Theme.dp(20)
+                            implicitHeight: Theme.ctlH
+                            implicitWidth: cleanBtnTxt.implicitWidth + Theme.dp(20)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.radiusSm
                             color: cnt > 0 ? Theme.expiryRed : Theme.e2
                             opacity: (cnt > 0 && !Backend.busy) ? 1.0 : 0.45
@@ -732,8 +746,9 @@ Rectangle {
                             spacing: Theme.dp(10)
 
                             Rectangle {
-                                height: Theme.ctlH
-                                width: dryTxt.implicitWidth + Theme.dp(18)
+                                implicitHeight: Theme.ctlH
+                                implicitWidth: dryTxt.implicitWidth + Theme.dp(18)
+                                Layout.alignment: Qt.AlignVCenter
                                 radius: Theme.radiusSm
                                 color: Theme.e2
                                 border.width: Theme.hairline()
@@ -756,8 +771,9 @@ Rectangle {
                             }
 
                             Rectangle {
-                                height: Theme.ctlH
-                                width: execTxt.implicitWidth + Theme.dp(18)
+                                implicitHeight: Theme.ctlH
+                                implicitWidth: execTxt.implicitWidth + Theme.dp(18)
+                                Layout.alignment: Qt.AlignVCenter
                                 radius: Theme.radiusSm
                                 color: Theme.accent
                                 opacity: Backend.systemDedupeBusy ? 0.5 : 1.0
@@ -779,8 +795,9 @@ Rectangle {
                             }
 
                             Rectangle {
-                                height: Theme.ctlH
-                                width: restTxt.implicitWidth + Theme.dp(18)
+                                implicitHeight: Theme.ctlH
+                                implicitWidth: restTxt.implicitWidth + Theme.dp(18)
+                                Layout.alignment: Qt.AlignVCenter
                                 radius: Theme.radiusSm
                                 color: Theme.e2
                                 border.width: Theme.hairline()
@@ -835,8 +852,9 @@ Rectangle {
                             }
                             Rectangle {
                                 visible: !!(Backend.systemDedupeReport.dest)
-                                height: Theme.ctlSmH
-                                width: openDestTxt.implicitWidth + Theme.dp(12)
+                                implicitHeight: Theme.ctlSmH
+                                implicitWidth: openDestTxt.implicitWidth + Theme.dp(12)
+                                Layout.alignment: Qt.AlignVCenter
                                 radius: Theme.radiusSm
                                 color: Theme.e2
                                 border.width: Theme.hairline()

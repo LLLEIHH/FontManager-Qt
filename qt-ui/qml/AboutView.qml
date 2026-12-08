@@ -172,8 +172,9 @@ Item {
                 spacing: Theme.dp(10)
 
                 Rectangle {
-                    height: Theme.dp(34)
-                    width: repoTxt.implicitWidth + Theme.dp(24)
+                    implicitHeight: Theme.dp(34)
+                    implicitWidth: repoTxt.implicitWidth + Theme.dp(24)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: repoMa.containsMouse ? Theme.e3 : Theme.e1
                     border.width: Theme.hairline()
@@ -196,8 +197,9 @@ Item {
                 }
 
                 Rectangle {
-                    height: Theme.dp(34)
-                    width: libTxt.implicitWidth + Theme.dp(24)
+                    implicitHeight: Theme.dp(34)
+                    implicitWidth: libTxt.implicitWidth + Theme.dp(24)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: libMa.containsMouse ? Theme.e3 : Theme.e1
                     border.width: Theme.hairline()

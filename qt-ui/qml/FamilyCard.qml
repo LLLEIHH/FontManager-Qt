@@ -105,26 +105,26 @@ Rectangle {
         // Card Header Row
         RowLayout {
             Layout.fillWidth: true
-            spacing: Theme.dp(6)
+            spacing: Theme.dp(7)
 
             // Multi-select checkbox
             Rectangle {
-                width: Theme.dp(15)
-                height: Theme.dp(15)
+                implicitWidth: Theme.dp(15)
+                implicitHeight: Theme.dp(15)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.dp(3)
                 color: card.multiChecked ? Theme.accent : "transparent"
                 border.width: Theme.hairline()
                 border.color: card.multiChecked ? Theme.accent : Theme.borderHover
                 opacity: (card.multiChecked || hoverArea.containsMouse || Backend.selectionCount > 0) ? 1.0 : 0.3
 
-                Text {
+                LucideIcon {
                     visible: card.multiChecked
                     anchors.centerIn: parent
-                    text: "✓"
+                    name: "check"
+                    size: Theme.dp(10)
+                    strokeWidth: 2.4
                     color: Theme.canvas
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(9)
-                    font.weight: Font.Bold
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -139,8 +139,9 @@ Rectangle {
 
             // Format / VAR pill
             Rectangle {
-                height: Theme.dp(18)
-                width: fmtLbl.implicitWidth + Theme.dp(10)
+                implicitHeight: Theme.dp(18)
+                implicitWidth: fmtLbl.implicitWidth + Theme.dp(10)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.dp(4)
                 color: card.isVariable ? Theme.accentSoft : Theme.e2
                 border.width: Theme.hairline()
@@ -159,9 +160,10 @@ Rectangle {
             // Active status dot (green = active, blue = session-only)
             Rectangle {
                 visible: card.anyActive
-                width: Theme.dp(6)
-                height: Theme.dp(6)
-                radius: width / 2
+                implicitWidth: Theme.dp(6)
+                implicitHeight: Theme.dp(6)
+                Layout.alignment: Qt.AlignVCenter
+                radius: implicitWidth / 2
                 color: card.sessionActive ? Theme.blueAccent : Theme.activeGreen
             }
 
@@ -174,30 +176,33 @@ Rectangle {
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
             }
 
-            // Conflict / Broken indicator
+            // Broken faces indicator (text pill only when broken)
             Rectangle {
-                visible: card.hasConflict || card.brokenFaces > 0
-                height: Theme.dp(18)
-                width: warnTxt.implicitWidth + Theme.dp(8)
+                visible: card.brokenFaces > 0
+                implicitHeight: Theme.dp(18)
+                implicitWidth: brkTxt.implicitWidth + Theme.dp(8)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.dp(4)
                 color: Theme.amberBg
                 Text {
-                    id: warnTxt
+                    id: brkTxt
                     anchors.centerIn: parent
-                    text: card.brokenFaces > 0 ? ("损坏 " + card.brokenFaces) : "⚠ 冲突"
+                    text: "损坏 " + card.brokenFaces
                     color: Theme.starAmber
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fs(9)
                 }
             }
 
-            // Expandable styles pill (matches original FamilyCard style expansion!)
+            // Expandable styles button (matches original FamilyCard chevron + count)
             Rectangle {
                 visible: card.faceCount > 1
-                height: Theme.dp(20)
-                width: stRow.implicitWidth + Theme.dp(10)
+                implicitHeight: Theme.dp(22)
+                implicitWidth: stRow.implicitWidth + Theme.dp(10)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.dp(4)
                 color: card.expanded ? Theme.e3 : (stMa.containsMouse ? Theme.e2 : "transparent")
                 border.width: (card.expanded || stMa.containsMouse) ? Theme.hairline() : 0
@@ -207,11 +212,13 @@ Rectangle {
                     id: stRow
                     anchors.centerIn: parent
                     spacing: Theme.dp(3)
-                    Text {
-                        text: card.expanded ? "▾" : "▸"
+                    LucideIcon {
+                        name: "chevron-right"
+                        size: Theme.dp(12)
                         color: Theme.textTertiary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(9)
+                        rotation: card.expanded ? 90 : 0
+                        Layout.alignment: Qt.AlignVCenter
+                        Behavior on rotation { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } }
                     }
                     Text {
                         text: card.partialActive
@@ -220,6 +227,7 @@ Rectangle {
                         color: card.partialActive ? Theme.activeGreen : Theme.textSecondary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(10)
+                        Layout.alignment: Qt.AlignVCenter
                     }
                 }
                 MouseArea {
@@ -241,8 +249,9 @@ Rectangle {
 
             // Copyright badge pill
             Rectangle {
-                height: Theme.dp(18)
-                width: cpyTagTxt.implicitWidth + Theme.dp(10)
+                implicitHeight: Theme.dp(18)
+                implicitWidth: cpyTagTxt.implicitWidth + Theme.dp(10)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.dp(4)
                 color: Theme.copyrightBg(card.copyrightClass, card.copyrightExpired)
                 Text {
@@ -256,34 +265,68 @@ Rectangle {
                 }
             }
 
-            // Compact star rating indicator (when rated)
-            Text {
-                visible: card.rating > 0
-                text: "★" + card.rating
-                color: Theme.starAmber
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fs(10)
+            // Conflict warning icon (original AlertTriangle icon-only)
+            Item {
+                visible: card.hasConflict
+                implicitWidth: Theme.dp(20)
+                implicitHeight: Theme.dp(20)
+                Layout.alignment: Qt.AlignVCenter
+                LucideIcon {
+                    anchors.centerIn: parent
+                    name: "alert-triangle"
+                    size: Theme.dp(13)
+                    color: Theme.starAmber
+                }
+                MouseArea {
+                    id: confTipMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                }
+                ToolTip.visible: confTipMa.containsMouse
+                ToolTip.delay: 350
+                ToolTip.text: "存在同名冲突字体文件"
             }
 
-            // Compare toggle pill
+            // Compact star rating indicator (when rated)
+            RowLayout {
+                visible: card.rating > 0
+                spacing: Theme.dp(2)
+                Layout.alignment: Qt.AlignVCenter
+                LucideIcon {
+                    name: "star"
+                    size: Theme.dp(11)
+                    filled: true
+                    color: Theme.starAmber
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                Text {
+                    text: card.rating.toString()
+                    color: Theme.starAmber
+                    font.family: Theme.fontUi
+                    font.pixelSize: Theme.fs(10)
+                    Layout.alignment: Qt.AlignVCenter
+                }
+            }
+
+            // Compare toggle — ICON-ONLY (matches Lucide Columns2, saves space)
             Rectangle {
                 property bool inCmp: {
                     var _c = Backend.compareCount
                     return Backend.isInCompare(card.familyName)
                 }
-                height: Theme.dp(20)
-                width: cmpCardTxt.implicitWidth + Theme.dp(10)
-                radius: Theme.dp(4)
+                implicitWidth: Theme.dp(22)
+                implicitHeight: Theme.dp(22)
+                Layout.alignment: Qt.AlignVCenter
+                radius: Theme.dp(5)
                 color: inCmp ? Theme.accentSoft : (cmpCardMa.containsMouse ? Theme.e3 : "transparent")
                 border.width: inCmp ? Theme.hairline() : 0
                 border.color: Theme.borderHover
-                Text {
-                    id: cmpCardTxt
+                LucideIcon {
                     anchors.centerIn: parent
-                    text: parent.inCmp ? "已对比" : "对比"
-                    color: parent.inCmp ? Theme.textPrimary : Theme.textTertiary
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(10)
+                    name: "columns-2"
+                    size: Theme.dp(13)
+                    color: parent.inCmp ? Theme.textPrimary : (cmpCardMa.containsMouse ? Theme.textSecondary : Theme.textTertiary)
                 }
                 MouseArea {
                     id: cmpCardMa
@@ -295,20 +338,24 @@ Rectangle {
                         Backend.toggleCompare(card.familyName)
                     }
                 }
+                ToolTip.visible: cmpCardMa.containsMouse
+                ToolTip.delay: 450
+                ToolTip.text: inCmp ? "移出对比" : "加入对比"
             }
 
-            // Favorite star button
+            // Favorite star icon button
             Rectangle {
-                width: Theme.dp(22)
-                height: Theme.dp(22)
+                implicitWidth: Theme.dp(22)
+                implicitHeight: Theme.dp(22)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.dp(5)
                 color: starMouse.containsMouse ? Theme.e3 : "transparent"
-                Text {
+                LucideIcon {
                     anchors.centerIn: parent
-                    text: card.favorite ? "★" : "☆"
-                    color: card.favorite ? Theme.starAmber : Theme.textTertiary
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(13)
+                    name: "star"
+                    size: Theme.dp(13)
+                    filled: card.favorite
+                    color: card.favorite ? Theme.starAmber : (starMouse.containsMouse ? Theme.textSecondary : Theme.textTertiary)
                 }
                 MouseArea {
                     id: starMouse
@@ -321,30 +368,41 @@ Rectangle {
                         Backend.playSound(!card.favorite ? "star-on" : "star-off")
                     }
                 }
+                ToolTip.visible: starMouse.containsMouse
+                ToolTip.delay: 450
+                ToolTip.text: card.favorite ? "取消收藏" : "加入收藏"
             }
 
-            // System lock icon or Activation pill toggle
-            Rectangle {
+            // System lock icon (original Lock icon instead of "系统" text box)
+            Item {
                 visible: card.source === "system"
-                height: Theme.dp(18)
-                width: sysLbl.implicitWidth + Theme.dp(8)
-                radius: Theme.dp(4)
-                color: Theme.e1
-                Text {
-                    id: sysLbl
+                implicitWidth: Theme.dp(22)
+                implicitHeight: Theme.dp(22)
+                Layout.alignment: Qt.AlignVCenter
+                LucideIcon {
                     anchors.centerIn: parent
-                    text: "系统"
+                    name: "lock"
+                    size: Theme.dp(13)
                     color: Theme.textTertiary
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(9)
                 }
+                MouseArea {
+                    id: lockMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                }
+                ToolTip.visible: lockMa.containsMouse
+                ToolTip.delay: 350
+                ToolTip.text: "系统内置字体（不可停用）"
             }
 
+            // Activation pill toggle (perfectly aligned with row center)
             Rectangle {
                 visible: card.source !== "system"
-                width: Theme.dp(34)
-                height: Theme.dp(18)
-                radius: height / 2
+                implicitWidth: Theme.dp(34)
+                implicitHeight: Theme.dp(18)
+                Layout.alignment: Qt.AlignVCenter
+                radius: implicitHeight / 2
                 color: card.anyActive ? (card.sessionActive ? Theme.blueAccent : Theme.activeGreen) : Theme.e3
                 border.width: Theme.hairline()
                 border.color: Theme.border
@@ -418,9 +476,10 @@ Rectangle {
                         spacing: Theme.dp(4)
                         Rectangle {
                             visible: parent.parent.dotHex.length > 0
-                            width: Theme.dp(6)
-                            height: Theme.dp(6)
-                            radius: width / 2
+                            implicitWidth: Theme.dp(6)
+                            implicitHeight: Theme.dp(6)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: implicitWidth / 2
                             color: parent.parent.dotHex || "transparent"
                         }
                         Text {
@@ -451,7 +510,7 @@ Rectangle {
                 model: (card.allowInlineExpand && card.expanded) ? card.expandedFaces : []
                 delegate: Rectangle {
                     Layout.fillWidth: true
-                    height: Theme.dp(34)
+                    implicitHeight: Theme.dp(34)
                     radius: Theme.dp(5)
                     color: faceHover.containsMouse ? Theme.e2 : Theme.e1
 
@@ -477,9 +536,10 @@ Rectangle {
                         spacing: Theme.dp(10)
 
                         Rectangle {
-                            width: Theme.dp(6)
-                            height: Theme.dp(6)
-                            radius: width / 2
+                            implicitWidth: Theme.dp(6)
+                            implicitHeight: Theme.dp(6)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: implicitWidth / 2
                             color: modelData.active ? Theme.activeGreen : Theme.textDisabled
                         }
 
@@ -489,6 +549,7 @@ Rectangle {
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fs(11)
                             Layout.preferredWidth: Theme.dp(110)
+                            Layout.alignment: Qt.AlignVCenter
                             elide: Text.ElideRight
                         }
 
@@ -506,21 +567,25 @@ Rectangle {
                             color: Theme.textTertiary
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fs(9)
+                            Layout.alignment: Qt.AlignVCenter
                         }
 
                         Rectangle {
                             visible: modelData.source !== "system"
-                            height: Theme.dp(20)
-                            width: fTogTxt.implicitWidth + Theme.dp(10)
-                            radius: Theme.dp(4)
-                            color: modelData.active ? Theme.greenBg : Theme.e2
-                            Text {
-                                id: fTogTxt
-                                anchors.centerIn: parent
-                                text: modelData.active ? "停用" : "启用"
-                                color: modelData.active ? Theme.activeGreen : Theme.textSecondary
-                                font.family: Theme.fontUi
-                                font.pixelSize: Theme.fs(9)
+                            implicitWidth: Theme.dp(28)
+                            implicitHeight: Theme.dp(15)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: implicitHeight / 2
+                            color: modelData.active ? Theme.activeGreen : Theme.e3
+                            border.width: Theme.hairline()
+                            border.color: Theme.border
+                            Rectangle {
+                                width: parent.height - Theme.dp(4)
+                                height: width
+                                radius: width / 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: modelData.active ? (parent.width - width - Theme.dp(2)) : Theme.dp(2)
+                                color: "#ffffff"
                             }
                             MouseArea {
                                 anchors.fill: parent
@@ -580,9 +645,10 @@ Rectangle {
                     anchors.rightMargin: Theme.dp(8)
                     spacing: Theme.dp(6)
                     Rectangle {
-                        width: Theme.dp(6)
-                        height: Theme.dp(6)
-                        radius: width / 2
+                        implicitWidth: Theme.dp(6)
+                        implicitHeight: Theme.dp(6)
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: implicitWidth / 2
                         color: modelData.active ? Theme.activeGreen : Theme.textDisabled
                     }
                     Text {
@@ -591,21 +657,25 @@ Rectangle {
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(11)
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         elide: Text.ElideRight
                     }
                     Rectangle {
                         visible: modelData.source !== "system"
-                        height: Theme.dp(19)
-                        width: popActTxt.implicitWidth + Theme.dp(10)
-                        radius: Theme.dp(4)
-                        color: modelData.active ? Theme.greenBg : Theme.e2
-                        Text {
-                            id: popActTxt
-                            anchors.centerIn: parent
-                            text: modelData.active ? "停用" : "启用"
-                            color: modelData.active ? Theme.activeGreen : Theme.textSecondary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(9)
+                        implicitWidth: Theme.dp(28)
+                        implicitHeight: Theme.dp(15)
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: implicitHeight / 2
+                        color: modelData.active ? Theme.activeGreen : Theme.e3
+                        border.width: Theme.hairline()
+                        border.color: Theme.border
+                        Rectangle {
+                            width: parent.height - Theme.dp(4)
+                            height: width
+                            radius: width / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: modelData.active ? (parent.width - width - Theme.dp(2)) : Theme.dp(2)
+                            color: "#ffffff"
                         }
                         MouseArea {
                             anchors.fill: parent

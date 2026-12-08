@@ -47,8 +47,8 @@ Item {
                     Layout.fillWidth: true
                 }
                 Rectangle {
-                    height: Theme.ctlH
-                    width: enTxt.implicitWidth + Theme.dp(24)
+                    implicitHeight: Theme.ctlH
+                    implicitWidth: enTxt.implicitWidth + Theme.dp(24)
                     radius: Theme.radiusSm
                     color: Theme.accent
                     Text {
@@ -94,7 +94,8 @@ Item {
 
             Rectangle {
                 Layout.preferredWidth: Theme.dp(240)
-                height: Theme.ctlH
+                implicitHeight: Theme.ctlH
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.radiusSm
                 color: Theme.e1
                 border.width: Theme.hairline()
@@ -136,8 +137,9 @@ Item {
                     required property string catKey
                     required property string label
                     property bool active: Backend.onlineCategory === catKey
-                    height: Theme.ctlSmH
-                    width: catLbl.implicitWidth + Theme.dp(12)
+                    implicitHeight: Theme.ctlSmH
+                    implicitWidth: catLbl.implicitWidth + Theme.dp(12)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: active ? Theme.e3 : Theme.e1
                     border.width: Theme.hairline()
@@ -161,8 +163,9 @@ Item {
             Item { Layout.fillWidth: true }
 
             Rectangle {
-                height: Theme.ctlSmH
-                width: refTxt.implicitWidth + Theme.dp(14)
+                implicitHeight: Theme.ctlSmH
+                implicitWidth: refTxt.implicitWidth + Theme.dp(14)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.radiusSm
                 color: Theme.e2
                 border.width: Theme.hairline()
@@ -222,8 +225,9 @@ Item {
                             }
                             Rectangle {
                                 visible: !!modelData.variable
-                                height: Theme.dp(16)
-                                width: Theme.dp(30)
+                                implicitHeight: Theme.dp(16)
+                                implicitWidth: Theme.dp(30)
+                                Layout.alignment: Qt.AlignVCenter
                                 radius: Theme.dp(3)
                                 color: Theme.accentSoft
                                 Text {
@@ -253,8 +257,9 @@ Item {
                     }
 
                     Rectangle {
-                        height: Theme.ctlSmH
-                        width: dlTxt.implicitWidth + Theme.dp(18)
+                        implicitHeight: Theme.ctlSmH
+                        implicitWidth: dlTxt.implicitWidth + Theme.dp(18)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.radiusSm
                         color: modelData.installed ? Theme.e1 : Theme.e2
                         border.width: Theme.hairline()

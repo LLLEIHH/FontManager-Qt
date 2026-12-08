@@ -77,8 +77,9 @@ Rectangle {
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    height: Theme.ctlH
-                    width: cancelTxt.implicitWidth + Theme.dp(20)
+                    implicitHeight: Theme.ctlH
+                    implicitWidth: cancelTxt.implicitWidth + Theme.dp(20)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: cancelMa.containsMouse ? Theme.e3 : Theme.e1
                     border.width: Theme.hairline()
@@ -102,8 +103,9 @@ Rectangle {
                 }
 
                 Rectangle {
-                    height: Theme.ctlH
-                    width: okTxt.implicitWidth + Theme.dp(22)
+                    implicitHeight: Theme.ctlH
+                    implicitWidth: okTxt.implicitWidth + Theme.dp(22)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: dlg.danger
                         ? (okMa.containsMouse ? Theme.expiryRed : Theme.redBg)

@@ -24,8 +24,9 @@ Item {
 
             Rectangle {
                 visible: Backend.trashList.length > 0
-                height: Theme.ctlH
-                width: emptyTxt.implicitWidth + Theme.dp(20)
+                implicitHeight: Theme.ctlH
+                implicitWidth: emptyTxt.implicitWidth + Theme.dp(20)
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.radiusSm
                 color: Theme.e1
                 border.width: Theme.hairline()
@@ -93,8 +94,9 @@ Item {
                     }
 
                     Rectangle {
-                        height: Theme.ctlSmH
-                        width: resTxt.implicitWidth + Theme.dp(16)
+                        implicitHeight: Theme.ctlSmH
+                        implicitWidth: resTxt.implicitWidth + Theme.dp(16)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.radiusSm
                         color: Theme.e2
                         border.width: Theme.hairline()
@@ -115,8 +117,9 @@ Item {
                     }
 
                     Rectangle {
-                        height: Theme.ctlSmH
-                        width: delTxt.implicitWidth + Theme.dp(16)
+                        implicitHeight: Theme.ctlSmH
+                        implicitWidth: delTxt.implicitWidth + Theme.dp(16)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.radiusSm
                         color: Theme.e1
                         border.width: Theme.hairline()

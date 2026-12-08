@@ -15,7 +15,7 @@ Rectangle {
     signal requestConfirm(string title, string msg, string btnLabel, var callback)
 
     visible: isCollection || isSnapshot
-    height: visible ? Theme.dp(40) : 0
+    implicitHeight: visible ? Theme.dp(40) : 0
     color: Theme.sidebarBg
 
     Rectangle {
@@ -32,8 +32,9 @@ Rectangle {
         property bool enabledBtn: true
         signal clicked()
 
-        height: Theme.ctlSmH
-        width: bTxt.implicitWidth + Theme.dp(14)
+        implicitHeight: Theme.ctlSmH
+        implicitWidth: bTxt.implicitWidth + Theme.dp(14)
+        Layout.alignment: Qt.AlignVCenter
         radius: Theme.radiusSm
         color: danger
             ? (bMa.containsMouse ? Theme.redBg : Theme.e1)
@@ -85,8 +86,9 @@ Rectangle {
 
         Rectangle {
             visible: bar.renaming
-            width: Theme.dp(160)
-            height: Theme.ctlSmH
+            implicitWidth: Theme.dp(160)
+            implicitHeight: Theme.ctlSmH
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.radiusSm
             color: Theme.e1
             border.width: Theme.hairline()
@@ -113,8 +115,9 @@ Rectangle {
         }
 
         Rectangle {
-            height: Theme.dp(18)
-            width: cntTxt.implicitWidth + Theme.dp(10)
+            implicitHeight: Theme.dp(18)
+            implicitWidth: cntTxt.implicitWidth + Theme.dp(10)
+            Layout.alignment: Qt.AlignVCenter
             radius: Theme.dp(4)
             color: Theme.e2
             Text {

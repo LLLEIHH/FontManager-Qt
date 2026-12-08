@@ -22,9 +22,10 @@ Rectangle {
         property bool checked: false
         signal toggled(bool next)
 
-        width: Theme.dp(38)
-        height: Theme.dp(20)
-        radius: height / 2
+        implicitWidth: Theme.dp(38)
+        implicitHeight: Theme.dp(20)
+        Layout.alignment: Qt.AlignVCenter
+        radius: implicitHeight / 2
         color: checked ? Theme.activeGreen : Theme.e3
         border.width: Theme.hairline()
         border.color: Theme.border
@@ -52,8 +53,9 @@ Rectangle {
         property bool enabledBtn: true
         signal clicked()
 
-        height: Theme.ctlSmH
-        width: sTxt.implicitWidth + Theme.dp(14)
+        implicitHeight: Theme.ctlSmH
+        implicitWidth: sTxt.implicitWidth + Theme.dp(16)
+        Layout.alignment: Qt.AlignVCenter
         radius: Theme.radiusSm
         color: danger
             ? (sMa.containsMouse ? Theme.redBg : Theme.e1)
@@ -158,7 +160,7 @@ Rectangle {
                             required property string label
                             property bool active: overlay.section === key
                             Layout.fillWidth: true
-                            height: Theme.dp(32)
+                            implicitHeight: Theme.dp(32)
                             radius: Theme.radiusSm
                             color: active ? Theme.e3 : (navMa.containsMouse ? Theme.e2 : "transparent")
                             border.width: active ? Theme.hairline() : 0
@@ -224,16 +226,16 @@ Rectangle {
                         Layout.fillWidth: true
                     }
                     Rectangle {
-                        width: Theme.dp(26)
-                        height: Theme.dp(26)
+                        implicitWidth: Theme.dp(26)
+                        implicitHeight: Theme.dp(26)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.radiusSm
                         color: clMa.containsMouse ? Theme.e3 : Theme.e1
-                        Text {
+                        LucideIcon {
                             anchors.centerIn: parent
-                            text: "✕"
+                            name: "x"
+                            size: Theme.dp(13)
                             color: Theme.textSecondary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
                         }
                         MouseArea {
                             id: clMa
@@ -245,7 +247,7 @@ Rectangle {
                     }
                 }
 
-                Rectangle { Layout.fillWidth: true; height: Theme.hairline(); color: Theme.border }
+                Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline(); color: Theme.border }
 
                 ScrollView {
                     Layout.fillWidth: true
@@ -511,7 +513,7 @@ Rectangle {
                                     Layout.fillWidth: true
                                     Text { text: "监听端口 (0 = 自动)"; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.fillWidth: true }
                                     Rectangle {
-                                        width: Theme.dp(80); height: Theme.ctlSmH; radius: Theme.radiusSm
+                                        implicitWidth: Theme.dp(80); implicitHeight: Theme.ctlSmH; Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm
                                         color: Theme.e1; border.width: Theme.hairline(); border.color: portIn.activeFocus ? Theme.accent : Theme.border
                                         TextInput {
                                             id: portIn
@@ -600,7 +602,7 @@ Rectangle {
                                     Text { text: "允许联网浏览 Google Fonts / Fontsource 在线字库"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.fillWidth: true }
                                     TogglePill { checked: Backend.onlineFontsEnabled; onToggled: function(n) { Backend.onlineFontsEnabled = n } }
                                 }
-                                Rectangle { Layout.fillWidth: true; height: Theme.hairline(); color: Theme.border }
+                                Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline(); color: Theme.border }
                                 RowLayout {
                                     Layout.fillWidth: true
                                     ColumnLayout {

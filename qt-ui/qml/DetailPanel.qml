@@ -131,8 +131,9 @@ Rectangle {
         property bool enabledBtn: true
         signal clicked()
 
-        height: Theme.dp(24)
-        width: sbTxt.implicitWidth + Theme.dp(12)
+        implicitHeight: Theme.dp(25)
+        implicitWidth: sbTxt.implicitWidth + Theme.dp(14)
+        Layout.alignment: Qt.AlignVCenter
         radius: Theme.radiusSm
         color: active ? Theme.accentSoft : (accentGreen ? Theme.greenBg : (sbMa.containsMouse ? Theme.e3 : Theme.e2))
         border.width: Theme.hairline()
@@ -193,16 +194,17 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: Theme.dp(26)
-                    height: Theme.dp(26)
+                    implicitWidth: Theme.dp(26)
+                    implicitHeight: Theme.dp(26)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: favMa.containsMouse ? Theme.e3 : Theme.e1
-                    Text {
+                    LucideIcon {
                         anchors.centerIn: parent
-                        text: panel.meta.favorite ? "★" : "☆"
+                        name: "star"
+                        size: Theme.dp(13)
+                        filled: !!panel.meta.favorite
                         color: panel.meta.favorite ? Theme.starAmber : Theme.textTertiary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(13)
                     }
                     MouseArea {
                         id: favMa
@@ -214,16 +216,16 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: Theme.dp(26)
-                    height: Theme.dp(26)
+                    implicitWidth: Theme.dp(26)
+                    implicitHeight: Theme.dp(26)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
                     color: closeMouse.containsMouse ? Theme.e3 : Theme.e1
-                    Text {
+                    LucideIcon {
                         anchors.centerIn: parent
-                        text: "✕"
+                        name: "x"
+                        size: Theme.dp(13)
                         color: Theme.textSecondary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
                         id: closeMouse
@@ -242,15 +244,25 @@ Rectangle {
 
                 Repeater {
                     model: 5
-                    delegate: Text {
+                    delegate: Rectangle {
                         property int starNum: index + 1
                         property bool lit: (panel.meta.rating || 0) >= starNum
-                        text: lit ? "★" : "☆"
-                        color: lit ? Theme.starAmber : Theme.textTertiary
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(16)
+                        implicitWidth: Theme.dp(22)
+                        implicitHeight: Theme.dp(22)
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: Theme.dp(4)
+                        color: detStarMa.containsMouse ? Theme.e2 : "transparent"
+                        LucideIcon {
+                            anchors.centerIn: parent
+                            name: "star"
+                            size: Theme.dp(14)
+                            filled: parent.lit
+                            color: parent.lit ? Theme.starAmber : Theme.textTertiary
+                        }
                         MouseArea {
+                            id: detStarMa
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 var next = (panel.meta.rating === starNum) ? 0 : starNum
@@ -263,8 +275,9 @@ Rectangle {
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    height: Theme.dp(20)
-                    width: cpyMetaLbl.implicitWidth + Theme.dp(12)
+                    implicitHeight: Theme.dp(20)
+                    implicitWidth: cpyMetaLbl.implicitWidth + Theme.dp(12)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.dp(4)
                     color: Theme.copyrightBg(panel.meta.copyrightClass || "unknown", !!panel.meta.copyrightExpired)
                     Text {
@@ -426,9 +439,10 @@ Rectangle {
                                 anchors.centerIn: parent
                                 spacing: Theme.dp(5)
                                 Rectangle {
-                                    width: Theme.dp(6)
-                                    height: Theme.dp(6)
-                                    radius: width / 2
+                                    implicitWidth: Theme.dp(6)
+                                    implicitHeight: Theme.dp(6)
+                                    Layout.alignment: Qt.AlignVCenter
+                                    radius: implicitWidth / 2
                                     color: modelData.active ? Theme.activeGreen : Theme.textDisabled
                                 }
                                 Text {
@@ -436,6 +450,7 @@ Rectangle {
                                     color: activeSel ? Theme.textPrimary : Theme.textSecondary
                                     font.family: Theme.fontUi
                                     font.pixelSize: Theme.fs(11)
+                                    Layout.alignment: Qt.AlignVCenter
                                 }
                             }
                             MouseArea {
@@ -657,7 +672,8 @@ Rectangle {
                     }
                     Rectangle {
                         Layout.preferredWidth: Theme.dp(116)
-                        height: Theme.dp(24)
+                        implicitHeight: Theme.dp(24)
+                        Layout.alignment: Qt.AlignVCenter
                         radius: Theme.radiusSm
                         color: Theme.e1
                         border.width: Theme.hairline()

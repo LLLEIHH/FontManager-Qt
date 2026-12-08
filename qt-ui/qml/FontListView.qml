@@ -89,21 +89,21 @@ Item {
 
                 // Multi-select checkbox
                 Rectangle {
-                    width: Theme.dp(15)
-                    height: Theme.dp(15)
+                    implicitWidth: Theme.dp(15)
+                    implicitHeight: Theme.dp(15)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.dp(3)
                     color: row.checked ? Theme.accent : "transparent"
                     border.width: Theme.hairline()
                     border.color: row.checked ? Theme.accent : Theme.borderHover
 
-                    Text {
+                    LucideIcon {
                         visible: row.checked
                         anchors.centerIn: parent
-                        text: "✓"
+                        name: "check"
+                        size: Theme.dp(10)
+                        strokeWidth: 2.4
                         color: Theme.canvas
-                        font.family: Theme.fontUi
-                        font.pixelSize: Theme.fs(9)
-                        font.weight: Font.Bold
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -118,9 +118,10 @@ Item {
 
                 // Active status dot
                 Rectangle {
-                    width: Theme.dp(6)
-                    height: Theme.dp(6)
-                    radius: width / 2
+                    implicitWidth: Theme.dp(6)
+                    implicitHeight: Theme.dp(6)
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: implicitWidth / 2
                     color: model.anyActive
                         ? (model.sessionActive ? Theme.blueAccent : Theme.activeGreen)
                         : Theme.textDisabled
@@ -161,8 +162,9 @@ Item {
 
                 // Copyright pill
                 Rectangle {
-                    height: Theme.dp(18)
-                    width: cpyListTxt.implicitWidth + Theme.dp(10)
+                    implicitHeight: Theme.dp(18)
+                    implicitWidth: cpyListTxt.implicitWidth + Theme.dp(10)
+                    Layout.alignment: Qt.AlignVCenter
                     radius: Theme.dp(4)
                     color: Theme.copyrightBg(model.copyrightClass, model.copyrightExpired)
                     Text {
@@ -176,14 +178,23 @@ Item {
                 }
 
                 // Favorite star
-                Text {
-                    text: model.favorite ? "★" : "☆"
-                    color: model.favorite ? Theme.starAmber : Theme.textTertiary
-                    font.family: Theme.fontUi
-                    font.pixelSize: Theme.fs(13)
+                Rectangle {
+                    implicitWidth: Theme.dp(22)
+                    implicitHeight: Theme.dp(22)
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: Theme.dp(5)
+                    color: listStarMa.containsMouse ? Theme.e3 : "transparent"
+                    LucideIcon {
+                        anchors.centerIn: parent
+                        name: "star"
+                        size: Theme.dp(13)
+                        filled: model.favorite
+                        color: model.favorite ? Theme.starAmber : Theme.textTertiary
+                    }
                     MouseArea {
+                        id: listStarMa
                         anchors.fill: parent
-                        anchors.margins: -Theme.dp(4)
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: function(mouse) {
                             mouse.accepted = true
@@ -192,13 +203,29 @@ Item {
                     }
                 }
 
-                // Active toggle
+                // System lock or Active toggle
+                Item {
+                    visible: model.source === "system"
+                    implicitWidth: Theme.dp(22)
+                    implicitHeight: Theme.dp(22)
+                    Layout.alignment: Qt.AlignVCenter
+                    LucideIcon {
+                        anchors.centerIn: parent
+                        name: "lock"
+                        size: Theme.dp(13)
+                        color: Theme.textTertiary
+                    }
+                }
+
                 Rectangle {
                     visible: model.source !== "system"
-                    width: Theme.dp(30)
-                    height: Theme.dp(16)
-                    radius: height / 2
+                    implicitWidth: Theme.dp(32)
+                    implicitHeight: Theme.dp(17)
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: implicitHeight / 2
                     color: model.anyActive ? (model.sessionActive ? Theme.blueAccent : Theme.activeGreen) : Theme.e3
+                    border.width: Theme.hairline()
+                    border.color: Theme.border
                     Rectangle {
                         width: parent.height - Theme.dp(4)
                         height: width
@@ -206,6 +233,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         x: model.anyActive ? (parent.width - width - Theme.dp(2)) : Theme.dp(2)
                         color: "#ffffff"
+                        Behavior on x { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } }
                     }
                     MouseArea {
                         anchors.fill: parent

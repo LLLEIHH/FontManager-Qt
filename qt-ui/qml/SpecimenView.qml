@@ -91,9 +91,10 @@ Item {
 
                         Rectangle {
                             visible: model.anyActive
-                            width: Theme.dp(6)
-                            height: Theme.dp(6)
-                            radius: width / 2
+                            implicitWidth: Theme.dp(6)
+                            implicitHeight: Theme.dp(6)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: implicitWidth / 2
                             color: model.sessionActive ? Theme.blueAccent : Theme.activeGreen
                         }
 
@@ -105,17 +106,19 @@ Item {
                             font.weight: Font.Medium
                             elide: Text.ElideRight
                             Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
                         }
-                        Text {
+                        LucideIcon {
                             visible: model.source === "system"
-                            text: "系统"
+                            name: "lock"
+                            size: Theme.dp(11)
                             color: Theme.textTertiary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(9)
+                            Layout.alignment: Qt.AlignVCenter
                         }
                         Rectangle {
-                            height: Theme.dp(16)
-                            width: specCpyTxt.implicitWidth + Theme.dp(8)
+                            implicitHeight: Theme.dp(16)
+                            implicitWidth: specCpyTxt.implicitWidth + Theme.dp(8)
+                            Layout.alignment: Qt.AlignVCenter
                             radius: Theme.dp(3)
                             color: Theme.copyrightBg(model.copyrightClass, model.copyrightExpired)
                             Text {
@@ -127,14 +130,23 @@ Item {
                                 font.pixelSize: Theme.fs(9)
                             }
                         }
-                        Text {
-                            text: model.favorite ? "★" : "☆"
-                            color: model.favorite ? Theme.starAmber : Theme.textTertiary
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fs(11)
+                        Rectangle {
+                            implicitWidth: Theme.dp(20)
+                            implicitHeight: Theme.dp(20)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: Theme.dp(4)
+                            color: specStarMa.containsMouse ? Theme.e3 : "transparent"
+                            LucideIcon {
+                                anchors.centerIn: parent
+                                name: "star"
+                                size: Theme.dp(12)
+                                filled: model.favorite
+                                color: model.favorite ? Theme.starAmber : Theme.textTertiary
+                            }
                             MouseArea {
+                                id: specStarMa
                                 anchors.fill: parent
-                                anchors.margins: -Theme.dp(3)
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: function(mouse) {
                                     mouse.accepted = true
