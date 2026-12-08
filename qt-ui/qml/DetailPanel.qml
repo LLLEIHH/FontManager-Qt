@@ -491,19 +491,27 @@ Rectangle {
                 }
 
                 Repeater {
-                    model: [24, 32, 44, 60, 80]
+                    model: ListModel {
+                        ListElement { pxSize: 24 }
+                        ListElement { pxSize: 32 }
+                        ListElement { pxSize: 44 }
+                        ListElement { pxSize: 60 }
+                        ListElement { pxSize: 80 }
+                    }
                     delegate: ColumnLayout {
+                        id: wfRow
+                        required property int pxSize
                         Layout.fillWidth: true
                         spacing: Theme.dp(2)
                         Text {
-                            text: modelData + " px"
+                            text: wfRow.pxSize + " px"
                             color: Theme.textTertiary
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fs(10)
                         }
                         Item {
                             Layout.fillWidth: true
-                            height: Math.round(modelData * 1.4)
+                            height: Math.round(wfRow.pxSize * 1.4)
                             clip: true
                             Image {
                                 anchors.left: parent.left
@@ -517,7 +525,7 @@ Rectangle {
                                     var w = Math.max(160, Math.round(panel.width - Theme.dp(40)))
                                     return "image://fontpreview/" + encodeURIComponent(f.id)
                                         + "?text=" + encodeURIComponent(panel.sampleText)
-                                        + "&size=" + modelData
+                                        + "&size=" + wfRow.pxSize
                                         + "&dpr=" + Math.max(1.0, Theme.dpr).toFixed(2)
                                         + "&w=" + w
                                         + "&color=" + encodeURIComponent(Theme.previewHex)

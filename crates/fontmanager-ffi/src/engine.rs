@@ -15,7 +15,9 @@ use fontmanager_core::store::{self, Store};
 use fontmanager_core::{activation, installer, scanner, services};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+#[cfg(not(windows))]
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
 struct NullScanSink;
@@ -69,6 +71,8 @@ pub struct FontManagerCore {
     store: Store,
     index: RwLock<IndexState>,
     cache: Mutex<PreviewCache>,
+    trash_count: AtomicU32,
+    #[cfg(not(windows))]
     sys: Mutex<System>,
 }
 
@@ -80,6 +84,8 @@ impl FontManagerCore {
             store,
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
+            trash_count: AtomicU32::new(0),
+            #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         }
     }
@@ -690,7 +696,7 @@ impl FontManagerCore {
     }
 
     pub fn list_trash(&self) -> Vec<TrashEntryDto> {
-        installer::list_trash()
+        let entries: Vec<TrashEntryDto> = installer::list_trash()
             .into_iter()
             .map(|e| TrashEntryDto {
                 id: e.id,
@@ -699,7 +705,10 @@ impl FontManagerCore {
                 family: e.family,
                 trashed_at: e.trashed_at,
             })
-            .collect()
+            .collect();
+        self.trash_count
+            .store(entries.len() as u32, Ordering::Relaxed);
+        entries
     }
 
     pub fn trash_families(&self, families: &[String]) -> Result<u32, String> {
@@ -858,7 +867,7 @@ impl FontManagerCore {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
             (st.favorites.len() as u32, st.snapshots.len() as u32)
         };
-        let trash_count = installer::list_trash().len() as u32;
+        let trash_count = self.trash_count.load(Ordering::Relaxed);
         let (cache_bytes, cache_limit_bytes) = {
             let c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             (c.bytes() as u64, c.limit_bytes() as u64)
@@ -879,6 +888,50 @@ impl FontManagerCore {
         }
     }
 
+    #[cfg(windows)]
+    fn current_rss_bytes(&self) -> u64 {
+        #[repr(C)]
+        struct ProcessMemoryCounters {
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set_size: usize,
+            working_set_size: usize,
+            quota_peak_paged_pool_usage: usize,
+            quota_paged_pool_usage: usize,
+            quota_peak_non_paged_pool_usage: usize,
+            quota_non_paged_pool_usage: usize,
+            pagefile_usage: usize,
+            peak_pagefile_usage: usize,
+        }
+        extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn K32GetProcessMemoryInfo(
+                process: *mut core::ffi::c_void,
+                ppsmem_counters: *mut ProcessMemoryCounters,
+                cb: u32,
+            ) -> i32;
+        }
+        let mut pmc = ProcessMemoryCounters {
+            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            page_fault_count: 0,
+            peak_working_set_size: 0,
+            working_set_size: 0,
+            quota_peak_paged_pool_usage: 0,
+            quota_paged_pool_usage: 0,
+            quota_peak_non_paged_pool_usage: 0,
+            quota_non_paged_pool_usage: 0,
+            pagefile_usage: 0,
+            peak_pagefile_usage: 0,
+        };
+        let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, pmc.cb) };
+        if ok != 0 {
+            pmc.working_set_size as u64
+        } else {
+            0
+        }
+    }
+
+    #[cfg(not(windows))]
     fn current_rss_bytes(&self) -> u64 {
         let pid = Pid::from_u32(std::process::id());
         let mut sys = self.sys.lock().unwrap_or_else(|e| e.into_inner());
@@ -1192,6 +1245,8 @@ mod tests {
             store: Store(Arc::new(Mutex::new(st))),
             index: RwLock::new(IndexState::default()),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
+            trash_count: AtomicU32::new(0),
+            #[cfg(not(windows))]
             sys: Mutex::new(System::new()),
         };
         core.rebuild_index(vec![

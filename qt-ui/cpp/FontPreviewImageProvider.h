@@ -21,6 +21,7 @@ namespace zfm {
 class FontPreviewImageProvider : public QQuickAsyncImageProvider {
 public:
     explicit FontPreviewImageProvider(const FontManagerCore *core);
+    ~FontPreviewImageProvider() override;
 
     QQuickImageResponse *requestImageResponse(const QString &id,
                                               const QSize &requestedSize) override;

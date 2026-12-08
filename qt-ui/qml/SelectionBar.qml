@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Rectangle {
     id: bar
     visible: Backend.selectionCount > 0
+    width: barRow.implicitWidth + Theme.dp(28)
     height: Theme.dp(46)
     radius: Theme.radius
     color: Theme.panelBg
@@ -15,6 +16,7 @@ Rectangle {
     property bool colPromptOpen: false
 
     RowLayout {
+        id: barRow
         anchors.fill: parent
         anchors.leftMargin: Theme.dp(14)
         anchors.rightMargin: Theme.dp(14)

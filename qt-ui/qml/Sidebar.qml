@@ -152,16 +152,18 @@ Rectangle {
                 spacing: Theme.dp(5)
 
                 Repeater {
-                    model: [
-                        { key: "", label: "全部" },
-                        { key: "sans", label: "无衬线" },
-                        { key: "serif", label: "衬线" },
-                        { key: "mono", label: "等宽" },
-                        { key: "display", label: "展示" },
-                        { key: "script", label: "手写" }
-                    ]
+                    model: ListModel {
+                        ListElement { key: ""; label: "全部" }
+                        ListElement { key: "sans"; label: "无衬线" }
+                        ListElement { key: "serif"; label: "衬线" }
+                        ListElement { key: "mono"; label: "等宽" }
+                        ListElement { key: "display"; label: "展示" }
+                        ListElement { key: "script"; label: "手写" }
+                    }
                     delegate: Rectangle {
-                        property bool selected: Backend.classificationFilter === modelData.key
+                        required property string key
+                        required property string label
+                        property bool selected: Backend.classificationFilter === key
                         height: Theme.dp(22)
                         width: clsTxt.implicitWidth + Theme.dp(12)
                         radius: Theme.radiusSm
@@ -172,15 +174,15 @@ Rectangle {
                         Text {
                             id: clsTxt
                             anchors.centerIn: parent
-                            text: modelData.label
-                            color: selected ? Theme.textPrimary : Theme.textSecondary
+                            text: parent.label
+                            color: parent.selected ? Theme.textPrimary : Theme.textSecondary
                             font.family: Theme.fontUi
                             font.pixelSize: Theme.fs(11)
                         }
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: Backend.classificationFilter = modelData.key
+                            onClicked: Backend.classificationFilter = parent.key
                         }
                     }
                 }

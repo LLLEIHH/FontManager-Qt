@@ -4,6 +4,7 @@
 //! reliably return memory to the OS) with deterministic `swash` shaping + rasterization
 //! into Premultiplied RGBA8888 buffers directly consumed by Qt's `QImage`.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::sync::Arc;
@@ -12,11 +13,16 @@ use swash::shape::ShapeContext;
 use swash::zeno::Format;
 use swash::{FontRef, Setting};
 
-/// Default preview raster cache cap: 48 MiB (covers hundreds of 4K preview cards while
-/// keeping total RSS well under 90 MiB).
-pub const DEFAULT_CACHE_LIMIT_BYTES: usize = 48 * 1024 * 1024;
+/// Default preview raster cache cap: 32 MiB (covers 200+ crisp 4K preview cards while
+/// keeping total process RSS tight).
+pub const DEFAULT_CACHE_LIMIT_BYTES: usize = 32 * 1024 * 1024;
 /// Bound raw font file buffer cache so scrolling thousands of CJK fonts never spikes RAM.
-const MAX_FONT_FILE_CACHE_BYTES: usize = 24 * 1024 * 1024;
+const MAX_FONT_FILE_CACHE_BYTES: usize = 12 * 1024 * 1024;
+
+thread_local! {
+    static SHAPE_CTX: RefCell<ShapeContext> = RefCell::new(ShapeContext::new());
+    static SCALE_CTX: RefCell<ScaleContext> = RefCell::new(ScaleContext::new());
+}
 
 #[derive(Debug, Clone)]
 pub struct RenderedBitmap {
@@ -208,22 +214,6 @@ pub fn rasterize_text(
         })
         .collect();
 
-    let mut shape_ctx = ShapeContext::new();
-    let mut shaper = shape_ctx
-        .builder(font)
-        .size(phys_size)
-        .variations(settings.iter().copied())
-        .build();
-    shaper.add_str(text);
-
-    let mut scale_ctx = ScaleContext::new();
-    let mut scaler = scale_ctx
-        .builder(font)
-        .size(phys_size)
-        .hint(phys_size <= 36.0)
-        .variations(settings.iter().copied())
-        .build();
-
     let metrics = font.metrics(&[]).scale(phys_size);
     let ascent = if metrics.ascent > 0.0 {
         metrics.ascent
@@ -249,18 +239,27 @@ pub fn rasterize_text(
     let mut glyphs: Vec<PositionedGlyph> = Vec::new();
     let mut pen_x = pad_x as f32;
 
-    shaper.shape_with(|cluster| {
-        for g in cluster.glyphs {
-            if pen_x > max_phys_w as f32 {
-                break;
+    SHAPE_CTX.with(|cell| {
+        let mut shape_ctx = cell.borrow_mut();
+        let mut shaper = shape_ctx
+            .builder(font)
+            .size(phys_size)
+            .variations(settings.iter().copied())
+            .build();
+        shaper.add_str(text);
+        shaper.shape_with(|cluster| {
+            for g in cluster.glyphs {
+                if pen_x > max_phys_w as f32 {
+                    break;
+                }
+                glyphs.push(PositionedGlyph {
+                    id: g.id,
+                    x: pen_x + g.x,
+                    y: baseline_y as f32 - g.y,
+                });
+                pen_x += g.advance;
             }
-            glyphs.push(PositionedGlyph {
-                id: g.id,
-                x: pen_x + g.x,
-                y: baseline_y as f32 - g.y,
-            });
-            pen_x += g.advance;
-        }
+        });
     });
 
     if glyphs.is_empty() {
@@ -281,92 +280,106 @@ pub fn rasterize_text(
         Source::Outline,
     ];
 
-    for pg in &glyphs {
-        let Some(image) = Render::new(sources)
-            .format(Format::Alpha)
-            .render(&mut scaler, pg.id)
-        else {
-            continue;
-        };
-        let gw = image.placement.width as i32;
-        let gh = image.placement.height as i32;
-        if gw <= 0 || gh <= 0 {
-            continue;
-        }
-        let gx0 = pg.x.round() as i32 + image.placement.left;
-        let gy0 = pg.y.round() as i32 - image.placement.top;
+    SCALE_CTX.with(|cell| {
+        let mut scale_ctx = cell.borrow_mut();
+        let mut scaler = scale_ctx
+            .builder(font)
+            .size(phys_size)
+            .hint(phys_size <= 36.0)
+            .variations(settings.iter().copied())
+            .build();
 
-        match image.content {
-            swash::scale::image::Content::Mask => {
-                for row in 0..gh {
-                    let dy = gy0 + row;
-                    if dy < 0 || dy >= height as i32 {
-                        continue;
-                    }
-                    let src_row = (row * gw) as usize;
-                    let dst_row = (dy as usize) * (width as usize) * 4;
-                    for col in 0..gw {
-                        let dx = gx0 + col;
-                        if dx < 0 || dx >= width as i32 {
+        for pg in &glyphs {
+            let Some(image) = Render::new(sources)
+                .format(Format::Alpha)
+                .render(&mut scaler, pg.id)
+            else {
+                continue;
+            };
+            let gw = image.placement.width as i32;
+            let gh = image.placement.height as i32;
+            if gw <= 0 || gh <= 0 {
+                continue;
+            }
+            let gx0 = pg.x.round() as i32 + image.placement.left;
+            let gy0 = pg.y.round() as i32 - image.placement.top;
+
+            match image.content {
+                swash::scale::image::Content::Mask => {
+                    for row in 0..gh {
+                        let dy = gy0 + row;
+                        if dy < 0 || dy >= height as i32 {
                             continue;
                         }
-                        let cov = image.data[src_row + col as usize] as u32;
-                        if cov == 0 {
-                            continue;
-                        }
-                        let a = (cov * src_a + 127) / 255;
-                        let pr = (src_r * a + 127) / 255;
-                        let pg_c = (src_g * a + 127) / 255;
-                        let pb = (src_b * a + 127) / 255;
+                        let src_row = (row * gw) as usize;
+                        let dst_row = (dy as usize) * (width as usize) * 4;
+                        for col in 0..gw {
+                            let dx = gx0 + col;
+                            if dx < 0 || dx >= width as i32 {
+                                continue;
+                            }
+                            let cov = image.data[src_row + col as usize] as u32;
+                            if cov == 0 {
+                                continue;
+                            }
+                            let a = (cov * src_a + 127) / 255;
+                            let pr = (src_r * a + 127) / 255;
+                            let pg_c = (src_g * a + 127) / 255;
+                            let pb = (src_b * a + 127) / 255;
 
-                        let idx = dst_row + (dx as usize) * 4;
-                        let inv_a = 255 - a;
-                        rgba[idx] = (pr + ((rgba[idx] as u32) * inv_a + 127) / 255).min(255) as u8;
-                        rgba[idx + 1] =
-                            (pg_c + ((rgba[idx + 1] as u32) * inv_a + 127) / 255).min(255) as u8;
-                        rgba[idx + 2] =
-                            (pb + ((rgba[idx + 2] as u32) * inv_a + 127) / 255).min(255) as u8;
-                        rgba[idx + 3] =
-                            (a + ((rgba[idx + 3] as u32) * inv_a + 127) / 255).min(255) as u8;
+                            let idx = dst_row + (dx as usize) * 4;
+                            let inv_a = 255 - a;
+                            rgba[idx] =
+                                (pr + ((rgba[idx] as u32) * inv_a + 127) / 255).min(255) as u8;
+                            rgba[idx + 1] =
+                                (pg_c + ((rgba[idx + 1] as u32) * inv_a + 127) / 255).min(255)
+                                    as u8;
+                            rgba[idx + 2] =
+                                (pb + ((rgba[idx + 2] as u32) * inv_a + 127) / 255).min(255) as u8;
+                            rgba[idx + 3] =
+                                (a + ((rgba[idx + 3] as u32) * inv_a + 127) / 255).min(255) as u8;
+                        }
                     }
                 }
-            }
-            swash::scale::image::Content::Color => {
-                for row in 0..gh {
-                    let dy = gy0 + row;
-                    if dy < 0 || dy >= height as i32 {
-                        continue;
-                    }
-                    let src_row = (row * gw) as usize * 4;
-                    let dst_row = (dy as usize) * (width as usize) * 4;
-                    for col in 0..gw {
-                        let dx = gx0 + col;
-                        if dx < 0 || dx >= width as i32 {
+                swash::scale::image::Content::Color => {
+                    for row in 0..gh {
+                        let dy = gy0 + row;
+                        if dy < 0 || dy >= height as i32 {
                             continue;
                         }
-                        let si = src_row + (col as usize) * 4;
-                        let a = image.data[si + 3] as u32;
-                        if a == 0 {
-                            continue;
+                        let src_row = (row * gw) as usize * 4;
+                        let dst_row = (dy as usize) * (width as usize) * 4;
+                        for col in 0..gw {
+                            let dx = gx0 + col;
+                            if dx < 0 || dx >= width as i32 {
+                                continue;
+                            }
+                            let si = src_row + (col as usize) * 4;
+                            let a = image.data[si + 3] as u32;
+                            if a == 0 {
+                                continue;
+                            }
+                            let pr = ((image.data[si] as u32) * a + 127) / 255;
+                            let pg_c = ((image.data[si + 1] as u32) * a + 127) / 255;
+                            let pb = ((image.data[si + 2] as u32) * a + 127) / 255;
+                            let idx = dst_row + (dx as usize) * 4;
+                            let inv_a = 255 - a;
+                            rgba[idx] =
+                                (pr + ((rgba[idx] as u32) * inv_a + 127) / 255).min(255) as u8;
+                            rgba[idx + 1] =
+                                (pg_c + ((rgba[idx + 1] as u32) * inv_a + 127) / 255).min(255)
+                                    as u8;
+                            rgba[idx + 2] =
+                                (pb + ((rgba[idx + 2] as u32) * inv_a + 127) / 255).min(255) as u8;
+                            rgba[idx + 3] =
+                                (a + ((rgba[idx + 3] as u32) * inv_a + 127) / 255).min(255) as u8;
                         }
-                        let pr = ((image.data[si] as u32) * a + 127) / 255;
-                        let pg_c = ((image.data[si + 1] as u32) * a + 127) / 255;
-                        let pb = ((image.data[si + 2] as u32) * a + 127) / 255;
-                        let idx = dst_row + (dx as usize) * 4;
-                        let inv_a = 255 - a;
-                        rgba[idx] = (pr + ((rgba[idx] as u32) * inv_a + 127) / 255).min(255) as u8;
-                        rgba[idx + 1] =
-                            (pg_c + ((rgba[idx + 1] as u32) * inv_a + 127) / 255).min(255) as u8;
-                        rgba[idx + 2] =
-                            (pb + ((rgba[idx + 2] as u32) * inv_a + 127) / 255).min(255) as u8;
-                        rgba[idx + 3] =
-                            (a + ((rgba[idx + 3] as u32) * inv_a + 127) / 255).min(255) as u8;
                     }
                 }
+                _ => {}
             }
-            _ => {}
         }
-    }
+    });
 
     Some(RenderedBitmap {
         width,

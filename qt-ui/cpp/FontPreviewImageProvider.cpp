@@ -2,89 +2,142 @@
 
 #include <QColor>
 #include <QImage>
+#include <QMetaObject>
+#include <QPointer>
+#include <QThread>
 #include <QUrl>
 #include <QUrlQuery>
+#include <atomic>
 #include <cstring>
+#include <memory>
+#include <mutex>
 
 namespace zfm {
 
 namespace {
 
+struct PreviewJobParams {
+    const FontManagerCore *core = nullptr;
+    QString faceId;
+    QString text;
+    float sizePx = 32.0f;
+    float dpr = 1.0f;
+    uint32_t maxWidthPx = 960;
+    uint32_t colorRgba = 0xe8e8e8ffu;
+    QString varSpec;
+    std::shared_ptr<std::atomic<bool>> cancelled;
+};
+
 class PreviewResponse : public QQuickImageResponse {
 public:
-    PreviewResponse(const FontManagerCore *core,
-                    QString faceId,
-                    QString text,
-                    float sizePx,
-                    float dpr,
-                    uint32_t maxWidthPx,
-                    uint32_t colorRgba,
-                    QString varSpec)
-        : m_core(core),
-          m_faceId(std::move(faceId)),
-          m_text(std::move(text)),
-          m_sizePx(sizePx),
-          m_dpr(dpr),
-          m_maxWidthPx(maxWidthPx),
-          m_colorRgba(colorRgba),
-          m_varSpec(std::move(varSpec)) {}
+    explicit PreviewResponse(std::shared_ptr<std::atomic<bool>> cancelled)
+        : m_cancelled(std::move(cancelled)) {}
 
-    void renderNow() {
-        if (!m_core) {
-            emit finished();
+    ~PreviewResponse() override {
+        if (m_cancelled) {
+            m_cancelled->store(true, std::memory_order_release);
+        }
+    }
+
+    void cancel() override {
+        if (m_cancelled) {
+            m_cancelled->store(true, std::memory_order_release);
+        }
+        finishOnce();
+    }
+
+    void completeWithImage(QImage img) {
+        if (m_cancelled && m_cancelled->load(std::memory_order_acquire)) {
             return;
         }
-        const std::string faceUtf8 = m_faceId.toStdString();
-        const std::string textUtf8 = m_text.toStdString();
-        const std::string varUtf8 = m_varSpec.toStdString();
-
-        RasterImageDto dto = render_preview_rgba(
-            *m_core,
-            rust::Str(faceUtf8.data(), faceUtf8.size()),
-            rust::Str(textUtf8.data(), textUtf8.size()),
-            m_sizePx,
-            m_dpr,
-            m_maxWidthPx,
-            m_colorRgba,
-            rust::Str(varUtf8.data(), varUtf8.size()));
-
-        if (dto.ok && dto.width > 0 && dto.height > 0 &&
-            dto.rgba.size() == static_cast<size_t>(dto.width) * dto.height * 4) {
-            QImage img(static_cast<int>(dto.width),
-                       static_cast<int>(dto.height),
-                       QImage::Format_RGBA8888_Premultiplied);
-            std::memcpy(img.bits(), dto.rgba.data(), dto.rgba.size());
-            img.setDevicePixelRatio(static_cast<qreal>(m_dpr));
+        {
+            std::lock_guard<std::mutex> lock(m_imgMutex);
             m_image = std::move(img);
         }
-        emit finished();
+        finishOnce();
     }
 
     QQuickTextureFactory *textureFactory() const override {
+        std::lock_guard<std::mutex> lock(m_imgMutex);
+        if (m_image.isNull()) {
+            return nullptr;
+        }
         return QQuickTextureFactory::textureFactoryForImage(m_image);
     }
 
 private:
-    const FontManagerCore *m_core;
-    QString m_faceId;
-    QString m_text;
-    float m_sizePx;
-    float m_dpr;
-    uint32_t m_maxWidthPx;
-    uint32_t m_colorRgba;
-    QString m_varSpec;
+    void finishOnce() {
+        bool expected = false;
+        if (m_finished.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+            emit finished();
+        }
+    }
+
+    std::shared_ptr<std::atomic<bool>> m_cancelled;
+    std::atomic<bool> m_finished{false};
+    mutable std::mutex m_imgMutex;
     QImage m_image;
 };
 
 class PreviewTask : public QRunnable {
 public:
-    explicit PreviewTask(PreviewResponse *response) : m_response(response) {
+    PreviewTask(QPointer<PreviewResponse> response, PreviewJobParams params)
+        : m_response(std::move(response)), m_params(std::move(params)) {
         setAutoDelete(true);
     }
-    void run() override { m_response->renderNow(); }
+
+    void run() override {
+        if (!m_params.core || !m_params.cancelled ||
+            m_params.cancelled->load(std::memory_order_acquire)) {
+            return;
+        }
+
+        const std::string faceUtf8 = m_params.faceId.toStdString();
+        const std::string textUtf8 = m_params.text.toStdString();
+        const std::string varUtf8 = m_params.varSpec.toStdString();
+
+        RasterImageDto dto = render_preview_rgba(
+            *m_params.core,
+            rust::Str(faceUtf8.data(), faceUtf8.size()),
+            rust::Str(textUtf8.data(), textUtf8.size()),
+            m_params.sizePx,
+            m_params.dpr,
+            m_params.maxWidthPx,
+            m_params.colorRgba,
+            rust::Str(varUtf8.data(), varUtf8.size()));
+
+        if (m_params.cancelled->load(std::memory_order_acquire)) {
+            return;
+        }
+
+        QImage img;
+        if (dto.ok && dto.width > 0 && dto.height > 0 &&
+            dto.rgba.size() == static_cast<size_t>(dto.width) * dto.height * 4) {
+            QImage rendered(static_cast<int>(dto.width),
+                            static_cast<int>(dto.height),
+                            QImage::Format_RGBA8888_Premultiplied);
+            std::memcpy(rendered.bits(), dto.rgba.data(), dto.rgba.size());
+            rendered.setDevicePixelRatio(static_cast<qreal>(m_params.dpr));
+            img = std::move(rendered);
+        }
+
+        QPointer<PreviewResponse> resp = m_response;
+        if (!resp) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            resp.data(),
+            [resp, img = std::move(img)]() mutable {
+                if (resp) {
+                    resp->completeWithImage(std::move(img));
+                }
+            },
+            Qt::QueuedConnection);
+    }
 
 private:
-    PreviewResponse *m_response;
+    QPointer<PreviewResponse> m_response;
+    PreviewJobParams m_params;
 };
 
 uint32_t parseHexColorRgba(const QString &raw) {
@@ -102,9 +155,14 @@ uint32_t parseHexColorRgba(const QString &raw) {
 
 FontPreviewImageProvider::FontPreviewImageProvider(const FontManagerCore *core)
     : m_core(core) {
-    // Cap concurrency to 4-6 workers to keep scroll latency flat and memory predictable.
-    const int threads = qBound(2, QThread::idealThreadCount() / 2, 6);
+    // Keep worker count tight (2..3) so simultaneous CJK .ttc font reads never spike RSS.
+    const int threads = qBound(2, QThread::idealThreadCount() / 4, 3);
     m_pool.setMaxThreadCount(threads);
+}
+
+FontPreviewImageProvider::~FontPreviewImageProvider() {
+    m_pool.clear();
+    m_pool.waitForDone();
 }
 
 QQuickImageResponse *FontPreviewImageProvider::requestImageResponse(
@@ -131,16 +189,21 @@ QQuickImageResponse *FontPreviewImageProvider::requestImageResponse(
     const QString varSpec = QUrl::fromPercentEncoding(
         query.queryItemValue(QStringLiteral("var")).toUtf8());
 
-    auto *response = new PreviewResponse(
-        m_core,
-        faceId,
-        text.isEmpty() ? QStringLiteral("永和九年 FontManager 0123") : text,
-        sizePx > 0 ? sizePx : 32.0f,
-        dpr > 0 ? dpr : 1.0f,
-        maxW,
-        colorRgba,
-        varSpec);
-    m_pool.start(new PreviewTask(response));
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    auto *response = new PreviewResponse(cancelled);
+
+    PreviewJobParams params;
+    params.core = m_core;
+    params.faceId = faceId;
+    params.text = text.isEmpty() ? QStringLiteral("永和九年 FontManager 0123") : text;
+    params.sizePx = sizePx > 0 ? sizePx : 32.0f;
+    params.dpr = dpr > 0 ? dpr : 1.0f;
+    params.maxWidthPx = maxW;
+    params.colorRgba = colorRgba;
+    params.varSpec = varSpec;
+    params.cancelled = std::move(cancelled);
+
+    m_pool.start(new PreviewTask(QPointer<PreviewResponse>(response), std::move(params)));
     return response;
 }
 

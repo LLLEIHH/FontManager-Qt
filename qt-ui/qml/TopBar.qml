@@ -132,13 +132,15 @@ Rectangle {
                     spacing: Theme.dp(2)
 
                     Repeater {
-                        model: [
-                            { id: "grid", label: "卡片" },
-                            { id: "list", label: "列表" },
-                            { id: "specimen", label: "样张墙" }
-                        ]
+                        model: ListModel {
+                            ListElement { modeId: "grid"; label: "卡片" }
+                            ListElement { modeId: "list"; label: "列表" }
+                            ListElement { modeId: "specimen"; label: "样张墙" }
+                        }
                         delegate: Rectangle {
-                            property bool active: root.viewMode === modelData.id
+                            required property string modeId
+                            required property string label
+                            property bool active: root.viewMode === modeId
                             height: Theme.ctlH - Theme.dp(4)
                             width: vTxt.implicitWidth + Theme.dp(14)
                             radius: Theme.dp(4)
@@ -147,16 +149,16 @@ Rectangle {
                             Text {
                                 id: vTxt
                                 anchors.centerIn: parent
-                                text: modelData.label
-                                color: active ? Theme.textPrimary : Theme.textSecondary
+                                text: parent.label
+                                color: parent.active ? Theme.textPrimary : Theme.textSecondary
                                 font.family: Theme.fontUi
                                 font.pixelSize: Theme.fs(11)
-                                font.weight: active ? Font.DemiBold : Font.Normal
+                                font.weight: parent.active ? Font.DemiBold : Font.Normal
                             }
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.viewMode = modelData.id
+                                onClicked: root.viewMode = parent.modeId
                             }
                         }
                     }
@@ -196,14 +198,16 @@ Rectangle {
 
             // Copyright filter pills
             Repeater {
-                model: [
-                    { key: "", label: "全部版权" },
-                    { key: "free", label: "免费" },
-                    { key: "paid", label: "收费" },
-                    { key: "unknown", label: "未知" }
-                ]
+                model: ListModel {
+                    ListElement { key: ""; label: "全部版权" }
+                    ListElement { key: "free"; label: "免费" }
+                    ListElement { key: "paid"; label: "收费" }
+                    ListElement { key: "unknown"; label: "未知" }
+                }
                 delegate: Rectangle {
-                    property bool active: Backend.copyrightFilter === modelData.key
+                    required property string key
+                    required property string label
+                    property bool active: Backend.copyrightFilter === key
                     height: Theme.ctlSmH
                     width: cpyLbl.implicitWidth + Theme.dp(14)
                     radius: Theme.radiusSm
@@ -214,34 +218,37 @@ Rectangle {
                     Text {
                         id: cpyLbl
                         anchors.centerIn: parent
-                        text: modelData.label
-                        color: active ? Theme.textPrimary : Theme.textSecondary
+                        text: parent.label
+                        color: parent.active ? Theme.textPrimary : Theme.textSecondary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: Backend.copyrightFilter = modelData.key
+                        onClicked: Backend.copyrightFilter = parent.key
                     }
                 }
             }
 
             // Sort selector
             ComboBox {
+                id: sortCombo
                 implicitWidth: Theme.dp(92)
                 implicitHeight: Theme.ctlSmH
                 font.family: Theme.fontUi
                 font.pixelSize: Theme.fs(11)
-                model: [
-                    { key: "name", label: "按名称" },
-                    { key: "styles", label: "按样式数" },
-                    { key: "recent", label: "按最近入库" }
-                ]
+                model: ListModel {
+                    ListElement { key: "name"; label: "按名称" }
+                    ListElement { key: "styles"; label: "按样式数" }
+                    ListElement { key: "recent"; label: "按最近入库" }
+                }
                 textRole: "label"
                 currentIndex: Backend.sortBy === "styles" ? 1 : (Backend.sortBy === "recent" ? 2 : 0)
                 onActivated: function(idx) {
-                    Backend.sortBy = model[idx].key
+                    if (idx >= 0 && idx < sortCombo.model.count) {
+                        Backend.sortBy = sortCombo.model.get(idx).key
+                    }
                 }
             }
 
@@ -300,29 +307,32 @@ Rectangle {
 
             // 4K UI Scale Selector (Auto / 90% .. 200%)
             ComboBox {
+                id: scaleCombo
                 implicitWidth: Theme.dp(78)
                 implicitHeight: Theme.ctlSmH
                 font.family: Theme.fontMono
                 font.pixelSize: Theme.fs(11)
-                model: [
-                    { label: "自动", val: 0.0 },
-                    { label: "90%", val: 0.9 },
-                    { label: "100%", val: 1.0 },
-                    { label: "110%", val: 1.1 },
-                    { label: "125%", val: 1.25 },
-                    { label: "150%", val: 1.5 },
-                    { label: "175%", val: 1.75 },
-                    { label: "200%", val: 2.0 }
-                ]
+                model: ListModel {
+                    ListElement { label: "自动"; val: 0.0 }
+                    ListElement { label: "90%"; val: 0.9 }
+                    ListElement { label: "100%"; val: 1.0 }
+                    ListElement { label: "110%"; val: 1.1 }
+                    ListElement { label: "125%"; val: 1.25 }
+                    ListElement { label: "150%"; val: 1.5 }
+                    ListElement { label: "175%"; val: 1.75 }
+                    ListElement { label: "200%"; val: 2.0 }
+                }
                 textRole: "label"
                 currentIndex: {
-                    for (var i = 0; i < model.length; ++i) {
-                        if (Math.abs(model[i].val - Backend.uiScalePref) < 0.02) return i
+                    for (var i = 0; i < scaleCombo.model.count; ++i) {
+                        if (Math.abs(scaleCombo.model.get(i).val - Backend.uiScalePref) < 0.02) return i
                     }
                     return 0
                 }
                 onActivated: function(idx) {
-                    Backend.uiScalePref = model[idx].val
+                    if (idx >= 0 && idx < scaleCombo.model.count) {
+                        Backend.uiScalePref = scaleCombo.model.get(idx).val
+                    }
                 }
             }
 

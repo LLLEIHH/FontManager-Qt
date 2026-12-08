@@ -24,8 +24,8 @@ ApplicationWindow {
         WinHelper.applyNativeChrome(win, Theme.dark, true)
     }
 
-    Component.onCompleted: syncDisplayMetrics()
-    onScreenChanged: syncDisplayMetrics()
+    Component.onCompleted: Qt.callLater(syncDisplayMetrics)
+    onScreenChanged: Qt.callLater(syncDisplayMetrics)
 
     Connections {
         target: Backend
@@ -65,47 +65,62 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     spacing: 0
 
-                    // Main Content Area: TrashView or Grid / List / Specimen
+                    // Main Content Area: Lazy-loaded TrashView / Grid / List / Specimen
+                    // Only the active view is instantiated so off-mode views consume zero RAM/GPU.
                     Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
 
-                        TrashView {
+                        Loader {
+                            id: mainViewLoader
                             anchors.fill: parent
-                            visible: Backend.navMode === "trash"
-                        }
-
-                        FontGridView {
-                            anchors.fill: parent
-                            visible: Backend.navMode !== "trash" && topBar.viewMode === "grid"
-                            sampleText: topBar.sampleText
-                            previewSize: topBar.previewSize
-                            multiColumn: topBar.multiColumn
-                            selectedFamily: win.selectedFamily
-                            onFamilySelected: function(name) {
-                                win.selectedFamily = (win.selectedFamily === name) ? "" : name
+                            sourceComponent: {
+                                if (Backend.navMode === "trash") return trashComp
+                                if (topBar.viewMode === "list") return listComp
+                                if (topBar.viewMode === "specimen") return specimenComp
+                                return gridComp
                             }
                         }
 
-                        FontListView {
-                            anchors.fill: parent
-                            visible: Backend.navMode !== "trash" && topBar.viewMode === "list"
-                            sampleText: topBar.sampleText
-                            previewSize: topBar.previewSize
-                            selectedFamily: win.selectedFamily
-                            onFamilySelected: function(name) {
-                                win.selectedFamily = (win.selectedFamily === name) ? "" : name
+                        Component {
+                            id: trashComp
+                            TrashView {}
+                        }
+
+                        Component {
+                            id: gridComp
+                            FontGridView {
+                                sampleText: topBar.sampleText
+                                previewSize: topBar.previewSize
+                                multiColumn: topBar.multiColumn
+                                selectedFamily: win.selectedFamily
+                                onFamilySelected: function(name) {
+                                    win.selectedFamily = (win.selectedFamily === name) ? "" : name
+                                }
                             }
                         }
 
-                        SpecimenView {
-                            anchors.fill: parent
-                            visible: Backend.navMode !== "trash" && topBar.viewMode === "specimen"
-                            sampleText: topBar.sampleText
-                            previewSize: topBar.previewSize
-                            selectedFamily: win.selectedFamily
-                            onFamilySelected: function(name) {
-                                win.selectedFamily = (win.selectedFamily === name) ? "" : name
+                        Component {
+                            id: listComp
+                            FontListView {
+                                sampleText: topBar.sampleText
+                                previewSize: topBar.previewSize
+                                selectedFamily: win.selectedFamily
+                                onFamilySelected: function(name) {
+                                    win.selectedFamily = (win.selectedFamily === name) ? "" : name
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: specimenComp
+                            SpecimenView {
+                                sampleText: topBar.sampleText
+                                previewSize: topBar.previewSize
+                                selectedFamily: win.selectedFamily
+                                onFamilySelected: function(name) {
+                                    win.selectedFamily = (win.selectedFamily === name) ? "" : name
+                                }
                             }
                         }
 
@@ -118,13 +133,17 @@ ApplicationWindow {
                         }
                     }
 
-                    DetailPanel {
-                        visible: Backend.navMode !== "trash" && win.selectedFamily !== ""
-                        Layout.preferredWidth: Theme.dp(420)
+                    Loader {
+                        id: detailLoader
+                        active: Backend.navMode !== "trash" && win.selectedFamily !== ""
+                        visible: active
+                        Layout.preferredWidth: active ? Theme.dp(420) : 0
                         Layout.fillHeight: true
-                        familyName: win.selectedFamily
-                        sampleText: topBar.sampleText
-                        onCloseRequested: win.selectedFamily = ""
+                        sourceComponent: DetailPanel {
+                            familyName: win.selectedFamily
+                            sampleText: topBar.sampleText
+                            onCloseRequested: win.selectedFamily = ""
+                        }
                     }
                 }
             }

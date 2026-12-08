@@ -1,12 +1,83 @@
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QTextStream>
+#include <mutex>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 #include "FontBackend.h"
 #include "FontPreviewImageProvider.h"
 #include "WindowHelper.h"
+
+namespace {
+
+std::mutex g_logMutex;
+QString g_logPath;
+
+void appendLogLine(const QString &line) {
+    std::lock_guard<std::mutex> lock(g_logMutex);
+    if (g_logPath.isEmpty()) {
+        return;
+    }
+    QFile f(g_logPath);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        QTextStream ts(&f);
+        ts << line << "\n";
+        ts.flush();
+    }
+}
+
+void qtLogHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg) {
+    if (type != QtCriticalMsg && type != QtFatalMsg && type != QtWarningMsg) {
+        return;
+    }
+    const char *level = (type == QtFatalMsg) ? "FATAL" : (type == QtCriticalMsg ? "CRIT" : "WARN");
+    appendLogLine(QStringLiteral("[%1] %2 (%3:%4)")
+                      .arg(QString::fromLatin1(level),
+                           msg,
+                           ctx.file ? QString::fromUtf8(ctx.file) : QStringLiteral("?"),
+                           QString::number(ctx.line)));
+}
+
+#ifdef Q_OS_WIN
+QString formatAddr(void *addr) {
+    HMODULE hMod = nullptr;
+    if (::GetModuleHandleExA(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCSTR>(addr),
+            &hMod) &&
+        hMod) {
+        char modPath[MAX_PATH]{};
+        ::GetModuleFileNameA(hMod, modPath, MAX_PATH);
+        QString modName = QString::fromLocal8Bit(modPath).section('\\', -1);
+        const quintptr offset =
+            reinterpret_cast<quintptr>(addr) - reinterpret_cast<quintptr>(hMod);
+        return QStringLiteral("%1+0x%2").arg(modName).arg(offset, 0, 16);
+    }
+    return QStringLiteral("0x%1").arg(reinterpret_cast<quintptr>(addr), 16, 16, QChar('0'));
+}
+
+LONG WINAPI unhandledExceptionFilter(EXCEPTION_POINTERS *ep) {
+    appendLogLine(QStringLiteral("[CRASH] Exception 0x%1 at %2")
+                      .arg(static_cast<qulonglong>(ep->ExceptionRecord->ExceptionCode), 8, 16, QChar('0'))
+                      .arg(formatAddr(ep->ExceptionRecord->ExceptionAddress)));
+    void *frames[32];
+    const USHORT captured = ::CaptureStackBackTrace(0, 32, frames, nullptr);
+    for (USHORT i = 0; i < captured; ++i) {
+        appendLogLine(QStringLiteral("  #%1 %2").arg(i).arg(formatAddr(frames[i])));
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+
+} // namespace
 
 int main(int argc, char *argv[]) {
     // PassThrough preserves exact fractional HiDPI scaling (125% / 150% / 175% / 200%)
@@ -23,11 +94,16 @@ int main(int argc, char *argv[]) {
     app.setApplicationName(QStringLiteral("FontManager"));
     app.setOrganizationName(QStringLiteral("IIEOzo"));
 
+    g_logPath = QDir::temp().filePath(QStringLiteral("FontManagerQt-crash.log"));
+    qInstallMessageHandler(qtLogHandler);
+#ifdef Q_OS_WIN
+    ::SetUnhandledExceptionFilter(unhandledExceptionFilter);
+#endif
+
     zfm::FontBackend backend;
     zfm::WindowHelper windowHelper;
 
     QQmlApplicationEngine engine;
-    // Ownership of the image provider transfers to QQmlEngine.
     engine.addImageProvider(
         QStringLiteral("fontpreview"),
         new zfm::FontPreviewImageProvider(backend.corePtr()));
@@ -39,15 +115,18 @@ int main(int argc, char *argv[]) {
         &engine,
         &QQmlApplicationEngine::objectCreationFailed,
         &app,
-        []() { QCoreApplication::exit(-1); },
+        []() {
+            appendLogLine(QStringLiteral("[FATAL] QQmlApplicationEngine::objectCreationFailed"));
+            QCoreApplication::exit(-1);
+        },
         Qt::QueuedConnection);
 
     engine.loadFromModule(QStringLiteral("FontManager"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) {
+        appendLogLine(QStringLiteral("[FATAL] engine.rootObjects() is empty"));
         return -1;
     }
 
-    // Kick off non-blocking font library scan immediately after UI shell is live.
     backend.startScan();
     return app.exec();
 }
