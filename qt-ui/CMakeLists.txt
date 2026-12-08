@@ -125,4 +125,21 @@ if(WIN32)
         propsys
     )
     set_target_properties(FontManagerQt PROPERTIES WIN32_EXECUTABLE TRUE)
+
+    # Auto-deploy Qt6 DLLs, platform plugins, and QML modules next to FontManagerQt.exe
+    # so the built binary can be launched directly by double-clicking in Explorer.
+    get_target_property(_qmake_exe Qt6::qmake IMPORTED_LOCATION)
+    get_filename_component(_qt_bin_dir "${_qmake_exe}" DIRECTORY)
+    find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${_qt_bin_dir}")
+    if(WINDEPLOYQT_EXECUTABLE)
+        add_custom_command(TARGET FontManagerQt POST_BUILD
+            COMMAND "${WINDEPLOYQT_EXECUTABLE}"
+                --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+                --no-translations
+                --no-system-d3d-compiler
+                "$<TARGET_FILE:FontManagerQt>"
+            COMMENT "Deploying Qt 6 runtime DLLs and QML plugins via windeployqt..."
+            VERBATIM
+        )
+    endif()
 endif()
