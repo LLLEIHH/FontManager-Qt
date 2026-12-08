@@ -64,7 +64,14 @@ class FontBackend : public QObject {
     Q_PROPERTY(bool watchEnabled READ watchEnabled WRITE setWatchEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool onlineFontsEnabled READ onlineFontsEnabled WRITE setOnlineFontsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool affinityEnabled READ affinityEnabled WRITE setAffinityEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY settingsChanged)
     Q_PROPERTY(QString importMode READ importMode WRITE setImportMode NOTIFY settingsChanged)
+
+    Q_PROPERTY(bool checkingUpdate READ checkingUpdate NOTIFY updateChanged)
+    Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateChanged)
+    Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateChanged)
+    Q_PROPERTY(QString updateUrl READ updateUrl NOTIFY updateChanged)
+    Q_PROPERTY(QString updateNotes READ updateNotes NOTIFY updateChanged)
 
     Q_PROPERTY(bool psRunning READ psRunning NOTIFY appsChanged)
     Q_PROPERTY(bool aiRunning READ aiRunning NOTIFY appsChanged)
@@ -145,8 +152,16 @@ public:
     void setOnlineFontsEnabled(bool on);
     bool affinityEnabled() const { return m_affinityEnabled; }
     void setAffinityEnabled(bool on);
+    bool closeToTray() const { return m_closeToTray; }
+    void setCloseToTray(bool on);
     QString importMode() const { return m_importMode; }
     void setImportMode(const QString &mode);
+
+    bool checkingUpdate() const { return m_checkingUpdate; }
+    bool updateAvailable() const { return m_updateAvailable; }
+    QString latestVersion() const { return m_latestVersion; }
+    QString updateUrl() const { return m_updateUrl; }
+    QString updateNotes() const { return m_updateNotes; }
 
     bool psRunning() const { return m_psRunning; }
     bool aiRunning() const { return m_aiRunning; }
@@ -226,6 +241,7 @@ public:
 
     Q_INVOKABLE void fetchOnlineCatalogue(bool force = false);
     Q_INVOKABLE void installOnlineFamily(const QString &id);
+    Q_INVOKABLE void checkForUpdate(bool force = true);
 
 signals:
     void scanningChanged();
@@ -242,6 +258,7 @@ signals:
     void settingsChanged();
     void appsChanged();
     void onlineChanged();
+    void updateChanged();
     void detailMutated(const QString &familyName);
     void toast(const QString &message, const QString &kind);
     void errorMessage(const QString &message);
@@ -297,7 +314,14 @@ private:
     bool m_watchEnabled = false;
     bool m_onlineFontsEnabled = false;
     bool m_affinityEnabled = false;
+    bool m_closeToTray = false;
     QString m_importMode = QStringLiteral("copy");
+
+    bool m_checkingUpdate = false;
+    bool m_updateAvailable = false;
+    QString m_latestVersion;
+    QString m_updateUrl;
+    QString m_updateNotes;
 
     bool m_psRunning = false;
     bool m_aiRunning = false;

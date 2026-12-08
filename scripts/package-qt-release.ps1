@@ -1,0 +1,75 @@
+<#
+.SYNOPSIS
+    Package a slim, portable, double-click-ready FontManagerQt Windows x64 release folder.
+.DESCRIPTION
+    Deploys only the Qt 6 runtime DLLs and QML modules actually used by FontManagerQt
+    (Basic style only; strips unused Fusion/Material/Imagine/Universal/FluentWinUI3 styles
+    and software OpenGL fallback) into dist/FontManagerQt-win-x64/.
+#>
+param(
+    [string]$QtBinDir = "C:\Qt\6.8.2\msvc2022_64\bin",
+    [string]$BuildDir = "qt-ui\build",
+    [string]$OutDir = "dist\FontManagerQt-win-x64"
+)
+
+$ErrorActionPreference = "Stop"
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$ExeSrc = Join-Path $RepoRoot (Join-Path $BuildDir "FontManagerQt.exe")
+$QmlDir = Join-Path $RepoRoot "qt-ui\qml"
+$Dest = Join-Path $RepoRoot $OutDir
+$Windeployqt = Join-Path $QtBinDir "windeployqt.exe"
+
+if (-not (Test-Path $ExeSrc)) {
+    throw "FontManagerQt.exe not found at $ExeSrc. Build qt-ui first."
+}
+if (-not (Test-Path $Windeployqt)) {
+    throw "windeployqt.exe not found at $Windeployqt."
+}
+
+if (Test-Path $Dest) {
+    Remove-Item $Dest -Recurse -Force
+}
+New-Item -ItemType Directory -Path $Dest -Force | Out-Null
+Copy-Item $ExeSrc (Join-Path $Dest "FontManagerQt.exe") -Force
+
+& $Windeployqt `
+    --release `
+    --qmldir $QmlDir `
+    --no-translations `
+    --no-system-d3d-compiler `
+    --no-opengl-sw `
+    (Join-Path $Dest "FontManagerQt.exe")
+
+# Prune unused Qt Quick Controls styles (app locks QQuickStyle::setStyle("Basic"))
+$UnusedDlls = @(
+    "Qt6QuickControls2Fusion*.dll",
+    "Qt6QuickControls2Imagine*.dll",
+    "Qt6QuickControls2Material*.dll",
+    "Qt6QuickControls2Universal*.dll",
+    "Qt6QuickControls2FluentWinUI3*.dll",
+    "Qt6QuickControls2Windows*.dll"
+)
+foreach ($pat in $UnusedDlls) {
+    Get-ChildItem -Path $Dest -Filter $pat -ErrorAction SilentlyContinue | Remove-Item -Force
+}
+
+$UnusedQmlDirs = @(
+    "qml\QtQuick\Controls\Fusion",
+    "qml\QtQuick\Controls\Imagine",
+    "qml\QtQuick\Controls\Material",
+    "qml\QtQuick\Controls\Universal",
+    "qml\QtQuick\Controls\FluentWinUI3",
+    "qml\QtQuick\Controls\Windows",
+    "qml\QtQuick\NativeStyle",
+    "qmltooling"
+)
+foreach ($rel in $UnusedQmlDirs) {
+    $full = Join-Path $Dest $rel
+    if (Test-Path $full) {
+        Remove-Item $full -Recurse -Force
+    }
+}
+
+$TotalBytes = (Get-ChildItem $Dest -Recurse -File | Measure-Object -Property Length -Sum).Sum
+$TotalMb = [math]::Round($TotalBytes / 1MB, 1)
+Write-Host "Packaged slim FontManagerQt release to: $Dest ($TotalMb MB)"

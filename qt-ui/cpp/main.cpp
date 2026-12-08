@@ -14,6 +14,7 @@
 
 #include "FontBackend.h"
 #include "FontPreviewImageProvider.h"
+#include "TrayAndHotkeyManager.h"
 #include "WindowHelper.h"
 
 namespace {
@@ -93,6 +94,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("FontManager"));
     app.setOrganizationName(QStringLiteral("IIEOzo"));
+    app.setQuitOnLastWindowClosed(false);
 
     g_logPath = QDir::temp().filePath(QStringLiteral("FontManagerQt-crash.log"));
     qInstallMessageHandler(qtLogHandler);
@@ -102,6 +104,7 @@ int main(int argc, char *argv[]) {
 
     zfm::FontBackend backend;
     zfm::WindowHelper windowHelper;
+    zfm::TrayAndHotkeyManager trayManager;
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(
@@ -110,6 +113,7 @@ int main(int argc, char *argv[]) {
 
     engine.rootContext()->setContextProperty(QStringLiteral("Backend"), &backend);
     engine.rootContext()->setContextProperty(QStringLiteral("WinHelper"), &windowHelper);
+    engine.rootContext()->setContextProperty(QStringLiteral("TrayManager"), &trayManager);
 
     QObject::connect(
         &engine,

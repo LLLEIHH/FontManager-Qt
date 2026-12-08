@@ -352,6 +352,13 @@ Rectangle {
                                 checked: Backend.affinityEnabled
                                 onToggled: function(v) { Backend.affinityEnabled = v }
                             }
+
+                            ToggleRow {
+                                title: "关闭主窗口时最小化到系统托盘"
+                                subtitle: "隐藏到托盘后自动清空光栅缓存与显存，支持全局快捷键 Alt+` 跨软件呼出速览选字"
+                                checked: Backend.closeToTray
+                                onToggled: function(v) { Backend.closeToTray = v }
+                            }
                         }
                     }
 
@@ -549,6 +556,7 @@ Rectangle {
                                         onClicked: {
                                             Backend.clearPreviewCache()
                                             WinHelper.releaseGpuResources(settingsOverlay.hostWindow)
+                                            WinHelper.trimProcessMemory()
                                         }
                                     }
                                 }
@@ -561,6 +569,109 @@ Rectangle {
                                 font.pixelSize: Theme.fs(10)
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
+                            }
+                        }
+                    }
+
+                    // Section 5: Version & Update Check
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: updCol.implicitHeight + Theme.dp(24)
+                        radius: Theme.radiusSm
+                        color: Theme.e1
+                        border.width: Theme.hairline()
+                        border.color: Theme.border
+
+                        ColumnLayout {
+                            id: updCol
+                            anchors.fill: parent
+                            anchors.margins: Theme.dp(12)
+                            spacing: Theme.dp(8)
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    text: "关于与版本更新 (FontManager Qt 6 · v" + Backend.version + ")"
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(12)
+                                    font.weight: Font.Medium
+                                    Layout.fillWidth: true
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: chkUpdTxt.implicitWidth + Theme.dp(14)
+                                    radius: Theme.radiusSm
+                                    color: Theme.e2
+                                    border.width: Theme.hairline()
+                                    border.color: Theme.borderHover
+                                    opacity: Backend.checkingUpdate ? 0.5 : 1.0
+                                    Text {
+                                        id: chkUpdTxt
+                                        anchors.centerIn: parent
+                                        text: Backend.checkingUpdate ? "检查中..." : "检查更新"
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(11)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: !Backend.checkingUpdate
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Backend.checkForUpdate(true)
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                visible: Backend.updateAvailable
+                                Layout.fillWidth: true
+                                spacing: Theme.dp(8)
+                                Text {
+                                    text: "发现新版本 v" + Backend.latestVersion
+                                    color: Theme.activeGreen
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: Theme.fs(11)
+                                    font.weight: Font.DemiBold
+                                    Layout.fillWidth: true
+                                }
+                                Rectangle {
+                                    height: Theme.ctlSmH
+                                    width: openRelTxt.implicitWidth + Theme.dp(14)
+                                    radius: Theme.radiusSm
+                                    color: Theme.accent
+                                    Text {
+                                        id: openRelTxt
+                                        anchors.centerIn: parent
+                                        text: "打开发布页下载"
+                                        color: Theme.canvas
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: Theme.fs(11)
+                                        font.weight: Font.Medium
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: WinHelper.openExternalUrl(Backend.updateUrl)
+                                    }
+                                }
+                            }
+
+                            Text {
+                                visible: Backend.updateNotes !== ""
+                                text: Backend.updateNotes
+                                color: Theme.textSecondary
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(10)
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+
+                            Text {
+                                text: "全局快捷键 Alt+`：" + (TrayManager.hotkeyRegistered ? "已注册（任意软件可呼出速览选字）" : "未注册（可能与其他软件冲突）")
+                                color: Theme.textTertiary
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(10)
                             }
                         }
                     }

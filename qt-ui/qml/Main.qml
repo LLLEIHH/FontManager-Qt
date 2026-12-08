@@ -18,6 +18,27 @@ ApplicationWindow {
     property bool settingsOpen: false
     property bool quickBarOpen: false
     property bool shortcutsOpen: false
+    property bool standaloneQuickBarOpen: false
+    property bool quitting: false
+    property bool trayHintShown: false
+
+    onClosing: function(close) {
+        if (!win.quitting && Backend.closeToTray) {
+            close.accepted = false
+            win.closeAllOverlays()
+            win.hide()
+            Backend.clearPreviewCache()
+            WinHelper.releaseGpuResources(win)
+            WinHelper.trimProcessMemory()
+            if (!win.trayHintShown) {
+                win.trayHintShown = true
+                TrayManager.showTrayNotice("FontManager 已最小化到托盘", "按 Alt+` 可随时在任意软件中呼出速览选字，已自动释放预览显存。")
+            }
+        } else {
+            win.standaloneQuickBarOpen = false
+            Qt.quit()
+        }
+    }
 
     function closeAllOverlays() {
         compareOpen = false
@@ -86,6 +107,31 @@ ApplicationWindow {
         function onUiScalePrefChanged() { win.syncDisplayMetrics() }
         function onThemePrefChanged() { win.syncDisplayMetrics() }
         function onToast(msg, kind) { toastBanner.show(msg, kind) }
+    }
+
+    Connections {
+        target: TrayManager
+        function onShowMainWindowRequested() {
+            win.show()
+            win.raise()
+            win.requestActivate()
+        }
+        function onToggleQuickBarRequested() {
+            win.standaloneQuickBarOpen = !win.standaloneQuickBarOpen
+        }
+        function onRescanRequested() {
+            Backend.startScan()
+        }
+        function onTrimMemoryRequested() {
+            Backend.clearPreviewCache()
+            WinHelper.releaseGpuResources(win)
+            WinHelper.trimProcessMemory()
+        }
+        function onQuitRequested() {
+            win.quitting = true
+            win.standaloneQuickBarOpen = false
+            Qt.quit()
+        }
     }
 
     // Root Layout
@@ -309,6 +355,7 @@ ApplicationWindow {
                         onClicked: {
                             Backend.clearPreviewCache()
                             WinHelper.releaseGpuResources(win)
+                            WinHelper.trimProcessMemory()
                         }
                     }
                 }
@@ -427,6 +474,26 @@ ApplicationWindow {
         active: win.shortcutsOpen
         sourceComponent: ShortcutsOverlay {
             onCloseRequested: win.shortcutsOpen = false
+        }
+    }
+
+    // Standalone Cross-App QuickBar Window (summoned globally via Alt+` or Tray)
+    Loader {
+        id: standaloneQuickBarLoader
+        active: win.standaloneQuickBarOpen
+        sourceComponent: QuickBarWindow {
+            sampleText: topBar.sampleText
+            onCloseRequested: win.standaloneQuickBarOpen = false
+            onOpenDetailInMain: function(fam) {
+                win.show()
+                win.raise()
+                win.requestActivate()
+                if (Backend.navMode === "trash" || Backend.navMode === "online") Backend.navMode = "all"
+                win.selectedFamily = fam
+            }
+        }
+        onLoaded: {
+            if (item) item.summon()
         }
     }
 }

@@ -160,7 +160,18 @@ pub mod ffi {
         online_fonts_enabled: bool,
         affinity_enabled: bool,
         affinity_deactivate_on_quit: bool,
+        close_to_tray: bool,
         import_mode: String,
+    }
+
+    #[derive(Default)]
+    struct UpdateInfoDto {
+        current: String,
+        latest: String,
+        has_update: bool,
+        url: String,
+        notes: String,
+        published_at: String,
     }
 
     #[derive(Default)]
@@ -299,8 +310,10 @@ pub mod ffi {
         fn set_watch_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
         fn set_online_fonts_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
         fn set_affinity_enabled(core: &FontManagerCore, on: bool) -> Result<()>;
+        fn set_close_to_tray(core: &FontManagerCore, on: bool) -> Result<()>;
         fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<()>;
         fn poll_watcher_dirty(core: &FontManagerCore) -> bool;
+        fn check_for_update(force: bool) -> Result<UpdateInfoDto>;
 
         // Phase 3: Export / Pack & Design App Integration
         fn export_family_zip(
@@ -597,12 +610,20 @@ fn set_affinity_enabled(core: &FontManagerCore, on: bool) -> Result<(), String> 
     core.set_affinity_enabled(on)
 }
 
+fn set_close_to_tray(core: &FontManagerCore, on: bool) -> Result<(), String> {
+    core.set_close_to_tray(on)
+}
+
 fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<(), String> {
     core.set_import_mode(mode)
 }
 
 fn poll_watcher_dirty(core: &FontManagerCore) -> bool {
     core.poll_watcher_dirty()
+}
+
+fn check_for_update(force: bool) -> Result<ffi::UpdateInfoDto, String> {
+    FontManagerCore::check_for_update(force)
 }
 
 fn export_family_zip(

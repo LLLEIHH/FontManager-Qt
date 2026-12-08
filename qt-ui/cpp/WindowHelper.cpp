@@ -1,5 +1,6 @@
 #include "WindowHelper.h"
 
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -110,6 +111,40 @@ double WindowHelper::recommendedUiScale(QQuickWindow *window) const {
 void WindowHelper::releaseGpuResources(QQuickWindow *window) {
     if (window) {
         window->releaseResources();
+    }
+}
+
+void WindowHelper::trimProcessMemory() const {
+#ifdef Q_OS_WIN
+    ::SetProcessWorkingSetSize(
+        ::GetCurrentProcess(),
+        static_cast<SIZE_T>(-1),
+        static_cast<SIZE_T>(-1));
+#endif
+}
+
+void WindowHelper::positionWindowAtCursorScreen(QQuickWindow *window) const {
+    if (!window) {
+        return;
+    }
+    const QPoint cursor = QCursor::pos();
+    QScreen *screen = QGuiApplication::screenAt(cursor);
+    if (!screen) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    if (!screen) {
+        return;
+    }
+    const QRect avail = screen->availableGeometry();
+    const int x = avail.x() + (avail.width() - window->width()) / 2;
+    const int y = avail.y() + qMax(48, (avail.height() - window->height()) / 4);
+    window->setPosition(x, y);
+}
+
+void WindowHelper::openExternalUrl(const QString &url) const {
+    const QUrl u(url.trimmed());
+    if (u.isValid() && (u.scheme() == QStringLiteral("https") || u.scheme() == QStringLiteral("http"))) {
+        QDesktopServices::openUrl(u);
     }
 }
 

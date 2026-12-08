@@ -972,6 +972,7 @@ void FontBackend::refreshSettings() {
     m_watchEnabled = s.watch_enabled;
     m_onlineFontsEnabled = s.online_fonts_enabled;
     m_affinityEnabled = s.affinity_enabled;
+    m_closeToTray = s.close_to_tray;
     m_importMode = toQString(s.import_mode);
     emit settingsChanged();
 }
@@ -1025,6 +1026,68 @@ void FontBackend::setAffinityEnabled(bool on) {
     } catch (const std::exception &e) {
         emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
     }
+}
+
+void FontBackend::setCloseToTray(bool on) {
+    if (m_closeToTray == on) {
+        return;
+    }
+    try {
+        set_close_to_tray(*m_core, on);
+        refreshSettings();
+    } catch (const std::exception &e) {
+        emit toast(QString::fromUtf8(e.what()), QStringLiteral("error"));
+    }
+}
+
+void FontBackend::checkForUpdate(bool force) {
+    if (m_checkingUpdate) {
+        return;
+    }
+    m_checkingUpdate = true;
+    emit updateChanged();
+
+    QPointer<FontBackend> self(this);
+    std::thread([self, force]() {
+        UpdateInfoDto info;
+        QString err;
+        try {
+            info = check_for_update(force);
+        } catch (const std::exception &e) {
+            err = QString::fromUtf8(e.what());
+        }
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, info, err]() {
+                if (!self) {
+                    return;
+                }
+                self->m_checkingUpdate = false;
+                if (!err.isEmpty()) {
+                    emit self->updateChanged();
+                    emit self->toast(err, QStringLiteral("error"));
+                    return;
+                }
+                self->m_updateAvailable = info.has_update;
+                self->m_latestVersion = toQString(info.latest);
+                self->m_updateUrl = toQString(info.url);
+                self->m_updateNotes = toQString(info.notes);
+                emit self->updateChanged();
+                if (info.has_update) {
+                    emit self->toast(
+                        QStringLiteral("发现新版本 v%1（当前 v%2）").arg(self->m_latestVersion, self->version()),
+                        QStringLiteral("success"));
+                } else {
+                    emit self->toast(
+                        QStringLiteral("当前已是最新版本 v%1").arg(self->version()),
+                        QStringLiteral("info"));
+                }
+            },
+            Qt::QueuedConnection);
+    }).detach();
 }
 
 void FontBackend::setImportMode(const QString &mode) {

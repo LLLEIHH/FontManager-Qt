@@ -58,6 +58,11 @@ add_custom_target(fontmanager_ffi_build ALL
     VERBATIM
 )
 
+set(ZFM_PLATFORM_SOURCES "")
+if(WIN32)
+    list(APPEND ZFM_PLATFORM_SOURCES resources/app.rc)
+endif()
+
 qt_add_executable(FontManagerQt
     cpp/main.cpp
     cpp/FontBackend.h
@@ -66,8 +71,11 @@ qt_add_executable(FontManagerQt
     cpp/FontFamilyModel.cpp
     cpp/FontPreviewImageProvider.h
     cpp/FontPreviewImageProvider.cpp
+    cpp/TrayAndHotkeyManager.h
+    cpp/TrayAndHotkeyManager.cpp
     cpp/WindowHelper.h
     cpp/WindowHelper.cpp
+    ${ZFM_PLATFORM_SOURCES}
 )
 
 add_dependencies(FontManagerQt fontmanager_ffi_build)
@@ -97,6 +105,7 @@ qt_add_qml_module(FontManagerQt
         qml/CommandPalette.qml
         qml/SettingsOverlay.qml
         qml/QuickBar.qml
+        qml/QuickBarWindow.qml
         qml/ShortcutsOverlay.qml
 )
 

@@ -3,7 +3,7 @@
 use crate::ffi::{
     ApplyReportDto, FaceSummaryDto, FamilyDetailMetaDto, FamilyRowDto, FilterQueryDto,
     ImportReportDto, LibraryStatsDto, OnlineFamilyDto, RasterImageDto, RunningAppsDto,
-    SettingsDto, SnapshotSummaryDto, TagCountDto, TrashEntryDto, VariationAxisDto,
+    SettingsDto, SnapshotSummaryDto, TagCountDto, TrashEntryDto, UpdateInfoDto, VariationAxisDto,
 };
 use crate::i18n;
 use crate::raster::{rasterize_text, PreviewCache, RasterKey, DEFAULT_CACHE_LIMIT_BYTES};
@@ -13,7 +13,7 @@ use fontmanager_core::services::scan::{scan_library, ScanSink};
 use fontmanager_core::services::snapshot::ApplyMode;
 use fontmanager_core::store::{self, Store};
 use fontmanager_core::{
-    activation, adobe, folder_export, installer, net, online, scanner, services, watcher,
+    activation, adobe, folder_export, installer, net, online, scanner, services, update, watcher,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -1178,6 +1178,11 @@ impl FontManagerCore {
             .filter(|m| matches!(*m, "copy" | "move" | "link"))
             .unwrap_or("copy")
             .to_string();
+        let close_to_tray = st
+            .prefs
+            .get("closeToTray")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
         SettingsDto {
             library_dir: managed.to_string_lossy().into_owned(),
             data_root: data_root.to_string_lossy().into_owned(),
@@ -1187,6 +1192,7 @@ impl FontManagerCore {
             online_fonts_enabled: st.online_fonts_enabled,
             affinity_enabled: st.affinity_enabled,
             affinity_deactivate_on_quit: st.affinity_deactivate_on_quit,
+            close_to_tray,
             import_mode,
         }
     }
@@ -1261,6 +1267,33 @@ impl FontManagerCore {
         let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
         st.affinity_enabled = on;
         store::save(&st)
+    }
+
+    pub fn set_close_to_tray(&self, on: bool) -> Result<(), String> {
+        let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        if !st.prefs.is_object() {
+            st.prefs = serde_json::Value::Object(serde_json::Map::new());
+        }
+        if let Some(map) = st.prefs.as_object_mut() {
+            map.insert("closeToTray".into(), serde_json::json!(on));
+        }
+        store::save(&st)
+    }
+
+    pub fn check_for_update(force: bool) -> Result<UpdateInfoDto, String> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let info = rt.block_on(update::check(force))?;
+        Ok(UpdateInfoDto {
+            current: info.current,
+            latest: info.latest,
+            has_update: info.has_update,
+            url: info.url,
+            notes: info.notes,
+            published_at: info.published_at,
+        })
     }
 
     pub fn set_import_mode(&self, mode: &str) -> Result<(), String> {

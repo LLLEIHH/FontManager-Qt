@@ -27,6 +27,15 @@ public:
     /// Reclaim Scene Graph GPU textures and buffers when minimizing to tray.
     Q_INVOKABLE void releaseGpuResources(QQuickWindow *window);
 
+    /// Ask the OS to trim idle process working-set pages (especially effective when hidden to tray).
+    Q_INVOKABLE void trimProcessMemory() const;
+
+    /// Position a floating window nicely centered on whichever display currently hosts the mouse cursor.
+    Q_INVOKABLE void positionWindowAtCursorScreen(QQuickWindow *window) const;
+
+    /// Open an https:// URL in the default system browser.
+    Q_INVOKABLE void openExternalUrl(const QString &url) const;
+
     /// Reveal a file or open a directory in the OS file manager (Windows Explorer / Finder).
     Q_INVOKABLE void openPathInExplorer(const QString &path) const;
 
