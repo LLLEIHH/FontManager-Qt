@@ -29,6 +29,7 @@ Rectangle {
 
     signal closeRequested()
     signal openCompare()
+    signal contextMenuRequested(string name, real gx, real gy, string faceId)
     signal requestConfirm(string title, string msg, string btnLabel, var callback)
     signal resizeStarted()
     signal resizeChanged(int widthDp)
@@ -244,8 +245,14 @@ Rectangle {
                                 Text { text: modelData.style; color: stChip.activeSel ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.alignment: Qt.AlignVCenter }
                             }
                             MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: { panel.selectedFaceIndex = index; panel.showAllGlyphs = false; panel.resetAxes(); panel.featureOverrides = ({}); panel.loadCharset() }
+                                anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
+                                onClicked: function(m) {
+                                    panel.selectedFaceIndex = index; panel.showAllGlyphs = false; panel.resetAxes(); panel.featureOverrides = ({}); panel.loadCharset()
+                                    if (m.button === Qt.RightButton) {
+                                        var gp = mapToItem(null, m.x, m.y)
+                                        panel.contextMenuRequested(panel.familyName, gp.x, gp.y, (modelData && modelData.id) ? modelData.id : "")
+                                    }
+                                }
                             }
                         }
                     }

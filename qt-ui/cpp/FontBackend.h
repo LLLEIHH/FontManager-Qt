@@ -129,6 +129,7 @@ class FontBackend : public QObject {
     Q_PROPERTY(QString apiToken READ apiToken NOTIFY apiChanged)
     Q_PROPERTY(QString apiBaseUrl READ apiBaseUrl NOTIFY apiChanged)
     Q_PROPERTY(QString apiJsonPath READ apiJsonPath NOTIFY apiChanged)
+    Q_PROPERTY(QString mcpScriptPath READ mcpScriptPath CONSTANT)
     Q_PROPERTY(bool apiDangerous READ apiDangerous WRITE setApiDangerous NOTIFY apiChanged)
 
     Q_PROPERTY(bool duplicateScanning READ duplicateScanning NOTIFY duplicatesChanged)
@@ -255,6 +256,7 @@ public:
     QString apiToken() const { return m_apiToken; }
     QString apiBaseUrl() const { return m_apiBaseUrl; }
     QString apiJsonPath() const { return m_apiJsonPath; }
+    QString mcpScriptPath() const;
     bool apiDangerous() const { return m_apiDangerous; }           void setApiDangerous(bool dangerous);
 
     bool duplicateScanning() const { return m_duplicateScanning; }
@@ -412,8 +414,8 @@ private:
     bool m_reduceMotion = false, m_quickbarHotkeyOpens = true, m_reduceTransparency = false;
     bool m_autoTagEnabled = true, m_updateCheckAuto = true, m_exportFonts = false, m_autostart = false;
     QString m_soundLevel = QStringLiteral("subtle"), m_quickbarHotkey = QStringLiteral("Alt+`");
-    QString m_textRenderMode = QStringLiteral("freetype"), m_frameGlow = QStringLiteral("accent");
-    QString m_frameGlowQuick = QStringLiteral("accent"), m_importMode = QStringLiteral("copy");
+    QString m_textRenderMode = QStringLiteral("freetype"), m_frameGlow = QStringLiteral("subtle");
+    QString m_frameGlowQuick = QStringLiteral("subtle"), m_importMode = QStringLiteral("copy");
     int m_detailPanelWidth = 348, m_sidebarWidth = 236;
     QVariantMap m_affinityStatus, m_labelResyncReport, m_systemDedupeReport;
     QVariantList m_installedPlugins, m_onlineAll, m_onlineFiltered, m_duplicateGroups;

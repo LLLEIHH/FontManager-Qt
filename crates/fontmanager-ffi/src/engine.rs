@@ -995,7 +995,7 @@ impl FontManagerCore {
             restore_on_launch: pb("restoreOnLaunch", true), reduce_motion: ps("motionPref", "") == "reduced",
             sound_level: ps("soundPref", "subtle"), quickbar_hotkey: ps("quickbarHotkeyLabel", "Alt+`"),
             quickbar_hotkey_opens: pb("quickbarHotkeyOpens", true), text_render_mode: ps("textRenderMode", "freetype"),
-            frame_glow: ps("frameGlowMain", "accent"), frame_glow_quick: ps("frameGlowQuick", "accent"),
+            frame_glow: ps("frameGlowMain", "subtle"), frame_glow_quick: ps("frameGlowQuick", "subtle"),
             reduce_transparency: ps("transparencyPref", "") == "reduced", auto_tag_enabled: pb("autoTagEnabled", true),
             update_check_auto: pb("updateCheck", true), export_fonts: pb("exportFonts", false),
             last_pack_at: ps("lastExportPackAt", ""), detail_panel_width: pu("panelWidth", 280, 680, 348),

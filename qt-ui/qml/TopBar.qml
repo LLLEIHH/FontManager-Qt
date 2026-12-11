@@ -16,9 +16,9 @@ Rectangle {
     // Responsive 2-row wrap when narrow so top-right action buttons NEVER clip or get occluded
     readonly property real actionsNeededWidth: Theme.dp(
         (root.viewMode !== "list" ? 124 : 0) + 32 + (Backend.activeFilterCount > 0 ? 20 : 0)
-        + 76 + 32 + (Backend.compareCount > 0 ? 20 : 0) + 124 + 1 + 126 + 64)
+        + 76 + 32 + (Backend.compareCount > 0 ? 20 : 0) + 124 + 48)
     readonly property bool compactWrap: root.width > 0 && root.width < (actionsNeededWidth + Theme.dp(250))
-    readonly property bool ultraNarrow: root.width > 0 && root.width < Theme.dp(610)
+    readonly property bool ultraNarrow: root.width > 0 && root.width < Theme.dp(540)
 
     signal openCompare()
     signal openQuickBar()
@@ -210,22 +210,6 @@ Rectangle {
                         }
                     }
                 }
-            }
-
-            Rectangle { visible: !root.ultraNarrow; implicitWidth: Theme.hairline(); implicitHeight: Theme.dp(18); Layout.alignment: Qt.AlignVCenter; color: Theme.border }
-
-            RowLayout {
-                spacing: Theme.dp(2); Layout.alignment: Qt.AlignVCenter
-                IconActionBtn { flat: true; iconName: "refresh-cw"; tip: Backend.scanning ? "正在扫描字体库..." : "重新扫描字体库 (F5)"; enabledBtn: !Backend.scanning; spinning: Backend.scanning; onClicked: Backend.startScan() }
-                IconActionBtn {
-                    flat: true; iconName: "import-folder"; tip: "导入字体文件夹"
-                    onClicked: {
-                        var dir = WinHelper.pickDirectory(root.hostWindow, "选择要导入的字体文件夹")
-                        if (dir) Backend.importDroppedUrls(["file:///" + dir.replace(/\\/g, "/")], Backend.importMode)
-                    }
-                }
-                IconActionBtn { flat: true; iconName: "panel-top"; tip: "速览选字 (" + Backend.quickbarHotkey + ")"; onClicked: root.openQuickBar() }
-                IconActionBtn { flat: true; iconName: "settings"; tip: "设置 (Ctrl+,)"; onClicked: root.openSettings() }
             }
         }
     }

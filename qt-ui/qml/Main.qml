@@ -44,12 +44,20 @@ ApplicationWindow {
         } else { win.standaloneQuickBarOpen = false; Qt.quit() }
     }
 
-    function openFamilyContextMenu(famName, gx, gy) {
+    function openFamilyContextMenu(famName, gx, gy, faceId) {
         var meta = Backend.familyDetailMeta(famName), faces = Backend.familyFaces(famName)
-        var lead = (faces && faces.length > 0) ? faces[0] : null, isSys = lead && lead.source === "system"
+        var lead = null, explicitFace = false
+        if (faceId && faces) {
+            for (var i = 0; i < faces.length; ++i) {
+                if (faces[i] && faces[i].id === faceId) { lead = faces[i]; explicitFace = true; break }
+            }
+        }
+        if (!lead && faces && faces.length > 0) lead = faces[0]
+        var isSys = lead && lead.source === "system"
         var anyAct = faces.some(function(f) { return f.active })
+        var headingText = (explicitFace && lead && lead.style) ? (famName + " · " + lead.style) : famName
         ctxMenu.openAt(gx, gy, [
-            { kind: "heading", label: famName },
+            { kind: "heading", label: headingText },
             { label: anyAct ? "停用字族" : "启用字族", actionId: "fam:toggleActive", arg: { name: famName, next: !anyAct }, disabled: isSys },
             { label: "临时启用（关闭软件自动停用）", actionId: "fam:session", arg: famName, disabled: isSys },
             { kind: "separator" },
@@ -175,12 +183,21 @@ ApplicationWindow {
         Theme.reduceMotion = Backend.reduceMotion
         Theme.dpr = WinHelper.monitorScaleFactor(win)
         Theme.uiScale = Backend.uiScalePref > 0.1 ? Backend.uiScalePref : WinHelper.recommendedUiScale(win)
+        WinHelper.installFramelessChrome(win)
         WinHelper.applyNativeChrome(win, Theme.dark, true)
         WinHelper.applyFrameGlow(win, Backend.frameGlow, Theme.dark)
+        syncTitleBarHitTest()
+    }
+    function syncTitleBarHitTest() {
+        if (!titleBar) return
+        var dragOk = !(win.anyOverlayOpen || confirmDlg.visible || ctxMenu.visible)
+        WinHelper.setFramelessHitTest(Math.round(titleBar.height), Math.round(titleBar.rightControlsWidth), dragOk)
     }
 
     Component.onCompleted: Qt.callLater(syncDisplayMetrics)
     onScreenChanged: Qt.callLater(syncDisplayMetrics)
+    onVisibleChanged: if (visible) Qt.callLater(syncDisplayMetrics)
+    onAnyOverlayOpenChanged: syncTitleBarHitTest()
 
     Connections {
         target: Backend
@@ -207,6 +224,16 @@ ApplicationWindow {
 
     ColumnLayout {
         anchors.fill: parent; spacing: 0
+
+        TitleBar {
+            id: titleBar
+            hostWindow: win
+            Layout.fillWidth: true
+            onOpenQuickBar: win.openOverlay("quickBarOpen")
+            onOpenSettings: win.openOverlay("settingsOpen")
+            onHeightChanged: win.syncTitleBarHitTest()
+            onRightControlsWidthChanged: win.syncTitleBarHitTest()
+        }
 
         RowLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
@@ -265,7 +292,7 @@ ApplicationWindow {
                             FontGridView {
                                 sampleText: topBar.sampleText; previewSize: topBar.previewSize; multiColumn: topBar.multiColumn; selectedFamily: win.selectedFamily
                                 onFamilySelected: function(n) { win.toggleFamilySelected(n) }
-                                onContextMenuRequested: function(n, x, y) { win.openFamilyContextMenu(n, x, y) }
+                                onContextMenuRequested: function(n, x, y, fid) { win.openFamilyContextMenu(n, x, y, fid) }
                                 onWheelZoom: function(d) { win.adjustPreviewSize(d) }
                             }
                         }
@@ -301,6 +328,7 @@ ApplicationWindow {
                             hostWindow: win; familyName: win.selectedFamily; sampleText: topBar.sampleText
                             onCloseRequested: win.selectedFamily = ""
                             onOpenCompare: win.openOverlay("compareOpen")
+                            onContextMenuRequested: function(n, x, y, fid) { win.openFamilyContextMenu(n, x, y, fid) }
                             onRequestConfirm: function(t, m, b, cb) { confirmDlg.ask(t, m, b, true, cb) }
                             onResizeStarted: win.detailResizing = true
                             onResizeChanged: function(w) { win.detailWidthDp = w }
@@ -310,45 +338,10 @@ ApplicationWindow {
                 }
             }
         }
-
-        // Bottom Status Bar
-        Rectangle {
-            Layout.fillWidth: true; implicitHeight: Theme.dp(26); color: Theme.sidebarBg
-            Rectangle { anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: Theme.hairline(); color: Theme.border }
-            RowLayout {
-                anchors.fill: parent; anchors.leftMargin: Theme.dp(12); anchors.rightMargin: Theme.dp(12); spacing: Theme.dp(12)
-                Text {
-                    text: "显示 " + Backend.filteredFamilies + " / " + Backend.totalFamilies + " 字族 (" + Backend.totalFaces + " 字面) · 已启用 " + Backend.activeFamilies + (Backend.sessionFamilies > 0 ? (" · 临时 " + Backend.sessionFamilies) : "")
-                    color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
-                }
-                Text { visible: Backend.busy || Backend.scanning; text: Backend.scanning ? "正在扫描..." : "正在处理..."; color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                Item { Layout.fillWidth: true }
-                Rectangle {
-                    visible: Backend.apiRunning; implicitHeight: Theme.dp(17); implicitWidth: apiStatRow.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4); color: Theme.greenBg
-                    RowLayout {
-                        id: apiStatRow; anchors.centerIn: parent; spacing: Theme.dp(4)
-                        Rectangle { implicitWidth: Theme.dp(5); implicitHeight: Theme.dp(5); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2; color: Theme.activeGreen }
-                        Text { text: "API :" + Backend.apiPort; color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Medium; Layout.alignment: Qt.AlignVCenter }
-                    }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.openOverlay("settingsOpen") }
-                }
-                Rectangle {
-                    visible: Backend.psRunning || Backend.aiRunning || Backend.cdrRunning; implicitHeight: Theme.dp(17); implicitWidth: appsStatTxt.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4); color: Theme.blueBg
-                    Text { id: appsStatTxt; anchors.centerIn: parent; text: "就绪 " + (Backend.psRunning ? "PS " : "") + (Backend.aiRunning ? "AI " : "") + (Backend.cdrRunning ? "CDR" : ""); color: Theme.blueAccent; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Medium }
-                }
-                Text { text: "FreeType 微软雅黑 · DPR " + Theme.dpr.toFixed(2) + "x"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
-                Text { text: "缓存 " + Backend.cacheMegabytes.toFixed(1) + " MB"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
-                Text { text: "RSS " + Backend.rssMegabytes.toFixed(1) + " MB"; color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
-                Text {
-                    text: "清缓存"; color: clearMouse.containsMouse ? Theme.textPrimary : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9)
-                    MouseArea { id: clearMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.trimMemory() }
-                }
-            }
-        }
     }
 
-    ContextMenuPopup { id: ctxMenu; parent: win.contentItem; z: 90; onTriggered: function(id, arg) { win.handleContextAction(id, arg) } }
-    ConfirmDialog { id: confirmDlg; anchors.fill: parent; z: 95 }
+    ContextMenuPopup { id: ctxMenu; parent: win.contentItem; z: 90; onVisibleChanged: win.syncTitleBarHitTest(); onTriggered: function(id, arg) { win.handleContextAction(id, arg) } }
+    ConfirmDialog { id: confirmDlg; anchors.fill: parent; z: 95; onVisibleChanged: win.syncTitleBarHitTest() }
     ToastBanner { id: toastBanner; anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Theme.dp(14); z: 80 }
 
     DropArea {

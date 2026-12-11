@@ -27,10 +27,11 @@ Rectangle {
         border.width: (qbOverlay.standalone && Backend.frameGlowQuick === "none") ? 0 : Theme.hairline()
         border.color: {
             if (!qbOverlay.standalone) return Theme.accent
-            var g = (Backend.frameGlowQuick || "accent").toLowerCase()
+            var g = (Backend.frameGlowQuick || "subtle").toLowerCase()
+            if (g === "subtle" || g === "silver" || g === "#8a8a86" || g === "#cfd2d9") return Theme.borderHover
             if (g === "accent" || g === "blue") return Theme.blueAccent
             if (g === "none") return "transparent"
-            return g.indexOf("#") === 0 ? g : Theme.accent
+            return g.indexOf("#") === 0 ? g : Theme.borderHover
         }
 
         MouseArea { visible: !qbOverlay.standalone; anchors.fill: parent }

@@ -119,21 +119,7 @@ Rectangle {
 
             ColumnLayout {
                 id: sideCol
-                width: sideFlick.width - Theme.dp(18); x: Theme.dp(9); y: Theme.dp(8); spacing: Theme.dp(3)
-
-                // Brand header
-                RowLayout {
-                    Layout.fillWidth: true; Layout.bottomMargin: Theme.dp(6); Layout.leftMargin: Theme.dp(6); spacing: Theme.dp(8)
-                    Rectangle {
-                        implicitWidth: Theme.dp(24); implicitHeight: Theme.dp(24); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(6); color: Theme.e3; border.width: Theme.hairline(); border.color: Theme.borderHover
-                        Text { anchors.centerIn: parent; text: "F"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Bold }
-                    }
-                    ColumnLayout {
-                        spacing: 0; Layout.alignment: Qt.AlignVCenter
-                        Text { text: "FontManager"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
-                        Text { text: "v" + Backend.version; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
-                    }
-                }
+                width: sideFlick.width - Theme.dp(18); x: Theme.dp(9); y: Theme.dp(6); spacing: Theme.dp(3)
 
                 // Browse Section
                 SecHdr { title: "浏览"; expanded: root.browseOpen; topGap: false; onToggle: root.browseOpen = !root.browseOpen }

@@ -14,16 +14,28 @@ pub(crate) fn now_unix_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Parses a valid Gregorian `YYYY-MM-DD` date string into `(year, month, day)`.
+pub(crate) fn parse_expiry_date(expiry: &str) -> Option<(i32, u32, u32)> {
+    let mut it = expiry.trim().split('-');
+    let (Some(ys), Some(ms), Some(ds), None) = (it.next(), it.next(), it.next(), it.next()) else { return None; };
+    if ys.len() != 4 || ms.len() != 2 || ds.len() != 2
+        || !ys.bytes().all(|b| b.is_ascii_digit())
+        || !ms.bytes().all(|b| b.is_ascii_digit())
+        || !ds.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let (Ok(y), Ok(m), Ok(d)) = (ys.parse::<i32>(), ms.parse::<u32>(), ds.parse::<u32>()) else { return None; };
+    if !(1900..=9999).contains(&y) || !(1..=12).contains(&m) { return None; }
+    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let max_d = match m { 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, 4 | 6 | 9 | 11 => 30, 2 => if leap { 29 } else { 28 }, _ => return None };
+    if d == 0 || d > max_d { return None; }
+    Some((y, m, d))
+}
+
 /// Returns `true` when `expiry` is a valid Gregorian `YYYY-MM-DD` date strictly earlier than today (UTC).
 pub(crate) fn is_expiry_past(expiry: &str) -> bool {
-    let mut it = expiry.trim().split('-');
-    let (Some(ys), Some(ms), Some(ds), None) = (it.next(), it.next(), it.next(), it.next()) else { return false; };
-    if ys.len() != 4 || !ys.bytes().all(|b| b.is_ascii_digit()) { return false; }
-    let (Ok(y), Ok(m), Ok(d)) = (ys.parse::<i32>(), ms.parse::<u32>(), ds.parse::<u32>()) else { return false; };
-    if !(1900..=9999).contains(&y) || !(1..=12).contains(&m) { return false; }
-    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
-    let max_d = match m { 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, 4 | 6 | 9 | 11 => 30, 2 => if leap { 29 } else { 28 }, _ => return false };
-    if d == 0 || d > max_d { return false; }
+    let Some((y, m, d)) = parse_expiry_date(expiry) else { return false; };
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|dur| dur.as_secs() as i64).unwrap_or(0);
     let z = secs.div_euclid(86_400) + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -79,7 +91,7 @@ fn ensure_prefs_object(st: &mut store::AppState) -> &mut serde_json::Map<String,
     st.prefs.as_object_mut().expect("prefs object")
 }
 
-fn set_pref_map_entry(st: &mut store::AppState, map_key: &str, entry_key: &str, val: Option<&str>) {
+pub(crate) fn set_pref_map_entry(st: &mut store::AppState, map_key: &str, entry_key: &str, val: Option<&str>) {
     let map = ensure_prefs_object(st).entry(map_key.to_string()).or_insert_with(|| serde_json::json!({}));
     if !map.is_object() { *map = serde_json::json!({}); }
     if let Some(obj) = map.as_object_mut() {

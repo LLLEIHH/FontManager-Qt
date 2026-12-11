@@ -98,7 +98,7 @@ const CLIENT_NAME = (() => {
   if (!raw) return "mcp";
   return /^[a-z0-9._-]{1,40}$/.test(raw) ? `mcp:${raw}` : "mcp";
 })();
-const SERVER_INFO = { name: "fontmanager", version: "1.6.0" };
+const SERVER_INFO = { name: "fontmanager", version: "1.7.0" };
 
 /** `GET /fonts` 的默认/上限页大小。 */
 export const DEFAULT_LIST_LIMIT = 50;
@@ -119,6 +119,41 @@ const ERROR_BODY_LIMIT = 800;
  * 服务端对不认识的分类不报错、只回空集合，于是「空」看起来和「真的没有」一模一样。
  */
 export const LICENSE_CLASSES = ["free_commercial", "free_personal", "paid", "unknown"];
+
+/** 版权人工标记可写入的状态枚举（`auto` = 清除覆盖，恢复自动识别）。 */
+export const COPYRIGHT_WRITE_STATUSES = [
+  "auto",
+  "free_commercial",
+  "free_personal",
+  "paid",
+  "timelimited",
+  "unknown",
+];
+
+/** `inspect_fonts` 支持的版权筛选值（含 `all` 与 `timelimited`）。 */
+export const AUDIT_LICENSES = [
+  "all",
+  "unknown",
+  "free",
+  "free_commercial",
+  "free_personal",
+  "paid",
+  "timelimited",
+];
+
+/** 标签颜色语义键（与 `store::TAG_COLORS` 一致）。 */
+export const TAG_COLORS = [
+  "gray",
+  "red",
+  "orange",
+  "amber",
+  "green",
+  "teal",
+  "blue",
+  "indigo",
+  "violet",
+  "pink",
+];
 
 /**
  * `free` **不是**服务端的分类，是 MCP 层的聚合别名。
@@ -751,6 +786,85 @@ export function parseBool(raw, name = "enabled", def = true) {
   if (["true", "1", "yes", "on", "启用", "开启"].includes(v)) return true;
   if (["false", "0", "no", "off", "停用", "禁用", "关闭"].includes(v)) return false;
   throw argError(`${name} 必须是布尔值 true / false，收到 ${JSON.stringify(raw)}`);
+}
+
+/** 校验版权写入状态（不允许传模糊的 `"free"`，避免把个人免费误标成商用免费）。 */
+export function parseCopyrightWriteStatus(raw, name = "status") {
+  const all = COPYRIGHT_WRITE_STATUSES.join(" / ");
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    throw argError(`${name} 不能为空，只能是 ${all}`);
+  }
+  const v = String(raw).trim().toLowerCase();
+  if (COPYRIGHT_WRITE_STATUSES.includes(v)) return v;
+  if (v === "free") {
+    throw argError(
+      `${name}「free」不够明确，请区分 free_commercial（商用免费）或 free_personal（个人免费）`
+    );
+  }
+  throw argError(`${name}「${raw}」无效，只能是 ${all}`);
+}
+
+/** 校验到期日期：空字符串 = 清除；非空必须是合法的 YYYY-MM-DD。 */
+export function parseExpiryDate(raw, name = "expiry") {
+  if (raw === undefined || raw === null) return undefined;
+  const s = String(raw).trim();
+  if (s === "") return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) {
+    throw argError(`${name}「${raw}」格式无效，必须是 YYYY-MM-DD（或空字符串表示清除）`);
+  }
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    y < 1900 ||
+    mo < 1 ||
+    mo > 12 ||
+    d < 1 ||
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== mo - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    throw argError(`${name}「${raw}」不是有效的日历日期，必须是合法的 YYYY-MM-DD`);
+  }
+  return s;
+}
+
+/** 校验标签颜色：空字符串 = 清回默认灰；非空必须是 10 色白名单。 */
+export function parseTagColor(raw, name = "color") {
+  if (raw === undefined || raw === null) return undefined;
+  const s = String(raw).trim().toLowerCase();
+  if (s === "") return "";
+  if (TAG_COLORS.includes(s)) return s;
+  throw argError(`${name}「${raw}」无效，只能是 ${TAG_COLORS.join(" / ")}（或空字符串恢复默认）`);
+}
+
+/** `inspect_fonts` 的版权筛选校验。 */
+export function parseAuditLicense(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return "all";
+  const v = String(raw).trim().toLowerCase();
+  if (AUDIT_LICENSES.includes(v)) return v;
+  throw argError(`license「${raw}」无效，只能是 ${AUDIT_LICENSES.join(" / ")}`);
+}
+
+/** 校验标签列表（允许空数组仅用于 replace 清空）。 */
+export function parseTagArray(raw, name = "tags", { allowEmpty = false } = {}) {
+  if (!Array.isArray(raw)) {
+    throw argError(`${name} 必须是字符串数组，收到 ${JSON.stringify(raw)}`);
+  }
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || item.trim() === "") {
+      throw argError(`${name} 里每一项都必须是非空字符串，收到 ${JSON.stringify(item)}`);
+    }
+    const v = item.trim();
+    if (!out.includes(v)) out.push(v);
+  }
+  if (!allowEmpty && out.length === 0) {
+    throw argError(`${name} 不能是空数组；要清空全部标签请传 mode:"replace" 和 tags:[]`);
+  }
+  return out;
 }
 
 /**
@@ -1512,6 +1626,7 @@ function toolForRoute(rest) {
   const route = (cut === -1 ? rawRoute : rawRoute.slice(0, cut)).replace(/\/+$/, "");
   const query = cut === -1 ? "" : rawRoute.slice(cut);
   if (route === "/fonts/families") return "list_families";
+  if (route === "/fonts/audit") return "inspect_fonts";
   if (route === "/fonts/activate") return "activate_fonts";
   if (route === "/fonts/deactivate") return "deactivate_fonts";
   if (route === "/fonts") {
@@ -1526,6 +1641,12 @@ function toolForRoute(rest) {
   if (route === "/runtimes") return "list_runtimes";
   if (route === "/health") return "api_health";
   if (route === "/curation/rating") return "rate_font";
+  if (route === "/curation/copyright") return "set_copyright";
+  if (route === "/curation/tags") return "set_tags";
+  if (route === "/curation/collection") return "manage_collection";
+  if (route === "/curation/note") return "set_note";
+  if (route === "/curation/batch") return "batch_curate";
+  if (route === "/collections" || /^\/collections\/[^/]+$/.test(route)) return "manage_collection";
   if (route === "/curation") return "list_curation";
   return null;
 }
@@ -1552,7 +1673,7 @@ export function humanizeServerError(text) {
     (whole, rest) => toolForRoute(rest || "") || whole
   );
   return mapped.replace(
-    /\b(?:GET|POST|PUT|DELETE|PATCH)\s+(?=(?:list_|activate_|deactivate_|apply_|delete_|set_|install_|uninstall_|api_health|rate_|fonts_by_))/g,
+    /\b(?:GET|POST|PUT|DELETE|PATCH)\s+(?=(?:list_|activate_|deactivate_|apply_|delete_|set_|install_|uninstall_|api_health|rate_|fonts_by_|inspect_|manage_|batch_))/g,
     ""
   );
 }
@@ -2271,6 +2392,178 @@ const TOOLS = [
       "列出插件运行时（Python / Node.js）：内置版本与体积（bundledVersion 为 null = 还没下载）、系统里能找到的版本（systemVersion）、以及被哪些插件占用（pluginsUsing / pluginsRunning）。插件跑不起来时先看它：缺运行时通常就体现在这里。",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "inspect_fonts",
+    description:
+      "按字族分页读取紧凑的版权与分类审计视图（专为 AI 标版权、打标签、归分组设计）。" +
+      "每条返回 family / displayName / source / faceCount / styles / formats / isVariable / foundry / " +
+      "copyrightClass / autoCopyrightClass / copyrightOverride / copyrightExpiry / copyright / license / licenseUrl / " +
+      "scripts / tags / collections / rating / favorite / note（长文本已截断，50 族约 15KB）。" +
+      "典型用法：传 license:\"unknown\" 筛出待确认版权的字体，或 untagged:true 筛出未整理标签的字体，分析后再用 batch_curate 一次性批量写回。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "按字族名、中文名、厂商或内嵌版权文本过滤" },
+        license: {
+          type: "string",
+          enum: AUDIT_LICENSES,
+          description: "按当前生效版权状态筛选（all / unknown / free / free_commercial / free_personal / paid / timelimited）",
+        },
+        untagged: {
+          type: "boolean",
+          description: "true = 只返回还没有任何标签的字族（默认 false）",
+        },
+        source: {
+          type: "string",
+          enum: ["all", "user", "system"],
+          description: "按来源筛选：all（全部）/ user（用户字体库）/ system（系统内置）",
+        },
+        tag: { type: "string", description: "只返回包含该标签的字族" },
+        collection: { type: "string", description: "只返回属于该分组的字族" },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_LIST_LIMIT,
+          description: "每页字族数，默认 40，上限 200",
+        },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description: "分页偏移，默认 0",
+        },
+      },
+    },
+  },
+  {
+    name: "set_copyright",
+    description:
+      "为单个字族标记版权状态（并可选设置到期日期）。" +
+      "status 可选：free_commercial（商用免费）/ free_personal（仅个人免费）/ paid（收费/需授权）/ timelimited（限时授权，配合 expiry）/ unknown（未知）/ auto（清除人工覆盖，恢复自动识别）。" +
+      "要一次标记多个字族请优先用 batch_curate，速度更快且只写一次盘。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        family: { type: "string", description: "字族名（需已存在于字体库中）" },
+        status: {
+          type: "string",
+          enum: COPYRIGHT_WRITE_STATUSES,
+          description: "版权状态：free_commercial / free_personal / paid / timelimited / unknown / auto",
+        },
+        expiry: {
+          type: "string",
+          description: "可选到期日期（YYYY-MM-DD，用于 timelimited；空字符串表示清除到期日）",
+        },
+      },
+      required: ["family", "status"],
+    },
+  },
+  {
+    name: "set_tags",
+    description:
+      "为单个字族添加、覆盖或移除标签（默认 mode:\"merge\" 合并保留原有标签，不会误删用户已有标签）。" +
+      "传 mode:\"replace\" + tags:[] 可清空该字族全部标签。要同时给多个字族打标签请用 batch_curate。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        family: { type: "string", description: "字族名" },
+        tags: {
+          type: "array",
+          items: { type: "string" },
+          description: "标签名数组（例如 [\"无衬线\", \"标题\", \"中文\"]）",
+        },
+        mode: {
+          type: "string",
+          enum: ["merge", "replace", "remove"],
+          description: "merge（默认，追加并去重）/ replace（整表覆盖）/ remove（移除指定标签）",
+        },
+      },
+      required: ["family", "tags"],
+    },
+  },
+  {
+    name: "manage_collection",
+    description:
+      "查看或整理字体分组（collections）：支持 list（列出全部分组）、add（新建分组或往分组追加字族）、" +
+      "remove（从分组移除字族）、replace（覆盖分组成员）、delete（删除分组）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["list", "add", "remove", "replace", "delete"],
+          description: "操作类型，默认 list",
+        },
+        name: { type: "string", description: "分组名（除 list 外必填）" },
+        families: {
+          type: "array",
+          items: { type: "string" },
+          description: "字族名列表（add / remove / replace 时使用）",
+        },
+      },
+    },
+  },
+  {
+    name: "set_note",
+    description:
+      "设置或清除单个字族的备注（适合记录版权核验依据、开源协议链接或排版使用建议；传空字符串清除备注）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        family: { type: "string", description: "字族名" },
+        note: { type: "string", description: "备注内容（空字符串 = 清除备注）" },
+      },
+      required: ["family", "note"],
+    },
+  },
+  {
+    name: "batch_curate",
+    description:
+      "批量整理字库（AI 标记版权与分类整理的主力工具）：一次请求可对最多 500 个字族原子写入版权状态、到期日期、标签、分组、备注、评分与收藏，并可顺带设置标签颜色与标签分组。" +
+      "支持 dryRun:true 先校验并预览影响数量再正式写入；库里不存在的字族会被安全跳过并在 skippedUnknownFamilies 里列出。" +
+      "默认 tagsMode:\"merge\"、collectionsMode:\"add\"，安全追加不覆盖用户原有整理。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        dryRun: {
+          type: "boolean",
+          description: "true = 仅校验和统计，不实际落盘；默认 false",
+        },
+        items: {
+          type: "array",
+          description: "待整理字族列表（单次最多 500 条）",
+          items: {
+            type: "object",
+            properties: {
+              family: { type: "string", description: "字族名" },
+              copyrightStatus: { type: "string", enum: COPYRIGHT_WRITE_STATUSES },
+              copyrightExpiry: { type: "string", description: "YYYY-MM-DD 或空字符串" },
+              tags: { type: "array", items: { type: "string" } },
+              tagsMode: { type: "string", enum: ["merge", "replace", "remove"] },
+              collections: { type: "array", items: { type: "string" } },
+              collectionsMode: { type: "string", enum: ["add", "remove"] },
+              note: { type: "string" },
+              rating: { type: "integer", minimum: 0, maximum: 5 },
+              favorite: { type: "boolean" },
+            },
+            required: ["family"],
+          },
+        },
+        tagMeta: {
+          type: "array",
+          description: "可选：为标签设置颜色（10 色白名单）和所属标签分组（不存在的标签分组会自动创建）",
+          items: {
+            type: "object",
+            properties: {
+              tag: { type: "string" },
+              color: { type: "string", enum: ["", ...TAG_COLORS] },
+              group: { type: "string" },
+            },
+            required: ["tag"],
+          },
+        },
+      },
+    },
+  },
 ];
 
 export function toolNames() {
@@ -2863,6 +3156,202 @@ async function runTool(name, args = {}) {
         total: typeof data.total === "number" ? data.total : list.length,
         runtimes: list,
       };
+    }
+    case "inspect_fonts": {
+      const limit = parseLimit(args.limit, { def: 40, max: MAX_LIST_LIMIT });
+      const offset = parseOffset(args.offset);
+      const license = parseAuditLicense(args.license);
+      const untagged = parseBool(args.untagged, "untagged", false);
+      const source =
+        args.source === undefined || args.source === null || String(args.source).trim() === ""
+          ? "all"
+          : String(args.source).trim().toLowerCase();
+      if (!["all", "user", "system"].includes(source)) {
+        throw argError(`source「${args.source}」无效，只能是 all / user / system`);
+      }
+      const q = new URLSearchParams();
+      if (args.query !== undefined && args.query !== null && String(args.query).trim()) {
+        q.set("q", String(args.query).trim());
+      }
+      if (license !== "all") q.set("license", license);
+      if (untagged) q.set("untagged", "true");
+      if (source !== "all") q.set("source", source);
+      if (args.tag !== undefined && args.tag !== null && String(args.tag).trim()) {
+        q.set("tag", String(args.tag).trim());
+      }
+      if (args.collection !== undefined && args.collection !== null && String(args.collection).trim()) {
+        q.set("collection", String(args.collection).trim());
+      }
+      q.set("limit", String(limit));
+      q.set("offset", String(offset));
+      const data = await call("GET", `/fonts/audit?${q}`);
+      return {
+        ...data,
+        note:
+          "按字族聚合的版权与分类审计视图：每条已附厂商、内嵌 copyright/license/licenseUrl、scripts、当前标签与分组。" +
+          "判断完成后可用 batch_curate 一次批量写回（建议先 dryRun:true 预览）。",
+      };
+    }
+    case "set_copyright": {
+      const family = parseName(args.family, "family");
+      const status = parseCopyrightWriteStatus(args.status, "status");
+      const expiry = parseExpiryDate(args.expiry, "expiry");
+      const probe = await call("GET", `/fonts?family=${encodeURIComponent(family)}&limit=1`);
+      if (!probe || probe.total === 0) {
+        throw new Error(
+          `字体库里没有「${family}」这个字族；先用 list_families 或 inspect_fonts{query} 查准确名字`
+        );
+      }
+      const payload = { family, status };
+      if (expiry !== undefined) payload.expiry = expiry;
+      return await call("PUT", "/curation/copyright", payload);
+    }
+    case "set_tags": {
+      const family = parseName(args.family, "family");
+      const mode =
+        args.mode === undefined || args.mode === null || String(args.mode).trim() === ""
+          ? "merge"
+          : String(args.mode).trim().toLowerCase();
+      if (!["merge", "replace", "remove"].includes(mode)) {
+        throw argError(`mode「${args.mode}」无效，只能是 merge / replace / remove`);
+      }
+      const tags = parseTagArray(args.tags, "tags", { allowEmpty: mode === "replace" });
+      const probe = await call("GET", `/fonts?family=${encodeURIComponent(family)}&limit=1`);
+      if (!probe || probe.total === 0) {
+        throw new Error(
+          `字体库里没有「${family}」这个字族；先用 list_families 或 inspect_fonts{query} 查准确名字`
+        );
+      }
+      if (mode === "replace") {
+        return await call("PUT", "/curation/tags", { family, tags });
+      }
+      return await call("POST", "/curation/batch", {
+        dryRun: false,
+        items: [{ family, tags, tagsMode: mode }],
+      });
+    }
+    case "manage_collection": {
+      const action =
+        args.action === undefined || args.action === null || String(args.action).trim() === ""
+          ? "list"
+          : String(args.action).trim().toLowerCase();
+      if (!["list", "add", "remove", "replace", "delete"].includes(action)) {
+        throw argError(`action「${args.action}」无效，只能是 list / add / remove / replace / delete`);
+      }
+      if (action === "list") {
+        return await call("GET", "/collections");
+      }
+      const name = parseName(args.name, "name");
+      if (action === "delete") {
+        return await call("DELETE", `/collections/${encodeURIComponent(name)}`);
+      }
+      const families =
+        action === "replace" && Array.isArray(args.families) && args.families.length === 0
+          ? []
+          : parseStringArray(args.families, "families");
+      return await call("PUT", "/curation/collection", { name, families, mode: action });
+    }
+    case "set_note": {
+      const family = parseName(args.family, "family");
+      if (typeof args.note !== "string") {
+        throw argError(`note 必须是字符串（空字符串表示清除备注），收到 ${JSON.stringify(args.note)}`);
+      }
+      const probe = await call("GET", `/fonts?family=${encodeURIComponent(family)}&limit=1`);
+      if (!probe || probe.total === 0) {
+        throw new Error(
+          `字体库里没有「${family}」这个字族；先用 list_families 或 inspect_fonts{query} 查准确名字`
+        );
+      }
+      return await call("PUT", "/curation/note", { family, note: args.note });
+    }
+    case "batch_curate": {
+      const dryRun = parseBool(args.dryRun, "dryRun", false);
+      const rawItems = args.items === undefined ? [] : args.items;
+      const rawTagMeta = args.tagMeta === undefined ? [] : args.tagMeta;
+      if (!Array.isArray(rawItems)) {
+        throw argError("items 必须是数组");
+      }
+      if (!Array.isArray(rawTagMeta)) {
+        throw argError("tagMeta 必须是数组");
+      }
+      if (rawItems.length === 0 && rawTagMeta.length === 0) {
+        throw argError("items 与 tagMeta 不能同时为空");
+      }
+      if (rawItems.length > 500) {
+        throw argError(`items 单次最多 500 条（收到 ${rawItems.length}），请分批提交`);
+      }
+      const items = rawItems.map((raw, i) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          throw argError(`items[${i}] 必须是对象`);
+        }
+        const item = { family: parseName(raw.family, `items[${i}].family`) };
+        if (raw.copyrightStatus !== undefined) {
+          item.copyrightStatus = parseCopyrightWriteStatus(
+            raw.copyrightStatus,
+            `items[${i}].copyrightStatus`
+          );
+        }
+        if (raw.copyrightExpiry !== undefined) {
+          item.copyrightExpiry = parseExpiryDate(
+            raw.copyrightExpiry,
+            `items[${i}].copyrightExpiry`
+          );
+        }
+        if (raw.tags !== undefined) {
+          const tMode =
+            raw.tagsMode === undefined || raw.tagsMode === null || String(raw.tagsMode).trim() === ""
+              ? "merge"
+              : String(raw.tagsMode).trim().toLowerCase();
+          if (!["merge", "replace", "remove"].includes(tMode)) {
+            throw argError(`items[${i}].tagsMode「${raw.tagsMode}」无效，只能是 merge / replace / remove`);
+          }
+          item.tags = parseTagArray(raw.tags, `items[${i}].tags`, { allowEmpty: tMode === "replace" });
+          item.tagsMode = tMode;
+        }
+        if (raw.collections !== undefined) {
+          const cMode =
+            raw.collectionsMode === undefined ||
+            raw.collectionsMode === null ||
+            String(raw.collectionsMode).trim() === ""
+              ? "add"
+              : String(raw.collectionsMode).trim().toLowerCase();
+          if (!["add", "remove"].includes(cMode)) {
+            throw argError(`items[${i}].collectionsMode「${raw.collectionsMode}」无效，只能是 add / remove`);
+          }
+          item.collections = parseStringArray(raw.collections, `items[${i}].collections`);
+          item.collectionsMode = cMode;
+        }
+        if (raw.note !== undefined) {
+          if (typeof raw.note !== "string") {
+            throw argError(`items[${i}].note 必须是字符串`);
+          }
+          item.note = raw.note;
+        }
+        if (raw.rating !== undefined) {
+          item.rating = parseStars(raw.rating);
+        }
+        if (raw.favorite !== undefined) {
+          item.favorite = parseBool(raw.favorite, `items[${i}].favorite`, false);
+        }
+        return item;
+      });
+      const tagMeta = rawTagMeta.map((raw, i) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          throw argError(`tagMeta[${i}] 必须是对象`);
+        }
+        const entry = { tag: parseName(raw.tag, `tagMeta[${i}].tag`) };
+        if (raw.color !== undefined) {
+          entry.color = parseTagColor(raw.color, `tagMeta[${i}].color`);
+        }
+        if (raw.group !== undefined) {
+          if (typeof raw.group !== "string") {
+            throw argError(`tagMeta[${i}].group 必须是字符串`);
+          }
+          entry.group = raw.group.trim();
+        }
+        return entry;
+      });
+      return await call("POST", "/curation/batch", { dryRun, items, tagMeta });
     }
     default:
       throw new Error(`未知工具：${name}`);

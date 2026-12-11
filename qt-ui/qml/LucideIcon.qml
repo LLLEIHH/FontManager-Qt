@@ -61,6 +61,15 @@ Item {
         case "x":
             body = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
             break
+        case "minus":
+            body = '<path d="M5 12h14"/>'
+            break
+        case "square":
+            body = '<rect width="16" height="16" x="4" y="4" rx="2"/>'
+            break
+        case "restore":
+            body = '<rect width="12" height="12" x="4" y="8" rx="1.5"/><path d="M8 8V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2"/>'
+            break
         case "check":
             body = '<path d="M20 6 9 17l-5-5"/>'
             break

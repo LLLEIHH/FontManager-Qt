@@ -11,7 +11,7 @@ Item {
     property string lastClickedFamily: ""
 
     signal familySelected(string name)
-    signal contextMenuRequested(string name, real gx, real gy)
+    signal contextMenuRequested(string name, real gx, real gy, string faceId)
     signal wheelZoom(int delta)
 
     readonly property int columns: multiColumn ? Math.max(2, Math.min(4, Math.floor(Math.max(360, width - Theme.dp(28)) / Theme.dp(410)))) : 1
@@ -35,7 +35,7 @@ Item {
         hasConflict: rowModel.hasConflict; brokenFaces: rowModel.brokenFaces; copyrightExpired: rowModel.copyrightExpired
         sampleText: root.sampleText; previewSize: root.previewSize; selected: root.selectedFamily === rowModel.familyName
         onClickedFamily: function(n, m) { root.handleCardClick(n, m) }
-        onContextMenuRequested: function(n, x, y) { root.contextMenuRequested(n, x, y) }
+        onContextMenuRequested: function(n, x, y, fid) { root.contextMenuRequested(n, x, y, fid) }
     }
 
     ListView {

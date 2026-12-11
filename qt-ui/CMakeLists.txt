@@ -61,6 +61,9 @@ add_custom_target(fontmanager_ffi_build ALL
 set(ZFM_PLATFORM_SOURCES "")
 if(WIN32)
     list(APPEND ZFM_PLATFORM_SOURCES resources/app.rc)
+    set_source_files_properties(resources/app.rc PROPERTIES
+        OBJECT_DEPENDS "${ZFM_WORKSPACE_ROOT}/src-tauri/icons/icon.ico"
+    )
 endif()
 
 qt_add_executable(FontManagerQt
@@ -90,6 +93,7 @@ qt_add_qml_module(FontManagerQt
     QML_FILES
         qml/Theme.qml
         qml/Main.qml
+        qml/TitleBar.qml
         qml/Sidebar.qml
         qml/TopBar.qml
         qml/FontGridView.qml
@@ -120,6 +124,8 @@ qt_add_qml_module(FontManagerQt
         qml/UiSeg.qml
         qml/UiResizeHandle.qml
         qml/UiRow.qml
+    RESOURCES
+        resources/app-icon.png
 )
 
 target_include_directories(FontManagerQt PRIVATE

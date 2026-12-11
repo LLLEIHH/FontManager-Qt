@@ -1,5 +1,6 @@
 #include "WindowHelper.h"
 
+#include <QCoreApplication>
 #include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
@@ -20,6 +21,22 @@ namespace zfm {
 
 #ifdef Q_OS_WIN
 namespace {
+
+UINT queryWindowDpi(HWND hwnd) {
+    using GetDpiFn = UINT(WINAPI *)(HWND);
+    static auto fn = reinterpret_cast<GetDpiFn>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    if (fn) {
+        if (const UINT dpi = fn(hwnd); dpi > 0) return dpi;
+    }
+    return 96;
+}
+
+int querySystemMetricForDpi(int index, UINT dpi) {
+    using GetMetricFn = int(WINAPI *)(int, UINT);
+    static auto fn = reinterpret_cast<GetMetricFn>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetSystemMetricsForDpi"));
+    if (fn) return fn(index, dpi);
+    return ::GetSystemMetrics(index);
+}
 
 template <typename DlgT>
 QString runWinFileDialog(REFCLSID clsid, QQuickWindow *window, DWORD extraOpts,
@@ -61,7 +78,149 @@ QString runWinFileDialog(REFCLSID clsid, QQuickWindow *window, DWORD extraOpts,
 } // namespace
 #endif
 
+class WindowHelper::FramelessEventFilter final : public QAbstractNativeEventFilter {
+public:
+#ifdef Q_OS_WIN
+    HWND hwnd = nullptr;
+#endif
+    int titleBarHeightDip = 36;
+    int rightExcludeDip = 0;
+    bool dragEnabled = true;
+
+    bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override {
+#ifdef Q_OS_WIN
+        if (!hwnd || eventType != "windows_generic_MSG" || !message) return false;
+        const MSG *msg = static_cast<const MSG *>(message);
+        if (msg->hwnd != hwnd) return false;
+
+        if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE) {
+            auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(msg->lParam);
+            if (::IsZoomed(hwnd)) {
+                const UINT dpi = queryWindowDpi(hwnd);
+                const int fx = querySystemMetricForDpi(SM_CXSIZEFRAME, dpi) + querySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+                const int fy = querySystemMetricForDpi(SM_CYSIZEFRAME, dpi) + querySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+                params->rgrc[0].left += fx;
+                params->rgrc[0].top += fy;
+                params->rgrc[0].right -= fx;
+                params->rgrc[0].bottom -= fy;
+            }
+            if (result) *result = 0;
+            return true;
+        }
+
+        if (msg->message == WM_NCHITTEST) {
+            RECT rc{};
+            if (!::GetWindowRect(hwnd, &rc)) return false;
+            const int x = static_cast<int>(static_cast<short>(LOWORD(msg->lParam)));
+            const int y = static_cast<int>(static_cast<short>(HIWORD(msg->lParam)));
+            const int w = rc.right - rc.left;
+            const int h = rc.bottom - rc.top;
+            const int lx = x - rc.left;
+            const int ly = y - rc.top;
+
+            const UINT dpi = queryWindowDpi(hwnd);
+            const double dpr = static_cast<double>(dpi) / 96.0;
+
+            if (!::IsZoomed(hwnd)) {
+                const int border = qMax(6, querySystemMetricForDpi(SM_CXSIZEFRAME, dpi) + querySystemMetricForDpi(SM_CXPADDEDBORDER, dpi));
+                const int topBorder = qMax(4, border / 2);
+                const bool onL = lx < border;
+                const bool onR = lx >= w - border;
+                const bool onT = ly < topBorder;
+                const bool onB = ly >= h - border;
+                if (onT && onL) { if (result) *result = HTTOPLEFT; return true; }
+                if (onT && onR) { if (result) *result = HTTOPRIGHT; return true; }
+                if (onB && onL) { if (result) *result = HTBOTTOMLEFT; return true; }
+                if (onB && onR) { if (result) *result = HTBOTTOMRIGHT; return true; }
+                if (onL) { if (result) *result = HTLEFT; return true; }
+                if (onR) { if (result) *result = HTRIGHT; return true; }
+                if (onT) { if (result) *result = HTTOP; return true; }
+                if (onB) { if (result) *result = HTBOTTOM; return true; }
+            }
+
+            if (dragEnabled && titleBarHeightDip > 0) {
+                const int tbH = qRound(titleBarHeightDip * dpr);
+                const int rightEx = qRound(rightExcludeDip * dpr);
+                if (ly >= 0 && ly < tbH && lx >= 0 && lx < (w - rightEx)) {
+                    if (result) *result = HTCAPTION;
+                    return true;
+                }
+            }
+            return false;
+        }
+#else
+        Q_UNUSED(eventType); Q_UNUSED(message); Q_UNUSED(result);
+#endif
+        return false;
+    }
+};
+
 WindowHelper::WindowHelper(QObject *parent) : QObject(parent) {}
+
+WindowHelper::~WindowHelper() {
+    if (m_framelessFilter && QCoreApplication::instance()) {
+        QCoreApplication::instance()->removeNativeEventFilter(m_framelessFilter.get());
+    }
+}
+
+void WindowHelper::installFramelessChrome(QQuickWindow *window) {
+#ifdef Q_OS_WIN
+    if (!window) return;
+    HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    if (!hwnd) return;
+
+    if (!m_framelessFilter) {
+        m_framelessFilter = std::make_unique<FramelessEventFilter>();
+        if (QCoreApplication::instance()) {
+            QCoreApplication::instance()->installNativeEventFilter(m_framelessFilter.get());
+        }
+    }
+    const bool changed = (m_framelessFilter->hwnd != hwnd);
+    m_framelessFilter->hwnd = hwnd;
+
+    const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const LONG_PTR want = style | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+    if (want != style) ::SetWindowLongPtrW(hwnd, GWL_STYLE, want);
+
+    const MARGINS margins{0, 0, 1, 0};
+    ::DwmExtendFrameIntoClientArea(hwnd, &margins);
+    if (changed) {
+        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+#else
+    Q_UNUSED(window);
+#endif
+}
+
+void WindowHelper::setFramelessHitTest(int titleBarHeightDip, int rightControlsWidthDip, bool dragEnabled) {
+    if (!m_framelessFilter) return;
+    m_framelessFilter->titleBarHeightDip = qMax(0, titleBarHeightDip);
+    m_framelessFilter->rightExcludeDip = qMax(0, rightControlsWidthDip);
+    m_framelessFilter->dragEnabled = dragEnabled;
+}
+
+void WindowHelper::minimizeWindow(QQuickWindow *window) const {
+    if (!window) return;
+#ifdef Q_OS_WIN
+    if (HWND hwnd = reinterpret_cast<HWND>(window->winId())) {
+        ::ShowWindow(hwnd, SW_MINIMIZE);
+        return;
+    }
+#endif
+    window->showMinimized();
+}
+
+void WindowHelper::toggleMaximize(QQuickWindow *window) const {
+    if (!window) return;
+#ifdef Q_OS_WIN
+    if (HWND hwnd = reinterpret_cast<HWND>(window->winId())) {
+        ::ShowWindow(hwnd, ::IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+        return;
+    }
+#endif
+    if (window->visibility() == QWindow::Maximized) window->showNormal();
+    else window->showMaximized();
+}
 
 void WindowHelper::applyNativeChrome(QQuickWindow *window, bool dark, bool micaEnabled) {
 #ifdef Q_OS_WIN
@@ -70,8 +229,10 @@ void WindowHelper::applyNativeChrome(QQuickWindow *window, bool dark, bool micaE
     const BOOL darkValue = dark ? TRUE : FALSE;
     const DWORD cornerRound = 2;
     const DWORD backdropType = micaEnabled ? 2 : 1;
+    const COLORREF captionColor = dark ? RGB(18, 18, 21) : RGB(245, 246, 248);
     ::DwmSetWindowAttribute(hwnd, 20, &darkValue, sizeof(darkValue));      // IMMERSIVE_DARK_MODE
     ::DwmSetWindowAttribute(hwnd, 33, &cornerRound, sizeof(cornerRound));  // WINDOW_CORNER_PREFERENCE
+    ::DwmSetWindowAttribute(hwnd, 35, &captionColor, sizeof(captionColor)); // CAPTION_COLOR (no startup flash)
     ::DwmSetWindowAttribute(hwnd, 38, &backdropType, sizeof(backdropType)); // SYSTEMBACKDROP_TYPE
 #else
     Q_UNUSED(window); Q_UNUSED(dark); Q_UNUSED(micaEnabled);
@@ -85,10 +246,11 @@ void WindowHelper::applyFrameGlow(QQuickWindow *window, const QString &glowKey, 
     DWORD colorRef = 0xFFFFFFFFu;
     const QString k = glowKey.trimmed().toLower();
     if (k == QStringLiteral("none")) colorRef = 0xFFFFFFFEu;
+    else if (k == QStringLiteral("subtle") || k == QStringLiteral("silver") || k == QStringLiteral("#8a8a86") || k == QStringLiteral("#cfd2d9") || k.isEmpty())
+        colorRef = dark ? RGB(68, 68, 78) : RGB(207, 210, 217);
     else if (k == QStringLiteral("accent") || k == QStringLiteral("blue")) colorRef = dark ? RGB(76, 141, 255) : RGB(37, 99, 235);
     else if (k == QStringLiteral("#141412")) colorRef = RGB(20, 20, 18);
     else if (k == QStringLiteral("#ffffff")) colorRef = RGB(255, 255, 255);
-    else if (k == QStringLiteral("#8a8a86") || k == QStringLiteral("subtle") || k == QStringLiteral("silver")) colorRef = RGB(138, 138, 134);
     else if (k == QStringLiteral("green")) colorRef = RGB(74, 222, 128);
     else if (k == QStringLiteral("amber")) colorRef = RGB(251, 191, 36);
     else if (k == QStringLiteral("violet")) colorRef = RGB(167, 139, 250);

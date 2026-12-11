@@ -1,21 +1,28 @@
 //! Local loopback-only HTTP API server for FontManager Qt 6 (protocol-compatible with `src-tauri/src/api.rs`).
 
+use crate::engine::format_str;
+use crate::parity::{
+    effective_face_copyright, is_expiry_past, normalize_copyright_status, parse_expiry_date,
+    rename_family_dir_state, set_pref_map_entry,
+};
 use axum::{
     extract::{DefaultBodyLimit, Path as AxPath, Query, Request, State},
     http::{HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use fontmanager_core::{
-    adobe, installer, procs, scanner,
+    adobe, copyright,
+    font_types::{FontFace, FontSource},
+    installer, procs, scanner,
     services::{self, fonts, snapshot},
-    store::{self, Store},
+    store::{self, Store, TagGroup},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex};
@@ -189,6 +196,7 @@ fn build_router(state: Arc<ApiState>) -> Router {
         .route("/api/v1/routes", get(list_routes))
         .route("/api/v1/fonts", get(list_fonts))
         .route("/api/v1/fonts/families", get(list_families))
+        .route("/api/v1/fonts/audit", get(audit_fonts))
         .route("/api/v1/fonts/activate", post(activate_fonts))
         .route("/api/v1/fonts/deactivate", post(deactivate_fonts))
         .route("/api/v1/fonts/scan", post(scan_fonts))
@@ -203,10 +211,18 @@ fn build_router(state: Arc<ApiState>) -> Router {
         .route("/api/v1/curation/favorite", put(set_favorite))
         .route("/api/v1/curation/tags", put(set_tags))
         .route("/api/v1/curation/note", put(set_note))
+        .route("/api/v1/curation/copyright", put(set_copyright))
+        .route("/api/v1/curation/collection", put(set_collection_api))
+        .route("/api/v1/curation/batch", post(batch_curate))
         .route("/api/v1/tags", get(list_tags))
+        .route("/api/v1/tags/{name}", put(update_tag).delete(delete_tag))
+        .route("/api/v1/tag-groups", get(list_tag_groups).post(create_tag_group))
+        .route("/api/v1/tag-groups/{name}", delete(delete_tag_group))
         .route("/api/v1/collections", get(list_collections))
+        .route("/api/v1/collections/{name}", delete(delete_collection_api))
         .route("/api/v1/collections/{name}/apply", post(apply_collection))
         .route("/api/v1/snapshots", get(list_snapshots).post(create_snapshot))
+        .route("/api/v1/snapshots/{name}", delete(delete_snapshot))
         .route("/api/v1/snapshots/{name}/apply", post(apply_snapshot))
         .route("/api/v1/trash", get(list_trash).delete(empty_trash))
         .route("/api/v1/trash/restore", post(restore_trash))
@@ -268,17 +284,26 @@ async fn health(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
 async fn list_routes() -> impl IntoResponse {
     const ROUTES: &[(&str, &str, &str)] = &[
         ("GET", "/api/v1/health", "探活与版本信息"), ("GET", "/api/v1/routes", "接口目录"),
-        ("GET", "/api/v1/fonts", "查询全部字面"), ("GET", "/api/v1/fonts/families", "查询字族列表"),
+        ("GET", "/api/v1/fonts", "查询全部字面（支持 q/family/license/active/limit/offset）"),
+        ("GET", "/api/v1/fonts/families", "查询字族列表"),
+        ("GET", "/api/v1/fonts/audit", "按字族分页输出版权与分类审计摘要（供 AI 整理）"),
         ("GET", "/api/v1/fonts/{family}", "查询单个字族详情"), ("POST", "/api/v1/fonts/activate", "激活字面或字族"),
         ("POST", "/api/v1/fonts/deactivate", "停用字面或字族"), ("POST", "/api/v1/fonts/scan", "触发重新扫描字库"),
         ("POST", "/api/v1/fonts/apply", "套用字体到 PS/AI/CDR"), ("GET", "/api/v1/apps/active", "检查正在运行的设计软件"),
         ("GET", "/api/v1/library", "字库路径与统计"), ("POST", "/api/v1/library/dedupe", "与系统字体去重归置"),
-        ("POST", "/api/v1/library/restore-deduped", "还原已归置的重复字体"), ("GET", "/api/v1/curation", "收藏/评分/标签/备注总览"),
+        ("POST", "/api/v1/library/restore-deduped", "还原已归置的重复字体"), ("GET", "/api/v1/curation", "收藏/评分/标签/分组/备注/版权总览"),
         ("PUT", "/api/v1/curation/rating", "设置字族评分 (0-5)"), ("PUT", "/api/v1/curation/favorite", "设置字族收藏"),
         ("PUT", "/api/v1/curation/tags", "设置字族标签"), ("PUT", "/api/v1/curation/note", "设置字族备注"),
-        ("GET", "/api/v1/tags", "所有标签"), ("GET", "/api/v1/collections", "所有分组"),
+        ("PUT", "/api/v1/curation/copyright", "标记字族版权状态与到期日期"),
+        ("PUT", "/api/v1/curation/collection", "创建或更新字体分组（replace/add/remove）"),
+        ("POST", "/api/v1/curation/batch", "批量标记版权、打标签、归分组、写备注（支持 dryRun 预览）"),
+        ("GET", "/api/v1/tags", "所有标签及颜色/分组"), ("PUT", "/api/v1/tags/{name}", "设置标签颜色/所属分组或改名"),
+        ("DELETE", "/api/v1/tags/{name}", "全局删除标签"), ("GET", "/api/v1/tag-groups", "所有标签分组"),
+        ("POST", "/api/v1/tag-groups", "创建标签分组"), ("DELETE", "/api/v1/tag-groups/{name}", "删除标签分组"),
+        ("GET", "/api/v1/collections", "所有分组"), ("DELETE", "/api/v1/collections/{name}", "删除分组"),
         ("POST", "/api/v1/collections/{name}/apply", "切换或合并启用分组"), ("GET", "/api/v1/snapshots", "所有快照"),
-        ("POST", "/api/v1/snapshots", "创建快照"), ("POST", "/api/v1/snapshots/{name}/apply", "应用快照"),
+        ("POST", "/api/v1/snapshots", "创建快照"), ("DELETE", "/api/v1/snapshots/{name}", "删除快照"),
+        ("POST", "/api/v1/snapshots/{name}/apply", "应用快照"),
         ("GET", "/api/v1/trash", "回收站列表"), ("POST", "/api/v1/trash/restore", "还原回收站条目"),
         ("DELETE", "/api/v1/trash", "清空回收站 (需开启危险操作)"), ("GET", "/api/v1/system/paths", "系统与数据目录路径"),
     ];
@@ -286,7 +311,26 @@ async fn list_routes() -> impl IntoResponse {
     Json(json!({ "ok": true, "apiVersion": API_VERSION, "routes": routes }))
 }
 
-#[derive(Deserialize)] struct FontQuery { q: Option<String>, family: Option<String>, active: Option<bool>, limit: Option<usize>, offset: Option<usize> }
+#[derive(Deserialize)]
+struct FontQuery {
+    q: Option<String>,
+    family: Option<String>,
+    license: Option<String>,
+    active: Option<bool>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
+#[derive(Deserialize)]
+struct AuditQuery {
+    q: Option<String>,
+    license: Option<String>,
+    untagged: Option<bool>,
+    source: Option<String>,
+    tag: Option<String>,
+    collection: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
 #[derive(Deserialize)] struct ToggleReq { #[serde(default)] ids: Vec<String>, #[serde(default)] families: Vec<String> }
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct ApplyFontReq { app: String, #[serde(default)] postscript_name: String, #[serde(default)] family: String, #[serde(default)] style: String }
 #[derive(Deserialize, Default)] #[serde(rename_all = "camelCase")] struct DedupeReq { #[serde(default)] dry_run: bool }
@@ -294,22 +338,139 @@ async fn list_routes() -> impl IntoResponse {
 #[derive(Deserialize)] struct FavReq { family: String, favorite: bool }
 #[derive(Deserialize)] struct TagsReq { family: String, tags: Vec<String> }
 #[derive(Deserialize)] struct NoteReq { family: String, note: String }
+#[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct CopyrightReq { family: String, status: String, #[serde(default)] expiry: Option<String> }
+#[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct CollectionReq { name: String, #[serde(default)] families: Vec<String>, #[serde(default)] mode: Option<String> }
+#[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct UpdateTagReq { #[serde(default)] color: Option<String>, #[serde(default)] group: Option<String>, #[serde(default)] new_name: Option<String> }
+#[derive(Deserialize)] struct CreateTagGroupReq { name: String, #[serde(default)] color: Option<String> }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchCurateItem {
+    family: String,
+    #[serde(default)] copyright_status: Option<String>,
+    #[serde(default)] copyright_expiry: Option<String>,
+    #[serde(default)] tags: Option<Vec<String>>,
+    #[serde(default)] tags_mode: Option<String>,
+    #[serde(default)] collections: Option<Vec<String>>,
+    #[serde(default)] collections_mode: Option<String>,
+    #[serde(default)] note: Option<String>,
+    #[serde(default)] rating: Option<u8>,
+    #[serde(default)] favorite: Option<bool>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchTagMetaItem {
+    tag: String,
+    #[serde(default)] color: Option<String>,
+    #[serde(default)] group: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchCurateReq {
+    #[serde(default)] dry_run: bool,
+    #[serde(default)] items: Vec<BatchCurateItem>,
+    #[serde(default)] tag_meta: Vec<BatchTagMetaItem>,
+}
 #[derive(Deserialize, Default)] struct ApplyModeReq { #[serde(default)] merge: bool }
-#[derive(Deserialize)] struct CreateSnapReq { name: String }
+#[derive(Deserialize)] struct CreateSnapReq { name: String, #[serde(default)] families: Vec<String> }
 #[derive(Deserialize)] struct RestoreTrashReq { id: String }
 
-async fn list_fonts(Query(p): Query<FontQuery>) -> impl IntoResponse {
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let trimmed = s.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_string();
+    }
+    let prefix: String = trimmed.chars().take(max_chars).collect();
+    format!("{prefix}…")
+}
+
+fn pref_str_map(prefs: &Value, key: &str) -> HashMap<String, String> {
+    prefs.get(key)
+        .and_then(Value::as_object)
+        .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect())
+        .unwrap_or_default()
+}
+
+fn validate_copyright_status_strict(raw: &str) -> Result<&'static str, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Ok("auto"),
+        "free" | "commercial" | "free_commercial" | "freecommercial" => Ok("free_commercial"),
+        "personal" | "free_personal" | "freepersonal" => Ok("free_personal"),
+        "paid" => Ok("paid"),
+        "timelimited" | "time_limited" => Ok("timelimited"),
+        "unknown" => Ok("unknown"),
+        other => Err(format!(
+            "无效的版权状态「{other}」：仅支持 auto / free_commercial / free_personal / paid / timelimited / unknown"
+        )),
+    }
+}
+
+fn validate_expiry_opt(expiry: Option<&str>) -> Result<Option<String>, String> {
+    match expiry {
+        None => Ok(None),
+        Some(raw) => {
+            let clean = raw.trim();
+            if clean.is_empty() {
+                Ok(Some(String::new()))
+            } else if parse_expiry_date(clean).is_some() {
+                Ok(Some(clean.to_string()))
+            } else {
+                Err(format!("到期日期「{clean}」格式无效，必须是 YYYY-MM-DD（或传空字符串清除）"))
+            }
+        }
+    }
+}
+
+fn effective_family_copyright(face: &FontFace, cpy_overrides: &HashMap<String, String>) -> (String, String, String) {
+    let auto_cls = effective_face_copyright(face);
+    let ov = cpy_overrides
+        .get(&face.family)
+        .map(|s| normalize_copyright_status(s))
+        .unwrap_or("auto");
+    let eff = if ov != "auto" { ov.to_string() } else { auto_cls.clone() };
+    (eff, auto_cls, ov.to_string())
+}
+
+fn license_matches(eff: &str, want: &str) -> bool {
+    match want {
+        "" | "all" => true,
+        "free" => eff == "free_commercial" || eff == "free_personal",
+        other => eff == other,
+    }
+}
+
+fn preferred_face_display(face: &FontFace) -> String {
+    face.localized_names
+        .iter()
+        .find(|n| n.lang.starts_with("zh") && !n.name.trim().is_empty())
+        .map(|z| z.name.clone())
+        .unwrap_or_else(|| face.family.clone())
+}
+
+async fn list_fonts(State(state): State<Arc<ApiState>>, Query(p): Query<FontQuery>) -> impl IntoResponse {
     let q = p.q.as_deref().unwrap_or("").trim().to_lowercase();
     let fam_f = p.family.as_deref().unwrap_or("").trim();
-    let matched: Vec<_> = fonts::snapshot_faces().into_iter().filter(|f| {
-        p.active.is_none_or(|a| f.active == a)
-            && (fam_f.is_empty() || f.family.eq_ignore_ascii_case(fam_f))
-            && (q.is_empty() || f.family.to_lowercase().contains(&q) || f.style.to_lowercase().contains(&q)
-                || f.postscript_name.as_deref().unwrap_or("").to_lowercase().contains(&q))
+    let lic_f = p.license.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+    let cpy_ov = state.store.0.lock().map(|st| pref_str_map(&st.prefs, "copyrightStatus")).unwrap_or_default();
+
+    let matched: Vec<_> = fonts::snapshot_faces().into_iter().filter_map(|mut f| {
+        if !p.active.is_none_or(|a| f.active == a) { return None; }
+        if !fam_f.is_empty() && !f.family.eq_ignore_ascii_case(fam_f) { return None; }
+        let (eff, _, _) = effective_family_copyright(&f, &cpy_ov);
+        if !lic_f.is_empty() && !license_matches(&eff, &lic_f) { return None; }
+        if !q.is_empty()
+            && !f.family.to_lowercase().contains(&q)
+            && !f.style.to_lowercase().contains(&q)
+            && !f.postscript_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
+            && !f.localized_names.iter().any(|n| n.name.to_lowercase().contains(&q))
+        {
+            return None;
+        }
+        f.copyright_class = Some(eff);
+        Some(f)
     }).collect();
     let total = matched.len();
     let items: Vec<_> = matched.into_iter().skip(p.offset.unwrap_or(0).min(total)).take(p.limit.unwrap_or(500).min(5000)).collect();
-    Json(json!({ "ok": true, "total": total, "items": items }))
+    Json(json!({ "ok": true, "total": total, "faces": items, "items": items }))
 }
 
 async fn list_families(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
@@ -317,22 +478,183 @@ async fn list_families(State(state): State<Arc<ApiState>>) -> impl IntoResponse 
     let favs: HashSet<String> = cur.as_ref().map(|c| c.favorites.iter().cloned().collect()).unwrap_or_default();
     let mut by_fam: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for f in &fonts::snapshot_faces() { let e = by_fam.entry(f.family.clone()).or_insert((0, 0)); e.0 += 1; if f.active { e.1 += 1; } }
+    let names: Vec<String> = by_fam.keys().cloned().collect();
     let items: Vec<Value> = by_fam.into_iter().map(|(name, (total, active))| json!({
         "family": name, "faceCount": total, "activeCount": active, "active": active > 0, "favorite": favs.contains(&name),
         "rating": cur.as_ref().and_then(|c| c.ratings.get(&name).copied()).unwrap_or(0),
         "tags": cur.as_ref().and_then(|c| c.tags.get(&name).cloned()).unwrap_or_default(),
     })).collect();
-    Json(json!({ "ok": true, "total": items.len(), "items": items }))
+    Json(json!({ "ok": true, "total": names.len(), "families": names, "items": items }))
+}
+
+async fn audit_fonts(State(state): State<Arc<ApiState>>, Query(p): Query<AuditQuery>) -> impl IntoResponse {
+    let q = p.q.as_deref().unwrap_or("").trim().to_lowercase();
+    let lic_f = p.license.as_deref().unwrap_or("all").trim().to_ascii_lowercase();
+    let src_f = p.source.as_deref().unwrap_or("all").trim().to_ascii_lowercase();
+    let tag_f = p.tag.as_deref().unwrap_or("").trim().to_string();
+    let col_f = p.collection.as_deref().unwrap_or("").trim().to_string();
+    let untagged_only = p.untagged.unwrap_or(false);
+    let limit = p.limit.unwrap_or(50).clamp(1, 200);
+    let offset = p.offset.unwrap_or(0);
+
+    let (tags_map, cols_map, favs, notes_map, ratings_map, cpy_ov, cpy_exp) = {
+        let st = state.store.0.lock().unwrap_or_else(|e| e.into_inner());
+        let ratings: HashMap<String, u8> = st.prefs.get("ratings")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+        (
+            st.tags.clone(),
+            st.collections.clone(),
+            st.favorites.clone(),
+            st.notes.clone(),
+            ratings,
+            pref_str_map(&st.prefs, "copyrightStatus"),
+            pref_str_map(&st.prefs, "copyrightExpiry"),
+        )
+    };
+
+    let mut fam_cols: HashMap<String, Vec<String>> = HashMap::new();
+    for (col_name, members) in &cols_map {
+        for fam in members {
+            fam_cols.entry(fam.clone()).or_default().push(col_name.clone());
+        }
+    }
+    for v in fam_cols.values_mut() { v.sort(); }
+
+    let mut grouped: BTreeMap<String, Vec<FontFace>> = BTreeMap::new();
+    for face in fonts::snapshot_faces() {
+        grouped.entry(face.family.clone()).or_default().push(face);
+    }
+
+    let mut rows: Vec<Value> = Vec::new();
+    for (family, faces) in grouped {
+        let primary = faces
+            .iter()
+            .find(|f| f.style.eq_ignore_ascii_case("regular") || f.weight == 400)
+            .unwrap_or(&faces[0]);
+        let display_name = preferred_face_display(primary);
+        let source = if faces.iter().all(|f| f.source == FontSource::System) { "system" } else { "user" };
+        if src_f != "all" && !src_f.is_empty() && source != src_f { continue; }
+
+        let (eff_cpy, auto_cpy, ov_cpy) = effective_family_copyright(primary, &cpy_ov);
+        if !license_matches(&eff_cpy, &lic_f) { continue; }
+
+        let fam_tags = tags_map.get(&family).cloned().unwrap_or_default();
+        if untagged_only && !fam_tags.is_empty() { continue; }
+        if !tag_f.is_empty() && !fam_tags.iter().any(|t| t.eq_ignore_ascii_case(&tag_f)) { continue; }
+
+        let my_cols = fam_cols.get(&family).cloned().unwrap_or_default();
+        if !col_f.is_empty() && !my_cols.iter().any(|c| c == &col_f) { continue; }
+
+        let foundry = primary.foundry.clone().unwrap_or_default();
+        let embedded_cpy = primary.copyright.clone().unwrap_or_default();
+        let embedded_lic = primary.license.clone().unwrap_or_default();
+        let lic_url = primary.license_url.clone().unwrap_or_default();
+        let lic_note = primary.license_note.clone().unwrap_or_default();
+
+        if !q.is_empty()
+            && !family.to_lowercase().contains(&q)
+            && !display_name.to_lowercase().contains(&q)
+            && !foundry.to_lowercase().contains(&q)
+            && !embedded_cpy.to_lowercase().contains(&q)
+            && !embedded_lic.to_lowercase().contains(&q)
+        {
+            continue;
+        }
+
+        let expiry = cpy_exp.get(&family).cloned().unwrap_or_default();
+        let expired = eff_cpy == "timelimited" && is_expiry_past(&expiry);
+        let styles: Vec<String> = faces.iter().take(8).map(|f| f.style.clone()).collect();
+        let mut formats: Vec<&str> = faces.iter().map(|f| format_str(f.format)).collect();
+        formats.sort_unstable();
+        formats.dedup();
+        let is_variable = faces.iter().any(|f| !f.axes.is_empty());
+        let mut scripts: Vec<String> = faces.iter().flat_map(|f| f.scripts.iter().cloned()).collect();
+        scripts.sort();
+        scripts.dedup();
+        let note = notes_map.get(&family).map(|n| truncate_chars(n, 160)).unwrap_or_default();
+
+        rows.push(json!({
+            "family": family,
+            "displayName": display_name,
+            "source": source,
+            "faceCount": faces.len(),
+            "styles": styles,
+            "formats": formats,
+            "isVariable": is_variable,
+            "foundry": foundry,
+            "copyrightClass": eff_cpy,
+            "autoCopyrightClass": auto_cpy,
+            "copyrightOverride": ov_cpy,
+            "copyrightExpiry": expiry,
+            "copyrightExpired": expired,
+            "copyright": truncate_chars(&embedded_cpy, 240),
+            "license": truncate_chars(&embedded_lic, 240),
+            "licenseUrl": lic_url,
+            "licenseNote": truncate_chars(&lic_note, 160),
+            "scripts": scripts,
+            "tags": fam_tags,
+            "collections": my_cols,
+            "rating": ratings_map.get(&family).copied().unwrap_or(0),
+            "favorite": favs.contains(&family),
+            "note": note,
+        }));
+    }
+
+    let total = rows.len();
+    let page: Vec<Value> = rows.into_iter().skip(offset.min(total)).take(limit).collect();
+    let has_more = total > offset + page.len();
+    let mut body = json!({
+        "ok": true,
+        "total": total,
+        "count": page.len(),
+        "offset": offset,
+        "limit": limit,
+        "hasMore": has_more,
+        "items": page,
+    });
+    if has_more {
+        body["nextOffset"] = json!(offset + page.len());
+    }
+    Json(body)
 }
 
 async fn font_detail(State(state): State<Arc<ApiState>>, AxPath(family): AxPath<String>) -> Response {
     let faces: Vec<_> = fonts::snapshot_faces().into_iter().filter(|f| f.family == family).collect();
     if faces.is_empty() { return err_resp(StatusCode::NOT_FOUND, format!("找不到字族：{family}")); }
-    let curation = services::curation::get(&state.store).ok().map(|c| json!({
-        "favorite": c.favorites.iter().any(|x| x == &family), "rating": c.ratings.get(&family).copied().unwrap_or(0),
-        "tags": c.tags.get(&family).cloned().unwrap_or_default(), "note": c.notes.get(&family).cloned().unwrap_or_default(),
-    })).unwrap_or(json!({}));
-    Json(json!({ "ok": true, "family": family, "faces": faces, "curation": curation })).into_response()
+    let primary = faces.iter().find(|f| f.style.eq_ignore_ascii_case("regular") || f.weight == 400).unwrap_or(&faces[0]);
+    let (curation, copyright_info) = {
+        let st = state.store.0.lock().unwrap_or_else(|e| e.into_inner());
+        let cpy_ov = pref_str_map(&st.prefs, "copyrightStatus");
+        let cpy_exp = pref_str_map(&st.prefs, "copyrightExpiry");
+        let (eff_cpy, auto_cpy, ov_cpy) = effective_family_copyright(primary, &cpy_ov);
+        let expiry = cpy_exp.get(&family).cloned().unwrap_or_default();
+        let expired = eff_cpy == "timelimited" && is_expiry_past(&expiry);
+        let rating = st.prefs.get("ratings").and_then(|v| v.get(&family)).and_then(Value::as_u64).map(|v| v.min(5) as u8).unwrap_or(0);
+        let mut collections: Vec<String> = st.collections.iter().filter(|(_, v)| v.iter().any(|x| x == &family)).map(|(k, _)| k.clone()).collect();
+        collections.sort();
+        let cur = json!({
+            "favorite": st.favorites.contains(&family),
+            "rating": rating,
+            "tags": st.tags.get(&family).cloned().unwrap_or_default(),
+            "collections": collections,
+            "note": st.notes.get(&family).cloned().unwrap_or_default(),
+        });
+        let cpy = json!({
+            "copyrightClass": eff_cpy,
+            "autoCopyrightClass": auto_cpy,
+            "copyrightOverride": ov_cpy,
+            "copyrightExpiry": expiry,
+            "copyrightExpired": expired,
+            "foundry": primary.foundry.clone().unwrap_or_default(),
+            "copyright": primary.copyright.clone().unwrap_or_default(),
+            "license": primary.license.clone().unwrap_or_default(),
+            "licenseUrl": primary.license_url.clone().unwrap_or_default(),
+            "licenseNote": primary.license_note.clone().unwrap_or_default(),
+        });
+        (cur, cpy)
+    };
+    Json(json!({ "ok": true, "family": family, "faces": faces, "curation": curation, "copyright": copyright_info })).into_response()
 }
 
 async fn activate_fonts(State(s): State<Arc<ApiState>>, Json(b): Json<ToggleReq>) -> Response { toggle_fonts_impl(s, b, true).await }
@@ -347,7 +669,7 @@ async fn toggle_fonts_impl(state: Arc<ApiState>, body: ToggleReq, active: bool) 
     if paths.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "未匹配到任何字体文件"); }
     let store = state.store.clone();
     match run_blocking(move || fonts::set_paths_active(&store, &paths, active)).await {
-        Ok(rep) => { mark_dirty(&state); Json(json!({ "ok": true, "changed": rep.faces, "skippedSystem": rep.skipped_system, "active": active })).into_response() }
+        Ok(rep) => { mark_dirty(&state); Json(json!({ "ok": true, "faces": rep.faces, "changed": rep.faces, "skippedSystem": rep.skipped_system, "active": active })).into_response() }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
@@ -396,7 +718,28 @@ async fn library_restore_deduped(State(state): State<Arc<ApiState>>) -> Response
 
 async fn get_curation(State(state): State<Arc<ApiState>>) -> Response {
     match services::curation::get(&state.store) {
-        Ok(c) => Json(json!({ "ok": true, "favorites": c.favorites, "ratings": c.ratings, "tags": c.tags, "collections": c.collections, "notes": c.notes })).into_response(),
+        Ok(c) => {
+            let (tag_meta, tag_groups, cpy_status, cpy_expiry) = state.store.0.lock()
+                .map(|st| (
+                    st.tag_meta.clone(),
+                    st.tag_groups.clone(),
+                    pref_str_map(&st.prefs, "copyrightStatus"),
+                    pref_str_map(&st.prefs, "copyrightExpiry"),
+                ))
+                .unwrap_or_default();
+            Json(json!({
+                "ok": true,
+                "favorites": c.favorites,
+                "ratings": c.ratings,
+                "tags": c.tags,
+                "tagMeta": tag_meta,
+                "tagGroups": tag_groups,
+                "collections": c.collections,
+                "notes": c.notes,
+                "copyrightStatus": cpy_status,
+                "copyrightExpiry": cpy_expiry,
+            })).into_response()
+        }
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -426,10 +769,451 @@ async fn set_note(State(s): State<Arc<ApiState>>, Json(b): Json<NoteReq>) -> Res
     }
 }
 
+async fn set_copyright(State(s): State<Arc<ApiState>>, Json(b): Json<CopyrightReq>) -> Response {
+    let fam = b.family.trim().to_string();
+    if fam.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "family 不能为空"); }
+    let norm = match validate_copyright_status_strict(&b.status) { Ok(v) => v, Err(e) => return err_resp(StatusCode::BAD_REQUEST, e) };
+    let expiry_opt = match validate_expiry_opt(b.expiry.as_deref()) { Ok(v) => v, Err(e) => return err_resp(StatusCode::BAD_REQUEST, e) };
+
+    let store = s.store.clone();
+    let fam_clone = fam.clone();
+    let res = run_blocking(move || -> Result<(String, String, bool), String> {
+        let mut st = store.0.lock().map_err(|e| e.to_string())?;
+        set_pref_map_entry(&mut st, "copyrightStatus", &fam_clone, (norm != "auto").then_some(norm));
+        if let Some(ref exp) = expiry_opt {
+            set_pref_map_entry(&mut st, "copyrightExpiry", &fam_clone, (!exp.is_empty()).then_some(exp.as_str()));
+        } else if norm == "auto" {
+            set_pref_map_entry(&mut st, "copyrightExpiry", &fam_clone, None);
+        }
+        let library = scanner::effective_managed_dir(st.active_library_dir());
+        let mut renamed = 0usize;
+        for dir in copyright::family_dirs_for(&library, &fam_clone) {
+            let class = copyright::class_from_status(norm).unwrap_or_else(|| copyright::classify_dir(&dir));
+            let target = dir.parent().unwrap_or(library.as_path()).join(copyright::family_dir_name(&fam_clone, class));
+            if target != dir && rename_family_dir_state(&mut st, &dir, &target).is_ok() { renamed += 1; }
+        }
+        if renamed > 0 { installer::refresh_system_font_cache(); }
+        store::save(&st)?;
+        let cur_exp = st.prefs.get("copyrightExpiry").and_then(|v| v.get(&fam_clone)).and_then(Value::as_str).unwrap_or("").to_string();
+        let expired = norm == "timelimited" && is_expiry_past(&cur_exp);
+        Ok((norm.to_string(), cur_exp, expired))
+    }).await;
+
+    match res {
+        Ok((ov, exp, expired)) => {
+            mark_dirty(&s);
+            Json(json!({ "ok": true, "family": fam, "copyrightOverride": ov, "copyrightExpiry": exp, "copyrightExpired": expired })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn set_collection_api(State(s): State<Arc<ApiState>>, Json(b): Json<CollectionReq>) -> Response {
+    let name = b.name.trim().to_string();
+    if name.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "分组名不能为空"); }
+    let mode = b.mode.as_deref().unwrap_or("replace").trim().to_ascii_lowercase();
+    let cleaned: Vec<String> = b.families.into_iter().map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+
+    let res = match mode.as_str() {
+        "replace" => services::curation::set_collection(&s.store, &name, &cleaned).map(|()| {
+            s.store.0.lock().ok().and_then(|st| st.collections.get(&name).cloned()).unwrap_or_default()
+        }),
+        "add" => (|| -> Result<Vec<String>, String> {
+            let mut st = s.store.0.lock().map_err(|e| e.to_string())?;
+            let entry = st.collections.entry(name.clone()).or_default();
+            for f in cleaned { if !entry.contains(&f) { entry.push(f); } }
+            let out = entry.clone();
+            store::save(&st)?;
+            Ok(out)
+        })(),
+        "remove" => (|| -> Result<Vec<String>, String> {
+            let remove_set: HashSet<String> = cleaned.into_iter().collect();
+            let mut st = s.store.0.lock().map_err(|e| e.to_string())?;
+            let out = if let Some(entry) = st.collections.get_mut(&name) {
+                entry.retain(|f| !remove_set.contains(f));
+                entry.clone()
+            } else {
+                return Err(format!("没有名为「{name}」的分组"));
+            };
+            store::save(&st)?;
+            Ok(out)
+        })(),
+        other => return err_resp(StatusCode::BAD_REQUEST, format!("不支持的 mode「{other}」，仅支持 replace / add / remove")),
+    };
+
+    match res {
+        Ok(members) => { mark_dirty(&s); Json(json!({ "ok": true, "name": name, "mode": mode, "count": members.len(), "families": members })).into_response() }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn delete_collection_api(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+    match services::curation::delete_collection(&s.store, name.trim()) {
+        Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "name": name.trim() })).into_response() }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn update_tag(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>, Json(b): Json<UpdateTagReq>) -> Response {
+    let mut tag = name.trim().to_string();
+    if tag.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "标签名不能为空"); }
+    let color_opt = if let Some(ref raw) = b.color {
+        let opt = (!raw.trim().is_empty()).then(|| raw.trim().to_ascii_lowercase());
+        if let Err(e) = store::validate_tag_color(&opt) { return err_resp(StatusCode::BAD_REQUEST, e); }
+        Some(opt)
+    } else { None };
+    let new_name_opt = if let Some(ref raw) = b.new_name {
+        match store::validate_tag_name(raw) { Ok(v) => Some(v), Err(e) => return err_resp(StatusCode::BAD_REQUEST, e) }
+    } else { None };
+
+    let res = (|| -> Result<String, String> {
+        let mut st = s.store.0.lock().map_err(|e| e.to_string())?;
+        if let Some(new_name) = new_name_opt {
+            if new_name != tag {
+                store::rename_tag_in_state(&mut st, &tag, &new_name);
+                tag = new_name;
+            }
+        }
+        if let Some(opt_c) = color_opt {
+            st.tag_meta.entry(tag.clone()).or_default().color = opt_c;
+        }
+        if let Some(ref grp_raw) = b.group {
+            let g = grp_raw.trim().to_string();
+            if !g.is_empty() {
+                store::validate_group_name(&g)?;
+                if !st.tag_groups.iter().any(|x| x.name == g) {
+                    st.tag_groups.push(TagGroup { name: g.clone(), color: None });
+                }
+            }
+            st.tag_meta.entry(tag.clone()).or_default().group = (!g.is_empty()).then_some(g);
+        }
+        store::normalize_tags(&mut st);
+        store::save(&st)?;
+        Ok(tag)
+    })();
+
+    match res {
+        Ok(final_name) => { mark_dirty(&s); Json(json!({ "ok": true, "name": final_name })).into_response() }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn delete_tag(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+    let clean = name.trim().to_string();
+    if clean.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "标签名不能为空"); }
+    let res = (|| -> Result<usize, String> {
+        let mut st = s.store.0.lock().map_err(|e| e.to_string())?;
+        let removed = store::delete_tag_in_state(&mut st, &clean);
+        store::save(&st)?;
+        Ok(removed)
+    })();
+    match res {
+        Ok(removed) => { mark_dirty(&s); Json(json!({ "ok": true, "name": clean, "removed": removed })).into_response() }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn list_tag_groups(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    let items: Vec<Value> = state.store.0.lock()
+        .map(|st| st.tag_groups.iter().map(|g| json!({ "name": g.name, "color": g.color })).collect())
+        .unwrap_or_default();
+    Json(json!({ "ok": true, "items": items }))
+}
+
+async fn create_tag_group(State(s): State<Arc<ApiState>>, Json(b): Json<CreateTagGroupReq>) -> Response {
+    let clean = match store::validate_group_name(&b.name) { Ok(v) => v, Err(e) => return err_resp(StatusCode::BAD_REQUEST, e) };
+    let color_opt = b.color.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(str::to_ascii_lowercase);
+    if let Err(e) = store::validate_tag_color(&color_opt) { return err_resp(StatusCode::BAD_REQUEST, e); }
+    let res = (|| -> Result<(), String> {
+        let mut st = s.store.0.lock().map_err(|e| e.to_string())?;
+        if let Some(existing) = st.tag_groups.iter_mut().find(|g| g.name == clean) {
+            if color_opt.is_some() { existing.color = color_opt; }
+        } else {
+            st.tag_groups.push(TagGroup { name: clean.clone(), color: color_opt });
+        }
+        store::save(&st)
+    })();
+    match res {
+        Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "name": clean })).into_response() }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn delete_tag_group(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+    let clean = name.trim().to_string();
+    let res = (|| -> Result<usize, String> {
+        let mut st = s.store.0.lock().map_err(|e| e.to_string())?;
+        let freed = store::ungroup_in_state(&mut st, &clean);
+        st.tag_groups.retain(|g| g.name != clean);
+        store::save(&st)?;
+        Ok(freed)
+    })();
+    match res {
+        Ok(freed) => { mark_dirty(&s); Json(json!({ "ok": true, "name": clean, "freedTags": freed })).into_response() }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn batch_curate(State(s): State<Arc<ApiState>>, Json(b): Json<BatchCurateReq>) -> Response {
+    if b.items.is_empty() && b.tag_meta.is_empty() {
+        return err_resp(StatusCode::BAD_REQUEST, "items 与 tagMeta 不能同时为空");
+    }
+    if b.items.len() > 500 {
+        return err_resp(StatusCode::BAD_REQUEST, format!("单次批量最多处理 500 个字族（收到 {}），请分批提交", b.items.len()));
+    }
+
+    // Pre-validate all payload fields before touching any state.
+    let mut validated_items = Vec::with_capacity(b.items.len());
+    for (idx, it) in b.items.iter().enumerate() {
+        let fam = it.family.trim().to_string();
+        if fam.is_empty() { return err_resp(StatusCode::BAD_REQUEST, format!("items[{idx}].family 不能为空")); }
+        let cpy = match it.copyright_status.as_deref() {
+            Some(raw) => Some(match validate_copyright_status_strict(raw) { Ok(v) => v, Err(e) => return err_resp(StatusCode::BAD_REQUEST, format!("items[{idx}] ({fam}): {e}")) }),
+            None => None,
+        };
+        let exp = match validate_expiry_opt(it.copyright_expiry.as_deref()) {
+            Ok(v) => v,
+            Err(e) => return err_resp(StatusCode::BAD_REQUEST, format!("items[{idx}] ({fam}): {e}")),
+        };
+        let tags_mode = it.tags_mode.as_deref().unwrap_or("merge").trim().to_ascii_lowercase();
+        if !matches!(tags_mode.as_str(), "merge" | "replace" | "remove") {
+            return err_resp(StatusCode::BAD_REQUEST, format!("items[{idx}] ({fam}): tagsMode 仅支持 merge / replace / remove"));
+        }
+        let cols_mode = it.collections_mode.as_deref().unwrap_or("add").trim().to_ascii_lowercase();
+        if !matches!(cols_mode.as_str(), "add" | "remove") {
+            return err_resp(StatusCode::BAD_REQUEST, format!("items[{idx}] ({fam}): collectionsMode 仅支持 add / remove"));
+        }
+        if let Some(r) = it.rating {
+            if r > 5 { return err_resp(StatusCode::BAD_REQUEST, format!("items[{idx}] ({fam}): rating 必须在 0..5")); }
+        }
+        let clean_tags: Option<Vec<String>> = if let Some(ref ts) = it.tags {
+            let mut out = Vec::new();
+            for raw_t in ts {
+                let t = raw_t.trim();
+                if t.is_empty() { continue; }
+                match store::validate_tag_name(t) {
+                    Ok(v) => { if !out.contains(&v) { out.push(v); } }
+                    Err(e) => return err_resp(StatusCode::BAD_REQUEST, format!("items[{idx}] ({fam}) 标签「{t}」无效：{e}")),
+                }
+            }
+            Some(out)
+        } else { None };
+        let clean_cols: Option<Vec<String>> = it.collections.as_ref().map(|cs| {
+            let mut out = Vec::new();
+            for c in cs { let t = c.trim(); if !t.is_empty() && !out.iter().any(|x| x == t) { out.push(t.to_string()); } }
+            out
+        });
+        validated_items.push((fam, cpy, exp, clean_tags, tags_mode, clean_cols, cols_mode, it.note.clone(), it.rating, it.favorite));
+    }
+
+    let mut validated_tag_meta = Vec::with_capacity(b.tag_meta.len());
+    for (idx, tm) in b.tag_meta.iter().enumerate() {
+        let tag = match store::validate_tag_name(&tm.tag) {
+            Ok(v) => v,
+            Err(e) => return err_resp(StatusCode::BAD_REQUEST, format!("tagMeta[{idx}].tag 无效：{e}")),
+        };
+        let color = if let Some(ref c) = tm.color {
+            let opt = (!c.trim().is_empty()).then(|| c.trim().to_ascii_lowercase());
+            if let Err(e) = store::validate_tag_color(&opt) {
+                return err_resp(StatusCode::BAD_REQUEST, format!("tagMeta[{idx}] ({tag}): {e}"));
+            }
+            Some(opt)
+        } else { None };
+        let group = if let Some(ref g) = tm.group {
+            let clean = g.trim().to_string();
+            if !clean.is_empty() {
+                if let Err(e) = store::validate_group_name(&clean) {
+                    return err_resp(StatusCode::BAD_REQUEST, format!("tagMeta[{idx}] ({tag}): {e}"));
+                }
+            }
+            Some(clean)
+        } else { None };
+        validated_tag_meta.push((tag, color, group));
+    }
+
+    let known_families: HashSet<String> = fonts::snapshot_faces().into_iter().map(|f| f.family).collect();
+    let dry_run = b.dry_run;
+    let store = s.store.clone();
+
+    let res = run_blocking(move || -> Result<Value, String> {
+        let mut skipped_unknown: Vec<String> = Vec::new();
+        let mut updated_families = 0usize;
+        let mut copyright_updated = 0usize;
+        let mut tags_updated = 0usize;
+        let mut collections_updated = 0usize;
+        let mut notes_updated = 0usize;
+        let mut ratings_updated = 0usize;
+        let mut favorites_updated = 0usize;
+        let mut dirs_renamed = 0usize;
+
+        let mut st = store.0.lock().map_err(|e| e.to_string())?;
+        let library = scanner::effective_managed_dir(st.active_library_dir());
+
+        for (fam, cpy, exp, tags, tags_mode, cols, cols_mode, note, rating, favorite) in validated_items {
+            if !known_families.is_empty() && !known_families.contains(&fam) {
+                skipped_unknown.push(fam);
+                continue;
+            }
+            let mut touched = false;
+            if let Some(norm) = cpy {
+                copyright_updated += 1;
+                touched = true;
+                if !dry_run {
+                    set_pref_map_entry(&mut st, "copyrightStatus", &fam, (norm != "auto").then_some(norm));
+                    if let Some(ref e) = exp {
+                        set_pref_map_entry(&mut st, "copyrightExpiry", &fam, (!e.is_empty()).then_some(e.as_str()));
+                    } else if norm == "auto" {
+                        set_pref_map_entry(&mut st, "copyrightExpiry", &fam, None);
+                    }
+                    for dir in copyright::family_dirs_for(&library, &fam) {
+                        let class = copyright::class_from_status(norm).unwrap_or_else(|| copyright::classify_dir(&dir));
+                        let target = dir.parent().unwrap_or(library.as_path()).join(copyright::family_dir_name(&fam, class));
+                        if target != dir && rename_family_dir_state(&mut st, &dir, &target).is_ok() { dirs_renamed += 1; }
+                    }
+                }
+            } else if let Some(ref e) = exp {
+                copyright_updated += 1;
+                touched = true;
+                if !dry_run {
+                    set_pref_map_entry(&mut st, "copyrightExpiry", &fam, (!e.is_empty()).then_some(e.as_str()));
+                }
+            }
+
+            if let Some(ts) = tags {
+                tags_updated += 1;
+                touched = true;
+                if !dry_run {
+                    match tags_mode.as_str() {
+                        "replace" => {
+                            if ts.is_empty() { st.tags.remove(&fam); } else { st.tags.insert(fam.clone(), ts); }
+                        }
+                        "remove" => {
+                            let rem: HashSet<String> = ts.into_iter().collect();
+                            if let Some(cur) = st.tags.get_mut(&fam) {
+                                cur.retain(|t| !rem.contains(t));
+                                if cur.is_empty() { st.tags.remove(&fam); }
+                            }
+                        }
+                        _ => {
+                            let cur = st.tags.entry(fam.clone()).or_default();
+                            for t in ts { if !cur.contains(&t) { cur.push(t); } }
+                            if cur.is_empty() { st.tags.remove(&fam); }
+                        }
+                    }
+                }
+            }
+
+            if let Some(cs) = cols {
+                collections_updated += 1;
+                touched = true;
+                if !dry_run {
+                    for col_name in cs {
+                        if cols_mode == "remove" {
+                            if let Some(list) = st.collections.get_mut(&col_name) { list.retain(|f| f != &fam); }
+                        } else {
+                            let list = st.collections.entry(col_name).or_default();
+                            if !list.contains(&fam) { list.push(fam.clone()); }
+                        }
+                    }
+                }
+            }
+
+            if let Some(n) = note {
+                notes_updated += 1;
+                touched = true;
+                if !dry_run {
+                    if n.trim().is_empty() { st.notes.remove(&fam); } else { st.notes.insert(fam.clone(), n); }
+                }
+            }
+
+            if let Some(stars) = rating {
+                ratings_updated += 1;
+                touched = true;
+                if !dry_run {
+                    ensure_prefs_object(&mut st.prefs);
+                    let r_val = st.prefs.as_object_mut().unwrap().entry("ratings".to_string()).or_insert_with(|| json!({}));
+                    if !r_val.is_object() { *r_val = json!({}); }
+                    if let Some(obj) = r_val.as_object_mut() {
+                        if (1..=5).contains(&stars) {
+                            obj.insert(fam.clone(), json!(stars));
+                            st.favorites.insert(fam.clone());
+                        } else {
+                            obj.remove(&fam);
+                        }
+                    }
+                }
+            }
+
+            if let Some(fav) = favorite {
+                favorites_updated += 1;
+                touched = true;
+                if !dry_run {
+                    if fav { st.favorites.insert(fam.clone()); } else { st.favorites.remove(&fam); }
+                }
+            }
+
+            if touched { updated_families += 1; }
+        }
+
+        let tag_meta_updated = validated_tag_meta.len();
+        if !dry_run {
+            for (tag, color, group) in validated_tag_meta {
+                if let Some(opt_c) = color { st.tag_meta.entry(tag.clone()).or_default().color = opt_c; }
+                if let Some(g) = group {
+                    if !g.is_empty() && !st.tag_groups.iter().any(|x| x.name == g) {
+                        st.tag_groups.push(TagGroup { name: g.clone(), color: None });
+                    }
+                    st.tag_meta.entry(tag.clone()).or_default().group = (!g.is_empty()).then_some(g);
+                }
+            }
+            store::normalize_tags(&mut st);
+            if dirs_renamed > 0 { installer::refresh_system_font_cache(); }
+            store::save(&st)?;
+        }
+
+        Ok(json!({
+            "ok": true,
+            "dryRun": dry_run,
+            "updatedFamilies": updated_families,
+            "copyrightUpdated": copyright_updated,
+            "tagsUpdated": tags_updated,
+            "collectionsUpdated": collections_updated,
+            "notesUpdated": notes_updated,
+            "ratingsUpdated": ratings_updated,
+            "favoritesUpdated": favorites_updated,
+            "tagMetaUpdated": tag_meta_updated,
+            "dirsRenamed": dirs_renamed,
+            "skippedUnknownFamilies": skipped_unknown,
+        }))
+    }).await;
+
+    match res {
+        Ok(val) => {
+            if !dry_run { mark_dirty(&s); }
+            Json(val).into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
 async fn list_tags(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let mut counts: BTreeMap<String, usize> = Default::default();
-    if let Ok(st) = state.store.0.lock() { for l in st.tags.values() { for t in l { *counts.entry(t.clone()).or_insert(0) += 1; } } }
-    Json(json!({ "ok": true, "items": counts.into_iter().map(|(name, count)| json!({ "name": name, "count": count })).collect::<Vec<_>>() }))
+    let (meta, groups) = if let Ok(st) = state.store.0.lock() {
+        for l in st.tags.values() { for t in l { *counts.entry(t.clone()).or_insert(0) += 1; } }
+        (st.tag_meta.clone(), st.tag_groups.clone())
+    } else {
+        (HashMap::new(), Vec::new())
+    };
+    let items: Vec<Value> = counts.into_iter().map(|(name, count)| {
+        let tm = meta.get(&name);
+        json!({
+            "name": name,
+            "count": count,
+            "color": tm.and_then(|m| m.color.clone()),
+            "group": tm.and_then(|m| m.group.clone()),
+        })
+    }).collect();
+    Json(json!({ "ok": true, "items": items, "tagGroups": groups }))
 }
 async fn list_collections(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let items: Vec<Value> = state.store.0.lock().map(|st| st.collections.iter().map(|(n, f)| json!({ "name": n, "families": f, "count": f.len() })).collect()).unwrap_or_default();
@@ -441,13 +1225,31 @@ async fn apply_collection(State(state): State<Arc<ApiState>>, AxPath(name): AxPa
     apply_report_resp(&state, run_blocking(move || snapshot::apply_collection(&store, &name, mode)).await)
 }
 async fn list_snapshots(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let items: Vec<Value> = state.store.0.lock().map(|st| st.snapshots.iter().map(|s| json!({ "name": s.name, "createdAt": s.created_at, "count": s.entries.len() })).collect()).unwrap_or_default();
-    Json(json!({ "ok": true, "items": items }))
+    let (snaps, items) = state.store.0.lock().map(|st| {
+        let s = st.snapshots.clone();
+        let i: Vec<Value> = s.iter().map(|x| json!({ "name": x.name, "createdAt": x.created_at, "count": x.entries.len() })).collect();
+        (s, i)
+    }).unwrap_or_default();
+    Json(json!({ "ok": true, "snapshots": snaps, "items": items }))
 }
 async fn create_snapshot(State(state): State<Arc<ApiState>>, Json(body): Json<CreateSnapReq>) -> Response {
     let (store, name) = (state.store.clone(), body.name.clone());
-    match run_blocking(move || snapshot::create(&store, &name, None)).await {
-        Ok(list) => { mark_dirty(&state); let count = list.iter().find(|s| s.name == body.name).map(|s| s.entries.len()).unwrap_or(0); Json(json!({ "ok": true, "name": body.name, "count": count })).into_response() }
+    let fams_opt = (!body.families.is_empty()).then_some(body.families);
+    match run_blocking(move || snapshot::create(&store, &name, fams_opt.as_deref())).await {
+        Ok(list) => {
+            mark_dirty(&state);
+            let count = list.iter().find(|s| s.name == body.name).map(|s| s.entries.len()).unwrap_or(0);
+            Json(json!({ "ok": true, "name": body.name, "count": count, "snapshots": list })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+async fn delete_snapshot(State(state): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+    let store = state.store.clone();
+    let target = name.trim().to_string();
+    let target_clone = target.clone();
+    match run_blocking(move || snapshot::remove(&store, &target_clone)).await {
+        Ok(()) => { mark_dirty(&state); Json(json!({ "ok": true, "name": target })).into_response() }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }

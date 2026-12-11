@@ -212,16 +212,27 @@ test("collectFamilies 跨页按字族去重", () => {
   assert.deepEqual(acc, ["A", "B", "C"]);
 });
 
-test("tools/list 暴露 17 个工具，含 delete_snapshot / uninstall_plugin / list_curation", () => {
+test("tools/list 暴露 23 个工具，含 delete_snapshot / uninstall_plugin / list_curation 及 1.7.0 整理工具", () => {
   const names = toolNames();
-  assert.equal(names.length, 17);
+  assert.equal(names.length, 23);
   assert.ok(names.includes("delete_snapshot"));
   assert.ok(names.includes("uninstall_plugin"), "卸载插件是第三轮新增的第 16 个工具");
   assert.ok(
     names.indexOf("list_curation") === names.indexOf("rate_font") + 1,
     "list_curation 是 1.6.0 新增的第 17 个工具，紧跟在 rate_font 之后"
   );
-  for (const n of ["list_fonts", "activate_fonts", "deactivate_fonts", "rate_font"]) {
+  for (const n of [
+    "list_fonts",
+    "activate_fonts",
+    "deactivate_fonts",
+    "rate_font",
+    "inspect_fonts",
+    "set_copyright",
+    "set_tags",
+    "manage_collection",
+    "set_note",
+    "batch_curate",
+  ]) {
     assert.ok(names.includes(n), n);
   }
 });
@@ -1081,8 +1092,8 @@ test("N3d. list_families: full:true 回全集，并在 note 里说明体积代�
   }
 });
 
-test("N3e. list_families 的 inputSchema 与工具数：四个新参数都在，工具数 17（1.6.0 加了 list_curation）", () => {
-  assert.equal(toolNames().length, 17, "1.6.0 补了 list_curation（第 17 个）");
+test("N3e. list_families 的 inputSchema 与工具数：四个新参数都在，工具数 23（1.7.0 补齐版权与分类工具）", () => {
+  assert.equal(toolNames().length, 23, "1.7.0 新增 6 个版权与分类整理工具（共 23 个）");
   const tool = TOOLS.find((t) => t.name === "list_families");
   assert.ok(tool, "list_families 必须还在");
   const props = Object.keys(tool.inputSchema.properties ?? {}).sort();
@@ -2155,5 +2166,141 @@ test("D2/D3. 宽容布尔与数字字符串写进 schema 描述，且行为与�
     assert.equal(s2.calls.length, 0);
   } finally {
     s2.restore();
+  }
+});
+
+// ═══════════ 1.7.0：AI 版权标记与批量分类整理工具 ═══════════
+
+test("1.7.0 inspect_fonts: 透传筛选参数到 /fonts/audit 并校验非法值", async () => {
+  const s = stubFetch([
+    () =>
+      json({
+        ok: true,
+        total: 1,
+        count: 1,
+        offset: 0,
+        limit: 40,
+        hasMore: false,
+        items: [{ family: "思源黑体", copyrightClass: "unknown", tags: [] }],
+      }),
+  ]);
+  try {
+    const out = await runTool("inspect_fonts", {
+      license: "unknown",
+      untagged: "yes",
+      source: "user",
+      query: "思源",
+      limit: "25",
+    });
+    assert.equal(s.calls.length, 1);
+    assert.ok(s.calls[0].url.includes("/fonts/audit?"));
+    assert.ok(s.calls[0].url.includes("license=unknown"));
+    assert.ok(s.calls[0].url.includes("untagged=true"));
+    assert.ok(s.calls[0].url.includes("source=user"));
+    assert.ok(s.calls[0].url.includes("limit=25"));
+    assert.equal(out.items[0].family, "思源黑体");
+    await assert.rejects(() => runTool("inspect_fonts", { license: "bad_val" }), /license/);
+    await assert.rejects(() => runTool("inspect_fonts", { source: "cloud" }), /source/);
+  } finally {
+    s.restore();
+  }
+});
+
+test("1.7.0 set_copyright: 拒绝模糊的 free 和非法日期，校验字族存在后写 /curation/copyright", async () => {
+  const s = stubFetchByUrl((url, c) => {
+    if (url.includes("/fonts?family=")) return json({ total: 1, faces: [{ family: "思源黑体" }] });
+    if (url.endsWith("/curation/copyright") && c.method === "PUT") {
+      return json({ ok: true, family: "思源黑体", copyrightOverride: "free_commercial", copyrightExpiry: "" });
+    }
+    return json({ ok: false }, 404);
+  });
+  try {
+    await assert.rejects(() => runTool("set_copyright", { family: "思源黑体", status: "free" }), /free_commercial/);
+    await assert.rejects(
+      () => runTool("set_copyright", { family: "思源黑体", status: "timelimited", expiry: "2026-02-30" }),
+      /日历日期/
+    );
+    assert.equal(s.calls.length, 0, "参数校验失败不应发请求");
+
+    const out = await runTool("set_copyright", {
+      family: "思源黑体",
+      status: "free_commercial",
+      expiry: "",
+    });
+    assert.equal(out.ok, true);
+    assert.equal(s.calls[1].method, "PUT");
+    assert.deepEqual(s.calls[1].body, {
+      family: "思源黑体",
+      status: "free_commercial",
+      expiry: "",
+    });
+  } finally {
+    s.restore();
+  }
+});
+
+test("1.7.0 set_tags / manage_collection / set_note / batch_curate 正常调用与校验", async () => {
+  const s = stubFetchByUrl((url, c) => {
+    if (url.includes("/fonts?family=")) return json({ total: 1, faces: [{ family: "思源黑体" }] });
+    if (url.endsWith("/curation/batch") && c.method === "POST") {
+      return json({ ok: true, dryRun: Boolean((c.body as any)?.dryRun), updatedFamilies: 1 });
+    }
+    if (url.endsWith("/curation/tags") && c.method === "PUT") {
+      return json({ ok: true, family: "思源黑体", tags: [] });
+    }
+    if (url.endsWith("/curation/collection") && c.method === "PUT") {
+      return json({ ok: true, name: "商用黑体", count: 1, families: ["思源黑体"] });
+    }
+    if (url.endsWith("/curation/note") && c.method === "PUT") {
+      return json({ ok: true, family: "思源黑体", note: "OFL-1.1" });
+    }
+    return json({ ok: true, items: [] });
+  });
+  try {
+    // set_tags 默认 merge 走 /curation/batch 避免抹掉已有标签
+    await runTool("set_tags", { family: "思源黑体", tags: ["无衬线", "中文"] });
+    assert.equal(s.calls[1].method, "POST");
+    assert.ok(s.calls[1].url.endsWith("/curation/batch"));
+
+    // set_tags replace + [] 允许清空
+    await runTool("set_tags", { family: "思源黑体", tags: [], mode: "replace" });
+    assert.ok(s.calls[3].url.endsWith("/curation/tags"));
+
+    // manage_collection add
+    const colOut = await runTool("manage_collection", {
+      action: "add",
+      name: "商用黑体",
+      families: ["思源黑体"],
+    });
+    assert.equal(colOut.count, 1);
+
+    // set_note
+    const noteOut = await runTool("set_note", { family: "思源黑体", note: "OFL-1.1" });
+    assert.equal(noteOut.note, "OFL-1.1");
+
+    // batch_curate dryRun + tagMeta
+    const batchOut = await runTool("batch_curate", {
+      dryRun: true,
+      items: [
+        {
+          family: "思源黑体",
+          copyrightStatus: "free_commercial",
+          tags: ["无衬线"],
+          collections: ["商用黑体"],
+          note: "SIL OFL 1.1",
+        },
+      ],
+      tagMeta: [{ tag: "无衬线", color: "blue", group: "字体风格" }],
+    });
+    assert.equal(batchOut.dryRun, true);
+    assert.equal(batchOut.updatedFamilies, 1);
+
+    // batch_curate 非法颜色在发请求前拦截
+    await assert.rejects(
+      () => runTool("batch_curate", { tagMeta: [{ tag: "无衬线", color: "rainbow" }] }),
+      /color/
+    );
+  } finally {
+    s.restore();
   }
 });

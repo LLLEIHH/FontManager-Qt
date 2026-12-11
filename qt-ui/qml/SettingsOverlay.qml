@@ -83,9 +83,9 @@ Rectangle {
         return map[code] || code
     }
     function normalizeGlow(val) {
-        var v = (val || "accent").trim().toLowerCase()
-        if (v === "blue" || v === "") return "accent"
-        if (v === "subtle" || v === "silver") return "#8a8a86"
+        var v = (val || "subtle").trim().toLowerCase()
+        if (v === "" || v === "subtle" || v === "silver" || v === "#8a8a86" || v === "#cfd2d9") return "subtle"
+        if (v === "blue") return "accent"
         return v
     }
     function keyToHotkeySpec(event) {
@@ -163,14 +163,14 @@ Rectangle {
     // 5-chip frame glow picker matching original `.glow-picker`
     component GlowPicker: RowLayout {
         id: gp
-        property string value: "accent"
+        property string value: "subtle"
         signal picked(string val)
         readonly property string cur: overlay.normalizeGlow(value)
         readonly property var chips: [
+            { val: "subtle", label: "浅灰", swatch: "#cfd2d9" },
             { val: "accent", label: "宝蓝", swatch: "#3b82f6" },
             { val: "#141412", label: "墨黑", swatch: "#141412" },
             { val: "#ffffff", label: "纸白", swatch: "#ffffff" },
-            { val: "#8a8a86", label: "淡灰", swatch: "#8a8a86" },
             { val: "none", label: "无边框", swatch: "" }
         ]
         spacing: Theme.dp(5)
@@ -536,6 +536,29 @@ Rectangle {
                                     }
                                     UiRow {
                                         visible: Backend.apiEnabled && Backend.apiToken.length > 0; showDivider: true
+                                        title: "AI / MCP 一键接入"; iconName: "plug"
+                                        desc: "让 Claude / Cursor / Antigravity / WorkBuddy 自动识别版权、打标签与整理分组"
+                                        UiBtn {
+                                            label: "复制 MCP 配置"; accent: true
+                                            onClicked: {
+                                                var cfg = {
+                                                    mcpServers: {
+                                                        fontmanager: {
+                                                            command: "node",
+                                                            args: [Backend.mcpScriptPath],
+                                                            env: {
+                                                                ZFM_API_JSON: Backend.apiJsonPath
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Backend.copyText(JSON.stringify(cfg, null, 2), "已复制 MCP 配置 JSON，粘贴到 AI 客户端即可使用")
+                                            }
+                                        }
+                                        UiBtn { label: "定位 api.json"; onClicked: WinHelper.openPathInExplorer(Backend.apiJsonPath) }
+                                    }
+                                    UiRow {
+                                        visible: Backend.apiEnabled && Backend.apiToken.length > 0; showDivider: true
                                         title: "允许危险操作"; hint: "启用 / 停用 / 重扫、导入字体包、应用快照这类会改字体库或系统字体状态的操作，默认一律拒绝。打开后还要在下面单独勾选「谁能做」。"; flashed: overlay.flashKey === "apiDangerous"
                                         UiToggle { checked: Backend.apiDangerous; onToggled: function(n) { Backend.apiDangerous = n } }
                                     }
@@ -699,7 +722,7 @@ Rectangle {
                                         UiSeg { value: Backend.themePref; options: [{ id: "light", label: "浅色" }, { id: "dark", label: "深色" }, { id: "system", label: "系统" }]; onPicked: function(v) { Backend.themePref = v } }
                                     }
                                     UiRow {
-                                        showDivider: true; title: "主界面边框颜色"; iconName: "palette"; hint: "主界面和速览四周那圈 1px 边框的颜色，宝蓝是软件的默认色"; flashed: overlay.flashKey === "frameGlowMain"
+                                        showDivider: true; title: "主界面边框颜色"; iconName: "palette"; hint: "主界面和速览四周那圈 1px 边框的颜色，浅灰是软件的默认色"; flashed: overlay.flashKey === "frameGlowMain"
                                         GlowPicker { value: Backend.frameGlow; onPicked: function(v) { Backend.frameGlow = v } }
                                     }
                                     UiRow {

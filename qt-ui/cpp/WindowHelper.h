@@ -1,21 +1,36 @@
 #pragma once
 
+#include <QAbstractNativeEventFilter>
 #include <QObject>
+#include <QPointer>
 #include <QQuickWindow>
+#include <memory>
 
 namespace zfm {
 
 /**
  * Platform window helper for 4K Per-Monitor DPI, Windows 11 DWM Mica/Acrylic
- * backdrop, rounded corners, and GPU resource reclamation when hidden.
+ * backdrop, native Win32 borderless custom titlebar, rounded corners, and GPU
+ * resource reclamation when hidden.
  */
 class WindowHelper : public QObject {
     Q_OBJECT
 public:
     explicit WindowHelper(QObject *parent = nullptr);
+    ~WindowHelper() override;
 
     /// Apply native window styling (dark/light titlebar, DWM Mica backdrop, rounded corners).
     Q_INVOKABLE void applyNativeChrome(QQuickWindow *window, bool dark, bool micaEnabled = true);
+
+    /// Enable native Win32 borderless chrome (keeps Win11 rounded corners, shadow, Aero Snap, resize).
+    Q_INVOKABLE void installFramelessChrome(QQuickWindow *window);
+
+    /// Update custom titlebar hit-test geometry (in logical DIPs) for native Win32 HTCAPTION dragging.
+    Q_INVOKABLE void setFramelessHitTest(int titleBarHeightDip, int rightControlsWidthDip, bool dragEnabled);
+
+    /// Native Win32 minimize / maximize-restore helpers (preserve native Win11 animations).
+    Q_INVOKABLE void minimizeWindow(QQuickWindow *window) const;
+    Q_INVOKABLE void toggleMaximize(QQuickWindow *window) const;
 
     /// Apply Windows 11 DWM border accent glow color (`none` / `subtle` / `blue` / `green` / `amber` / `violet`).
     Q_INVOKABLE void applyFrameGlow(QQuickWindow *window, const QString &glowKey, bool dark);
@@ -63,6 +78,10 @@ public:
                                      const QString &defaultName,
                                      const QString &filterDesc,
                                      const QString &filterSpec) const;
+
+private:
+    class FramelessEventFilter;
+    std::unique_ptr<FramelessEventFilter> m_framelessFilter;
 };
 
 } // namespace zfm

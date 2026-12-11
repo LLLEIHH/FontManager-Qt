@@ -35,13 +35,19 @@ Rectangle {
     property string hoveredFaceId: ""
     property string copiedFaceId: ""
 
+    readonly property var applyTargets: [
+        { lbl: "PS",  app: "photoshop",   name: "Photoshop",   minW: 28 },
+        { lbl: "AI",  app: "illustrator", name: "Illustrator", minW: 28 },
+        { lbl: "CDR", app: "coreldraw",   name: "CorelDRAW",   minW: 34 }
+    ]
+
     readonly property bool partialActive: activeCount > 0 && activeCount < faceCount
     readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : displayName
     readonly property string activePreviewFaceId: hoveredFaceId.length > 0 ? hoveredFaceId : primaryFaceId
     property bool multiChecked: { var _c = Backend.selectionCount; return Backend.isSelected(card.familyName) }
 
     signal clickedFamily(string name, int modifiers)
-    signal contextMenuRequested(string name, real gx, real gy)
+    signal contextMenuRequested(string name, real gx, real gy, string faceId)
 
     function prefetchExpandedFaces() {
         if (!previewItem || !card.expandedFaces || card.expandedFaces.length <= 1) return
@@ -67,6 +73,7 @@ Rectangle {
     }
     onEffectiveSampleChanged: if (card.expanded || facePopover.visible) Qt.callLater(card.prefetchExpandedFaces)
     onPreviewSizeChanged: if (card.expanded || facePopover.visible) Qt.callLater(card.prefetchExpandedFaces)
+    onActiveCountChanged: if (card.expanded || facePopover.visible) card.expandedFaces = Backend.familyFaces(card.familyName)
 
     implicitHeight: mainCol.implicitHeight + Theme.dp(24)
     radius: Theme.radius
@@ -97,9 +104,16 @@ Rectangle {
             anchors.fill: parent; anchors.topMargin: Theme.dp(1); anchors.bottomMargin: Theme.dp(1)
             radius: Theme.dp(fRow.showExtras ? 5 : 4); color: fRow.isHot ? Theme.e2 : "transparent"
             MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
                 onClicked: function(m) {
                     m.accepted = true
+                    if (m.button === Qt.RightButton) {
+                        var gp = mapToItem(null, m.x, m.y)
+                        var fid = (fRow.faceData && fRow.faceData.id) ? fRow.faceData.id : ""
+                        if (!fRow.showExtras && facePopover.visible) facePopover.close()
+                        card.contextMenuRequested(card.familyName, gp.x, gp.y, fid)
+                        return
+                    }
                     if (fRow.showExtras) { card.copiedFaceId = fRow.faceData.id; copiedResetTimer.restart() }
                     Backend.copyText(card.familyName + " " + fRow.faceData.style, "已复制字重名：" + card.familyName + " " + fRow.faceData.style)
                 }
@@ -118,7 +132,60 @@ Rectangle {
                     Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
                 }
                 Item { visible: fRow.showExtras; Layout.fillWidth: true; implicitHeight: 1 }
-                Text { visible: fRow.showExtras; text: (fRow.faceData.format || "").toUpperCase(); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); Layout.alignment: Qt.AlignVCenter }
+                RowLayout {
+                    spacing: Theme.dp(4)
+                    Layout.alignment: Qt.AlignVCenter
+                    Repeater {
+                        model: card.applyTargets
+                        delegate: Rectangle {
+                            id: appBtn
+                            required property var modelData
+                            readonly property bool isRunning: modelData.app === "photoshop"
+                                ? Backend.psRunning
+                                : (modelData.app === "illustrator" ? Backend.aiRunning : Backend.cdrRunning)
+                            readonly property bool isHotBtn: appMa.containsMouse && !Backend.busy
+
+                            implicitWidth: Math.max(Theme.dp(modelData.minW), appLbl.implicitWidth + Theme.dp(10))
+                            implicitHeight: Theme.dp(20)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: Theme.dp(4)
+                            opacity: Backend.busy ? 0.45 : 1.0
+                            color: isRunning
+                                ? (isHotBtn ? Theme.activeGreen : Theme.greenBg)
+                                : (appMa.pressed && !Backend.busy ? Theme.e4 : (isHotBtn ? Theme.e3 : Theme.e1))
+                            border.width: Theme.hairline()
+                            border.color: isRunning ? Theme.activeGreen : (isHotBtn ? Theme.borderHover : Theme.border)
+                            Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
+
+                            Text {
+                                id: appLbl
+                                anchors.centerIn: parent
+                                text: appBtn.modelData.lbl
+                                color: appBtn.isRunning
+                                    ? (appBtn.isHotBtn ? (Theme.dark ? "#0b0b0b" : "#ffffff") : Theme.activeGreen)
+                                    : (appBtn.isHotBtn ? Theme.textPrimary : Theme.textSecondary)
+                                font.family: Theme.fontUi
+                                font.pixelSize: Theme.fs(9)
+                                font.weight: (appBtn.isRunning || appBtn.isHotBtn) ? Font.DemiBold : Font.Medium
+                            }
+                            MouseArea {
+                                id: appMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Backend.busy ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                onClicked: function(m) {
+                                    m.accepted = true
+                                    if (!Backend.busy && fRow.faceData && fRow.faceData.id) {
+                                        Backend.applyFaceToApp(fRow.faceData.id, appBtn.modelData.app)
+                                    }
+                                }
+                            }
+                            ToolTip.visible: appMa.containsMouse
+                            ToolTip.delay: 350
+                            ToolTip.text: "一键套用到 " + appBtn.modelData.name + (appBtn.isRunning ? "（运行中）" : "")
+                        }
+                    }
+                }
                 Rectangle {
                     visible: fRow.faceData.source !== "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
                     color: eyeMa.containsMouse ? Theme.e3 : "transparent"
@@ -151,7 +218,7 @@ Rectangle {
     MouseArea {
         anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
         onClicked: function(m) {
-            if (m.button === Qt.RightButton) { var gp = mapToItem(null, m.x, m.y); card.contextMenuRequested(card.familyName, gp.x, gp.y) }
+            if (m.button === Qt.RightButton) { var gp = mapToItem(null, m.x, m.y); card.contextMenuRequested(card.familyName, gp.x, gp.y, "") }
             else card.clickedFamily(card.familyName, m.modifiers)
         }
     }

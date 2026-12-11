@@ -1,0 +1,214 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+
+// Integrated frameless custom titlebar (matches Theme palette, hosts global actions + native window controls).
+Rectangle {
+    id: tb
+    property var hostWindow: null
+
+    readonly property bool isMaximized: !!(hostWindow && hostWindow.visibility === Window.Maximized)
+    readonly property real rightControlsWidth: rightControls.width
+
+    signal openQuickBar()
+    signal openSettings()
+
+    implicitHeight: Theme.dp(36)
+    color: Theme.sidebarBg
+
+    // Subtle bottom hairline separator
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Theme.hairline()
+        color: Theme.border
+    }
+
+    component ActionBtn: Rectangle {
+        id: ab
+        property string iconName: ""
+        property string tip: ""
+        property bool enabledBtn: true
+        property bool spinning: false
+        signal clicked()
+
+        implicitWidth: Theme.dp(32)
+        implicitHeight: Theme.dp(26)
+        Layout.alignment: Qt.AlignVCenter
+        radius: Theme.dp(5)
+        opacity: enabledBtn ? 1.0 : 0.45
+        color: abMa.pressed ? Theme.e3 : (abMa.containsMouse ? Theme.e2 : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
+
+        LucideIcon {
+            anchors.centerIn: parent
+            name: ab.iconName
+            size: Theme.dp(14)
+            color: abMa.containsMouse ? Theme.textPrimary : Theme.textSecondary
+            cutoutColor: abMa.pressed ? Theme.e3 : (abMa.containsMouse ? Theme.e2 : tb.color)
+            RotationAnimation on rotation {
+                running: ab.spinning && !Theme.reduceMotion
+                from: 0; to: 360; duration: 1100; loops: Animation.Infinite
+            }
+        }
+        MouseArea {
+            id: abMa
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: ab.enabledBtn
+            cursorShape: Qt.PointingHandCursor
+            onClicked: ab.clicked()
+        }
+        ToolTip.visible: abMa.containsMouse && ab.tip.length > 0
+        ToolTip.delay: 420
+        ToolTip.text: ab.tip
+    }
+
+    component WinCtrlBtn: Rectangle {
+        id: wc
+        property string iconName: ""
+        property int iconSize: 12
+        property string tip: ""
+        property bool isClose: false
+        signal clicked()
+
+        implicitWidth: Theme.dp(44)
+        Layout.fillHeight: true
+        color: wc.isClose
+            ? (wcMa.pressed ? "#c50f1f" : (wcMa.containsMouse ? "#e81123" : "transparent"))
+            : (wcMa.pressed ? Theme.e3 : (wcMa.containsMouse ? Theme.e2 : "transparent"))
+        Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
+
+        LucideIcon {
+            anchors.centerIn: parent
+            name: wc.iconName
+            size: Theme.dp(wc.iconSize)
+            strokeWidth: 1.5
+            color: (wc.isClose && wcMa.containsMouse) ? "#ffffff"
+                : (wcMa.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+        }
+        MouseArea {
+            id: wcMa
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.ArrowCursor
+            onClicked: wc.clicked()
+        }
+        ToolTip.visible: wcMa.containsMouse && wc.tip.length > 0
+        ToolTip.delay: 500
+        ToolTip.text: wc.tip
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // Brand mark + single title + version (non-interactive; natively dragged via Win32 HTCAPTION)
+        RowLayout {
+            Layout.leftMargin: Theme.dp(12)
+            Layout.alignment: Qt.AlignVCenter
+            spacing: Theme.dp(8)
+
+            Image {
+                source: "qrc:/qt/qml/FontManager/resources/app-icon.png"
+                Layout.preferredWidth: Theme.dp(18)
+                Layout.preferredHeight: Theme.dp(18)
+                Layout.alignment: Qt.AlignVCenter
+                sourceSize: Qt.size(Math.round(Theme.dp(18) * Math.max(1.0, Theme.dpr)), Math.round(Theme.dp(18) * Math.max(1.0, Theme.dpr)))
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+            }
+            Text {
+                text: "FontManager"
+                color: Theme.textPrimary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(12)
+                font.weight: Font.DemiBold
+                Layout.alignment: Qt.AlignVCenter
+            }
+            Text {
+                text: "v" + Backend.version
+                color: Theme.textTertiary
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fs(10)
+                Layout.alignment: Qt.AlignVCenter
+            }
+        }
+
+        // Drag region spacer
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+        }
+
+        // Right interactive controls (excluded from HTCAPTION so all clicks/hovers stay responsive)
+        RowLayout {
+            id: rightControls
+            Layout.fillHeight: true
+            spacing: 0
+
+            RowLayout {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: Theme.dp(2)
+
+                ActionBtn {
+                    iconName: "refresh-cw"
+                    tip: Backend.scanning ? "正在扫描字体库..." : "重新扫描字体库 (F5)"
+                    enabledBtn: !Backend.scanning
+                    spinning: Backend.scanning
+                    onClicked: Backend.startScan()
+                }
+                ActionBtn {
+                    iconName: "import-folder"
+                    tip: "导入字体文件夹"
+                    onClicked: {
+                        var dir = WinHelper.pickDirectory(tb.hostWindow, "选择要导入的字体文件夹")
+                        if (dir) Backend.importDroppedUrls(["file:///" + dir.replace(/\\/g, "/")], Backend.importMode)
+                    }
+                }
+                ActionBtn {
+                    iconName: "panel-top"
+                    tip: "速览选字 (" + Backend.quickbarHotkey + ")"
+                    onClicked: tb.openQuickBar()
+                }
+                ActionBtn {
+                    iconName: "settings"
+                    tip: "设置 (Ctrl+,)"
+                    onClicked: tb.openSettings()
+                }
+            }
+
+            Rectangle {
+                Layout.leftMargin: Theme.dp(6)
+                Layout.rightMargin: Theme.dp(4)
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: Theme.hairline()
+                implicitHeight: Theme.dp(14)
+                color: Theme.border
+            }
+
+            WinCtrlBtn {
+                iconName: "minus"
+                iconSize: 13
+                tip: "最小化"
+                onClicked: WinHelper.minimizeWindow(tb.hostWindow)
+            }
+            WinCtrlBtn {
+                iconName: tb.isMaximized ? "restore" : "square"
+                iconSize: 11
+                tip: tb.isMaximized ? "还原窗口" : "最大化"
+                onClicked: WinHelper.toggleMaximize(tb.hostWindow)
+            }
+            WinCtrlBtn {
+                iconName: "x"
+                iconSize: 13
+                isClose: true
+                tip: Backend.closeToTray ? "最小化到托盘" : "关闭"
+                onClicked: if (tb.hostWindow) tb.hostWindow.close()
+            }
+        }
+    }
+}

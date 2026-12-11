@@ -1,7 +1,9 @@
 #include "FontBackend.h"
 
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDate>
+#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -1043,6 +1045,15 @@ void FontBackend::restoreSystemDeduped() {
 
 void FontBackend::playSound(const QString &kind) { if (m_soundLevel != QStringLiteral("off")) play_ui_sound(*m_core, Utf8(kind)); }
 QString FontBackend::pluginsDir() const { return toQStr(plugins_dir_path()); }
+
+QString FontBackend::mcpScriptPath() const {
+    const QDir exeDir(QCoreApplication::applicationDirPath());
+    const QString bundled = QDir::cleanPath(exeDir.filePath(QStringLiteral("mcp/index.mjs")));
+    if (QFileInfo::exists(bundled)) return QDir::toNativeSeparators(bundled);
+    const QString repoDev = QDir::cleanPath(exeDir.filePath(QStringLiteral("../../mcp/index.mjs")));
+    if (QFileInfo::exists(repoDev)) return QDir::toNativeSeparators(repoDev);
+    return QDir::toNativeSeparators(bundled);
+}
 
 void FontBackend::refreshPlugins() {
     m_installedPlugins.clear();

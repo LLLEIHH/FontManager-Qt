@@ -3,6 +3,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -85,6 +86,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("FontManager"));
     app.setOrganizationName(QStringLiteral("IIEOzo"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/FontManager/resources/app-icon.png")));
     app.setQuitOnLastWindowClosed(false);
 
 #ifdef Q_OS_WIN

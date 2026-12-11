@@ -31,6 +31,12 @@ if (Test-Path $Dest) {
 }
 New-Item -ItemType Directory -Path $Dest -Force | Out-Null
 Copy-Item $ExeSrc (Join-Path $Dest "FontManagerQt.exe") -Force
+$McpSrc = Join-Path $RepoRoot "mcp\index.mjs"
+if (Test-Path $McpSrc) {
+    $McpDestDir = Join-Path $Dest "mcp"
+    New-Item -ItemType Directory -Path $McpDestDir -Force | Out-Null
+    Copy-Item $McpSrc (Join-Path $McpDestDir "index.mjs") -Force
+}
 
 & $Windeployqt `
     --release `
