@@ -121,19 +121,25 @@ jobs:
           Write-Host "Using Qt root: $qtRoot"
           "QT_ROOT_RESOLVED=$qtRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-          # Build Rust FFI first and ensure cxxbridge headers exist even when restored from rust-cache
+          # Build Rust FFI first and guarantee real (non-symlink) cxxbridge headers exist
           cargo build -p fontmanager-ffi --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path "target\cxxbridge\fontmanager-ffi\src\lib.rs.h")) {
+          $hdrDst = "target\cxxbridge-include\fontmanager-ffi\src\lib.rs.h"
+          $cxxDst = "target\cxxbridge-include\rust\cxx.h"
+          $hdrValid = (Test-Path $hdrDst -PathType Leaf) -and ((Get-Item $hdrDst).Length -gt 0)
+          if (-not $hdrValid) {
             $genH = Get-ChildItem "target\release\build" -Filter "lib.rs.h" -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             $genCxx = Get-ChildItem "target\release\build" -Filter "cxx.h" -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if ($genH -and $genCxx) {
-              New-Item -ItemType Directory -Path "target\cxxbridge\fontmanager-ffi\src","target\cxxbridge\rust" -Force | Out-Null
-              Copy-Item $genH.FullName "target\cxxbridge\fontmanager-ffi\src\lib.rs.h" -Force
-              Copy-Item $genCxx.FullName "target\cxxbridge\rust\cxx.h" -Force
-              Write-Host "Synced cxxbridge headers from $($genH.FullName)"
+            if (-not $genH -or -not $genCxx) {
+              Write-Host "::error::Could not locate generated cxxbridge headers under target\release\build"
+              exit 1
             }
+            New-Item -ItemType Directory -Path "target\cxxbridge-include\fontmanager-ffi\src","target\cxxbridge-include\rust" -Force | Out-Null
+            Copy-Item $genH.FullName $hdrDst -Force
+            Copy-Item $genCxx.FullName $cxxDst -Force
+            Write-Host "Materialized cxxbridge-include headers from $($genH.FullName)"
           }
+          Write-Host "Verified cxxbridge header: $hdrDst ($((Get-Item $hdrDst).Length) bytes)"
 
           cmake -S qt-ui -B qt-ui/build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `

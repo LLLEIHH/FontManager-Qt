@@ -6,8 +6,8 @@ fn main() {
         .std("c++17")
         .compile("fontmanager_ffi_cxx");
 
-    // Always materialize real header copies under `<target>/cxxbridge/` so CMake
-    // finds them regardless of Windows symlink privileges or Cargo build-dir layout.
+    // Materialize real header copies into a dedicated `<target>/cxxbridge-include/`
+    // directory that cxx-build never touches with Windows symlinks.
     if let (Ok(out_dir), Ok(manifest_dir)) = (
         std::env::var("OUT_DIR"),
         std::env::var("CARGO_MANIFEST_DIR"),
@@ -16,15 +16,16 @@ fn main() {
         let target_dir = std::env::var("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from(&manifest_dir).join("..").join("..").join("target"));
-        let dst_root = target_dir.join("cxxbridge");
+        let dst_root = target_dir.join("cxxbridge-include");
         for rel in ["fontmanager-ffi/src/lib.rs.h", "rust/cxx.h"] {
             let src = src_inc.join(rel);
             let dst = dst_root.join(rel);
             if src.is_file() {
                 if let Some(parent) = dst.parent() {
-                    let _ = fs::create_dir_all(parent);
+                    fs::create_dir_all(parent).expect("create cxxbridge-include parent dir");
                 }
-                let _ = fs::copy(&src, &dst);
+                let _ = fs::remove_file(&dst);
+                fs::copy(&src, &dst).expect("copy cxxbridge header");
             }
         }
     }

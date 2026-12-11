@@ -45,7 +45,7 @@ else()
     set(ZFM_FFI_LIB "${ZFM_CARGO_TARGET_DIR}/${ZFM_CARGO_PROFILE_DIR}/libfontmanager_ffi.a")
 endif()
 
-set(ZFM_CXX_GEN_DIR "${ZFM_CARGO_TARGET_DIR}/cxxbridge")
+set(ZFM_CXX_GEN_DIR "${ZFM_CARGO_TARGET_DIR}/cxxbridge-include")
 set(ZFM_CXX_BRIDGE_H "${ZFM_CXX_GEN_DIR}/fontmanager-ffi/src/lib.rs.h")
 
 # Always invoke Cargo so edits in fontmanager-core / fontmanager-ffi are never stale
