@@ -561,6 +561,7 @@ void FontBackend::clearPreviewCache() { clear_raster_cache(*m_core); refreshStat
 void FontBackend::setPreviewCacheLimitMb(int mb) { set_raster_cache_limit_mb(*m_core, static_cast<uint32_t>(qBound(8, mb, 512))); refreshStats(); }
 
 void FontBackend::refreshStats() {
+    trim_idle_cache(*m_core);
     const LibraryStatsDto st = library_stats(*m_core);
     m_totalFamilies = int(st.total_families); m_filteredFamilies = int(st.filtered_families); m_totalFaces = int(st.total_faces);
     m_activeFamilies = int(st.active_families); m_sessionFamilies = int(st.session_families); m_deactivatedFamilies = int(st.deactivated_families);

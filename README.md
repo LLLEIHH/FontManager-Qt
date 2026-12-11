@@ -17,7 +17,7 @@
 <br>
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-2.9.3-gray?style=flat-square)](../../releases)
+[![Version](https://img.shields.io/badge/Version-1.0.0-gray?style=flat-square)](../../releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-gray?style=flat-square)](#-从源码构建)
 [![Built with Qt 6 + Rust](https://img.shields.io/badge/Built%20with-Qt%206%20Quick%20%2B%20Rust-41CD52?style=flat-square)](qt-ui/README.md)
 
@@ -44,7 +44,7 @@
 
 ## ✨ 核心特性
 
-- **原生低占用架构**：纯 Qt 6 Quick (QML) + Rust (`fontmanager-core` / `fontmanager-ffi`)，完全移除 WebView2 / Chromium / `QtWebEngine`，常态内存 `< 90 MB`，最小化到托盘自动释放预览缓存与图形资源（`< 40 MB`）。
+- **原生低占用架构**：纯 Qt 6 Quick (QML) + Rust (`fontmanager-core` / `fontmanager-ffi`)，完全移除 WebView2 / Chromium / `QtWebEngine`，常态私有内存约 `110–140 MB`（视字库规模与屏幕 DPI 而定，空闲自动回收原始字体文件缓存），最小化到托盘自动释放预览缓存与图形资源（`< 40 MB`）。
 - **真 4K / 多屏 HiDPI 锐利渲染**：开启 `PassThrough` 分数缩放与每显示器 Per-Monitor DPI 感知；由纯 Rust `swash` 光栅化引擎按物理像素 1:1 渲染字形预览，并带严格字节上限的 LRU 缓存。
 - **按需启停与临时会话启用**：支持按字族或单字重即时启用/停用，支持关闭软件自动卸载的会话级启用，不污染系统字体目录。
 - **一键套用设计软件**：自动检测并一键将当前字体套用到 Photoshop、Illustrator、CorelDRAW 等设计软件。
@@ -107,7 +107,7 @@ cmake --build qt-ui/build
 # 1. 生成仅包含必要 Qt 运行时 DLL 的精简便携目录（dist/FontManagerQt-win-x64/）
 .\scripts\package-qt-release.ps1
 
-# 2. 构建自定义 Win32/GDI+ 自解压安装包（dist/FontManager-2.9.3-Setup-x64.exe）
+# 2. 构建自定义 Win32/GDI+ 自解压安装包（dist/FontManager-1.0.0-Setup-x64.exe）
 .\scripts\build-qt-installer.ps1
 ```
 
@@ -150,7 +150,7 @@ Zero WebView2 / Chromium overhead · Crisp 1:1 physical-pixel 4K previews · Off
 
 ## Highlights
 
-- **Native Low-Memory Shell**: Qt 6 Quick + Rust core (`fontmanager-core` / `fontmanager-ffi`), zero WebView2 or `QtWebEngine` (`< 90 MB` active, `< 40 MB` when minimized to tray with automatic cache/GPU resource release).
+- **Native Low-Memory Shell**: Qt 6 Quick + Rust core (`fontmanager-core` / `fontmanager-ffi`), zero WebView2 or `QtWebEngine` (~`110–140 MB` active private working set depending on library size & display DPI with automatic idle font-file cache eviction, `< 40 MB` when minimized to tray with automatic cache/GPU resource release).
 - **True 4K & Multi-Monitor HiDPI**: `PassThrough` fractional scaling, per-monitor DPI awareness, and a pure Rust `swash` 1:1 physical-pixel glyph rasterizer backed by a strictly byte-bounded LRU cache.
 - **Full Font Workflow**: Instant family/face activation, session-only activation, one-click apply to Photoshop / Illustrator / CorelDRAW, multi-library management, 10-color tags, collections, `.S-FontManager` snapshots, side-by-side comparison (up to 6 families with variable axes & OpenType features), SHA-256 deduplication, global `Alt+\`` QuickBar, and Google Fonts / Fontsource browsing.
 - **Local API, Plugins & MCP**: Token-protected `127.0.0.1` HTTP API, plugin compatibility ([docs/PLUGINS.md](docs/PLUGINS.md)), and a standalone zero-dependency MCP server ([mcp/index.mjs](mcp/index.mjs)).

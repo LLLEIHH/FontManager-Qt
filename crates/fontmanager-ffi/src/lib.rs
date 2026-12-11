@@ -449,6 +449,7 @@ pub mod ffi {
         ) -> RasterImageDto;
         fn set_raster_cache_limit_mb(core: &FontManagerCore, mb: u32);
         fn clear_raster_cache(core: &FontManagerCore);
+        fn trim_idle_cache(core: &FontManagerCore) -> bool;
         fn get_charset_codepoints(
             core: &FontManagerCore,
             face_id: &str,
@@ -703,6 +704,7 @@ fwd_core! {
     try_cached_preview_rgba(face_id: &str, text: &str, size_px: f32, dpr: f32, max_width_px: u32, color_rgba: u32, variation_spec: &str, features_spec: &str) -> ffi::RasterImageDto;
     set_raster_cache_limit_mb(mb: u32);
     clear_raster_cache();
+    trim_idle_cache() -> bool;
     get_charset_codepoints(face_id: &str, max_count: u32) -> Vec<u32>;
     get_ui_scale_pref() -> f64;
     set_ui_scale_pref(scale: f64) -> Result<(), String>;

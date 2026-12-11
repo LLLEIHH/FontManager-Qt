@@ -11,7 +11,7 @@ use crate::i18n;
 use crate::parity::{self, is_expiry_past, normalize_copyright_status, now_unix_ms};
 use crate::raster::{
     clamp_finite_f32, rasterize_text, PreviewCache, RasterKey, RenderedBitmap,
-    DEFAULT_CACHE_LIMIT_BYTES,
+    DEFAULT_CACHE_LIMIT_BYTES, IDLE_FONT_FILE_EVICT_SECS,
 };
 use fontmanager_core::event::{EventSink, NullEventSink};
 use fontmanager_core::font_types::{Classification, FontFace, FontFormat, FontSource};
@@ -83,7 +83,7 @@ pub(crate) struct FamilyRecord {
 }
 
 pub(crate) struct IndexState {
-    pub(crate) faces: Vec<FontFace>,
+    pub(crate) faces: Arc<Vec<FontFace>>,
     pub(crate) face_by_id: HashMap<String, usize>,
     pub(crate) families: Vec<FamilyRecord>,
     pub(crate) family_by_name: HashMap<String, usize>,
@@ -95,7 +95,7 @@ pub(crate) struct IndexState {
 impl Default for IndexState {
     fn default() -> Self {
         Self {
-            faces: Vec::new(), face_by_id: HashMap::new(), families: Vec::new(),
+            faces: Arc::new(Vec::new()), face_by_id: HashMap::new(), families: Vec::new(),
             family_by_name: HashMap::new(), filtered_family_indices: Vec::new(),
             filtered_pos_by_name: HashMap::new(),
             query: FilterQueryDto { nav_mode: "all".into(), sort_by: "name".into(), ..Default::default() },
@@ -169,14 +169,19 @@ impl FontManagerCore {
     }
 
     pub fn scan_library_sync(&self) -> Result<u32, String> {
-        let faces = scan_library(&self.store, &NullScanSink)?;
-        services::fonts::publish(faces.clone());
+        let faces = Arc::new(scan_library(&self.store, &NullScanSink)?);
+        services::fonts::publish_shared(Arc::clone(&faces));
         let count = faces.len() as u32;
-        self.rebuild_index(faces);
+        self.rebuild_index_shared(faces);
         Ok(count)
     }
 
+    #[cfg(test)]
     pub(crate) fn rebuild_index(&self, faces: Vec<FontFace>) {
+        self.rebuild_index_shared(Arc::new(faces));
+    }
+
+    pub(crate) fn rebuild_index_shared(&self, faces: Arc<Vec<FontFace>>) {
         let mut face_by_id = HashMap::with_capacity(faces.len());
         let mut by_family: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (i, face) in faces.iter().enumerate() {
@@ -627,10 +632,15 @@ impl FontManagerCore {
         let path_set: HashSet<&str> = paths.iter().map(|s| s.as_str()).collect();
         {
             let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
-            for f in &mut idx.faces {
-                if path_set.contains(f.path.as_str()) && !failed_set.contains(f.path.as_str()) { f.active = active; }
+            let any_change = idx.faces.iter().any(|f| {
+                path_set.contains(f.path.as_str()) && !failed_set.contains(f.path.as_str()) && f.active != active
+            });
+            if any_change {
+                for f in Arc::make_mut(&mut idx.faces) {
+                    if path_set.contains(f.path.as_str()) && !failed_set.contains(f.path.as_str()) { f.active = active; }
+                }
+                services::fonts::publish_shared(Arc::clone(&idx.faces));
             }
-            services::fonts::publish(idx.faces.clone());
         }
         if active {
             let now = now_unix_ms();
@@ -652,8 +662,10 @@ impl FontManagerCore {
         { let mut st = self.store.0.lock().map_err(|e| e.to_string())?; activation::sync(&mut st, &path, active, true)?; self.save_state(&st)?; }
         {
             let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
-            for f in &mut idx.faces { if f.path == path { f.active = active; } }
-            services::fonts::publish(idx.faces.clone());
+            if idx.faces.iter().any(|f| f.path == path && f.active != active) {
+                for f in Arc::make_mut(&mut idx.faces) { if f.path == path { f.active = active; } }
+                services::fonts::publish_shared(Arc::clone(&idx.faces));
+            }
         }
         Ok(true)
     }
@@ -737,15 +749,16 @@ impl FontManagerCore {
 
     pub(crate) fn sync_active_flags_from_probe(&self) {
         let probe = activation::probe();
-        let faces_snap = self.index.read().unwrap_or_else(|e| e.into_inner()).faces.clone();
+        let faces_snap = Arc::clone(&self.index.read().unwrap_or_else(|e| e.into_inner()).faces);
         let flags: Vec<bool> = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
             faces_snap.iter().map(|f| activation::is_active(&probe, &st, f)).collect()
         };
+        drop(faces_snap);
         let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
-        if idx.faces.len() == flags.len() {
-            for (f, a) in idx.faces.iter_mut().zip(flags) { f.active = a; }
-            services::fonts::publish(idx.faces.clone());
+        if idx.faces.len() == flags.len() && idx.faces.iter().zip(&flags).any(|(f, &a)| f.active != a) {
+            for (f, a) in Arc::make_mut(&mut idx.faces).iter_mut().zip(flags) { f.active = a; }
+            services::fonts::publish_shared(Arc::clone(&idx.faces));
         }
     }
 
@@ -779,9 +792,12 @@ impl FontManagerCore {
         }
         if !moved.is_empty() {
             installer::refresh_system_font_cache();
-            let remaining: Vec<_> = self.index.read().unwrap_or_else(|e| e.into_inner()).faces.iter().filter(|f| !moved.contains(&f.path)).cloned().collect();
-            services::fonts::publish(remaining.clone());
-            self.rebuild_index(remaining);
+            let remaining = Arc::new(
+                self.index.read().unwrap_or_else(|e| e.into_inner())
+                    .faces.iter().filter(|f| !moved.contains(&f.path)).cloned().collect::<Vec<_>>()
+            );
+            services::fonts::publish_shared(Arc::clone(&remaining));
+            self.rebuild_index_shared(remaining);
         } else if let Some(e) = first_err { return Err(e); }
         Ok(moved.len() as u32)
     }
@@ -849,7 +865,7 @@ impl FontManagerCore {
         };
         let (cache_bytes, cache_limit_bytes) = {
             let c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-            (c.bytes() as u64, c.limit_bytes() as u64)
+            (c.total_bytes() as u64, c.total_limit_bytes() as u64)
         };
         LibraryStatsDto {
             total_families, filtered_families, total_faces, active_families: active, session_families: session,
@@ -938,6 +954,10 @@ impl FontManagerCore {
         self.cache.lock().unwrap_or_else(|e| e.into_inner()).set_limit_bytes((mb.clamp(8, 512) as usize) * 1024 * 1024);
     }
     pub fn clear_raster_cache(&self) { self.cache.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+    pub fn trim_idle_cache(&self) -> bool {
+        self.cache.lock().unwrap_or_else(|e| e.into_inner())
+            .evict_idle_font_files(std::time::Duration::from_secs(IDLE_FONT_FILE_EVICT_SECS))
+    }
 
     pub fn get_charset_codepoints(&self, face_id: &str, max_count: u32) -> Vec<u32> {
         let Some((path, face_index)) = self.face_preview_loc(face_id) else { return Vec::new(); };

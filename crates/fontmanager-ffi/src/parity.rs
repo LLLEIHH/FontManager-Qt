@@ -180,8 +180,10 @@ impl FontManagerCore {
         let path_set: HashSet<&str> = paths.iter().map(|s| s.as_str()).collect();
         {
             let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
-            for f in &mut idx.faces { if path_set.contains(f.path.as_str()) { f.active = true; } }
-            services::fonts::publish(idx.faces.clone());
+            if idx.faces.iter().any(|f| path_set.contains(f.path.as_str()) && !f.active) {
+                for f in std::sync::Arc::make_mut(&mut idx.faces) { if path_set.contains(f.path.as_str()) { f.active = true; } }
+                services::fonts::publish_shared(std::sync::Arc::clone(&idx.faces));
+            }
         }
         {
             let now = now_unix_ms();

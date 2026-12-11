@@ -4,10 +4,10 @@ Native Qt 6 Quick (QML) + Rust (`fontmanager-core` / `fontmanager-ffi`) desktop 
 
 ## Key Architectural Goals
 
-1. **Low Memory (< 90 MB active, < 40 MB in tray)**:
+1. **Low Memory (~110–140 MB active depending on DPI & library size, < 40 MB in tray)**:
    - Zero Chromium / WebView2 / `QtWebEngine` baseline overhead.
-   - Single-source-of-truth font index in Rust exposed via `QAbstractListModel` (`FontFamilyModel`) without full-library JSON copies.
-   - Rust `swash` 4K DPR-aware glyph rasterizer (`FontPreviewImageProvider`) backed by a strictly byte-bounded LRU cache (default 48 MB, immediately freeing dropped buffers back to the OS).
+   - Single-source-of-truth font index in Rust shared via `Arc<Vec<FontFace>>` and exposed through `QAbstractListModel` (`FontFamilyModel`) without full-library JSON copies.
+   - Rust `swash` 4K DPR-aware glyph rasterizer (`FontPreviewItem`) backed by a strictly byte-bounded LRU cache (default 24 MB bitmaps + 16 MB idle-evicting raw font bytes, freeing CPU `QImage` buffers immediately after GPU texture upload).
    - Automatic `QQuickWindow::releaseResources()` + preview cache purge when minimized to tray.
 2. **True 4K & Multi-Monitor HiDPI**:
    - `Qt::HighDpiScaleFactorRoundingPolicy::PassThrough` for crisp fractional Windows scaling (125% / 150% / 175% / 200%).

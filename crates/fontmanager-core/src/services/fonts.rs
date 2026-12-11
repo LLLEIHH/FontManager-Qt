@@ -11,7 +11,7 @@ use crate::activation;
 use crate::font_types::FontFace;
 use crate::store::{self, Store};
 use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 // ───────────────────────────── 最近一次扫描结果 ─────────────────────────────
 
@@ -30,7 +30,7 @@ struct Keys {
 /// 内存快照 = 字面 + 检索键 + 去重排序好的字族名。
 #[derive(Default)]
 struct Snapshot {
-    faces: Vec<FontFace>,
+    faces: Arc<Vec<FontFace>>,
     keys: Vec<Keys>,
     families: Vec<String>,
 }
@@ -40,9 +40,8 @@ fn cache() -> &'static Mutex<Snapshot> {
     FACES.get_or_init(|| Mutex::new(Snapshot::default()))
 }
 
-/// 扫描结束后投喂一次（幂等覆盖）。派生数据（检索键 / 字族名）在这里算，
-/// 只在扫描结束时算一次，别放到每次查询里。
-pub fn publish(faces: Vec<FontFace>) {
+/// 扫描结束后投喂一次（幂等覆盖），与调用方共享同一份 `Arc<Vec<FontFace>>` 避免双份常驻内存。
+pub fn publish_shared(faces: Arc<Vec<FontFace>>) {
     let keys: Vec<Keys> = faces
         .iter()
         .map(|f| Keys {
@@ -64,9 +63,20 @@ pub fn publish(faces: Vec<FontFace>) {
     }
 }
 
+/// 扫描结束后投喂一次（幂等覆盖）。派生数据（检索键 / 字族名）在这里算，
+/// 只在扫描结束时算一次，别放到每次查询里。
+pub fn publish(faces: Vec<FontFace>) {
+    publish_shared(Arc::new(faces));
+}
+
+/// 零拷贝共享当前字面快照。
+pub fn snapshot_faces_shared() -> Arc<Vec<FontFace>> {
+    cache().lock().map(|c| Arc::clone(&c.faces)).unwrap_or_default()
+}
+
 /// 复制一份当前快照（6000 个字面的克隆大约几十毫秒，调用方别在热循环里反复调）
 pub fn snapshot_faces() -> Vec<FontFace> {
-    cache().lock().map(|c| c.faces.clone()).unwrap_or_default()
+    (*snapshot_faces_shared()).clone()
 }
 
 pub fn face_count() -> usize {
@@ -289,15 +299,22 @@ fn apply_active_flags(
     hits: &[usize],
     truth: impl Fn(&FontFace) -> bool,
 ) -> usize {
-    let mut changed = 0;
-    for &i in hits {
-        let now = truth(&snap.faces[i]);
-        if snap.faces[i].active != now {
-            snap.faces[i].active = now;
-            changed += 1;
-        }
+    let updates: Vec<(usize, bool)> = hits
+        .iter()
+        .copied()
+        .filter_map(|i| {
+            let now = truth(&snap.faces[i]);
+            (snap.faces[i].active != now).then_some((i, now))
+        })
+        .collect();
+    if updates.is_empty() {
+        return 0;
     }
-    changed
+    let faces = Arc::make_mut(&mut snap.faces);
+    for &(i, now) in &updates {
+        faces[i].active = now;
+    }
+    updates.len()
 }
 
 /// 按字族批量启用 / 停用。找不到这个字族时给的是人话错误。
@@ -448,7 +465,7 @@ mod tests {
         families.sort();
         families.dedup();
         Snapshot {
-            faces,
+            faces: Arc::new(faces),
             keys,
             families,
         }

@@ -64,7 +64,7 @@ public:
     void setCenterAlign(bool center);
 
     bool loading() const { return m_loading; }
-    bool ready() const { return !m_image.isNull(); }
+    bool ready() const { return m_ready; }
     qreal contentWidth() const { return m_contentWidth; }
     qreal contentHeight() const { return m_contentHeight; }
 
@@ -105,6 +105,9 @@ private:
     qreal m_lastRequestedDpr = 0.0;
 
     QImage m_image;
+    int m_imageW = 0;
+    int m_imageH = 0;
+    bool m_ready = false;
     qreal m_imageDpr = 1.0;
     int m_baselineY = 0;
     bool m_imageDirty = false;

@@ -4,6 +4,18 @@ All notable changes to FontManager are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] — 2026-12-11
+
+**FontManager-Qt 1.0.0 首个正式版本**（基于 `IIEOzo/FontManager` 衍生，桌面端完整重写为 Qt 6 Quick + Rust CXX FFI 原生架构）。
+
+### 优化与改动
+
+- **内存占用优化**：
+  - Rust `PreviewCache` 位图缓存默认上限调整为 `24 MB`，原始字体文件字节缓存调整为 `16 MB`，并在空闲 `20 秒` 后自动释放原始字体文件缓存、保留已渲染位图缓存；清空缓存时同步释放底层容器内存。
+  - `FontManagerCore` 与 `services::fonts` 通过 `Arc<Vec<FontFace>>` 共享全库字体元数据，消除扫描后内存双副本。
+  - `FontPreviewItem` 上传 GPU 纹理后立即释放 CPU 侧 `QImage` 像素缓冲，托盘恢复或上下文重置时自动重新调度渲染。
+- **文档与版本**：版本号正式定为 `1.0.0`，README 同步更新为实测常态内存区间（`110–140 MB`，托盘驻留 `< 40 MB`）。
+
 ## [2.9.3] — 2026-12-03
 
 ### 修复

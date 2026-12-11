@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::shape::ShapeContext;
 use swash::zeno::{Format, Vector};
@@ -27,8 +28,9 @@ impl Hasher for FxHasher {
 }
 type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
 
-pub const DEFAULT_CACHE_LIMIT_BYTES: usize = 48 * 1024 * 1024;
-const MAX_FONT_FILE_CACHE_BYTES: usize = 36 * 1024 * 1024;
+pub const DEFAULT_CACHE_LIMIT_BYTES: usize = 24 * 1024 * 1024;
+const MAX_FONT_FILE_CACHE_BYTES: usize = 16 * 1024 * 1024;
+pub const IDLE_FONT_FILE_EVICT_SECS: u64 = 20;
 
 /// Exact fast `(x + 127) / 255` for all `x <= 65025`.
 #[inline(always)]
@@ -72,7 +74,17 @@ impl<K: Eq + Hash + Clone, V> ByteLru<K, V> {
     fn new(limit: usize) -> Self {
         Self { limit, total: 0, head: NONE, tail: NONE, nodes: Vec::new(), free: Vec::new(), index: FastMap::default() }
     }
-    fn clear(&mut self) { self.nodes.clear(); self.free.clear(); self.index.clear(); self.head = NONE; self.tail = NONE; self.total = 0; }
+    fn clear(&mut self) {
+        self.nodes.clear();
+        self.nodes.shrink_to_fit();
+        self.free.clear();
+        self.free.shrink_to_fit();
+        self.index.clear();
+        self.index.shrink_to_fit();
+        self.head = NONE;
+        self.tail = NONE;
+        self.total = 0;
+    }
     fn set_limit(&mut self, limit: usize) { self.limit = limit; self.evict(); }
 
     #[inline]
@@ -132,30 +144,57 @@ impl<K: Eq + Hash + Clone, V> ByteLru<K, V> {
 pub struct PreviewCache {
     bitmaps: ByteLru<RasterKey, RenderedBitmap>,
     files: ByteLru<String, Vec<u8>>,
+    last_file_access: Option<Instant>,
 }
 
 impl PreviewCache {
     pub fn new(limit_bytes: usize) -> Self {
         let cap = limit_bytes.max(4 * 1024 * 1024);
-        Self { bitmaps: ByteLru::new(cap), files: ByteLru::new(MAX_FONT_FILE_CACHE_BYTES.min(cap)) }
+        Self {
+            bitmaps: ByteLru::new(cap),
+            files: ByteLru::new(MAX_FONT_FILE_CACHE_BYTES.min(cap)),
+            last_file_access: None,
+        }
     }
     pub fn bytes(&self) -> usize { self.bitmaps.total }
     pub fn limit_bytes(&self) -> usize { self.bitmaps.limit }
+    pub fn font_file_bytes(&self) -> usize { self.files.total }
+    pub fn total_bytes(&self) -> usize { self.bitmaps.total.saturating_add(self.files.total) }
+    pub fn total_limit_bytes(&self) -> usize { self.bitmaps.limit.saturating_add(self.files.limit) }
     pub fn set_limit_bytes(&mut self, limit_bytes: usize) {
         let cap = limit_bytes.max(4 * 1024 * 1024);
         self.bitmaps.set_limit(cap);
         self.files.set_limit(MAX_FONT_FILE_CACHE_BYTES.min(cap));
+        if self.files.total == 0 { self.last_file_access = None; }
     }
-    pub fn clear(&mut self) { self.bitmaps.clear(); self.files.clear(); }
+    pub fn clear(&mut self) { self.bitmaps.clear(); self.files.clear(); self.last_file_access = None; }
+    pub fn evict_idle_font_files(&mut self, max_idle: Duration) -> bool {
+        if self.files.total == 0 { return false; }
+        if self.last_file_access.is_some_and(|t| t.elapsed() >= max_idle) {
+            self.files.clear();
+            self.last_file_access = None;
+            return true;
+        }
+        false
+    }
     pub fn get(&mut self, key: &RasterKey) -> Option<Arc<RenderedBitmap>> { self.bitmaps.get(key) }
     pub fn insert(&mut self, key: RasterKey, bmp: RenderedBitmap) -> Arc<RenderedBitmap> {
         let sz = bmp.rgba.len();
         self.bitmaps.insert(key, Arc::new(bmp), sz)
     }
-    pub fn get_font_bytes(&mut self, path: &str) -> Option<Arc<Vec<u8>>> { self.files.get(path) }
+    pub fn get_font_bytes(&mut self, path: &str) -> Option<Arc<Vec<u8>>> {
+        let hit = self.files.get(path)?;
+        self.last_file_access = Some(Instant::now());
+        Some(hit)
+    }
     pub fn insert_font_bytes(&mut self, path: String, data: Arc<Vec<u8>>) -> Arc<Vec<u8>> {
         let len = data.len();
-        if len <= self.files.limit / 2 { self.files.insert(path, data, len) } else { data }
+        if len <= self.files.limit {
+            self.last_file_access = Some(Instant::now());
+            self.files.insert(path, data, len)
+        } else {
+            data
+        }
     }
     #[allow(dead_code)]
     pub fn load_font_bytes(&mut self, path: &str) -> Option<Arc<Vec<u8>>> {
@@ -339,6 +378,19 @@ mod tests {
         assert!(cache.bytes() <= 4 * 1024 * 1024);
         cache.clear();
         assert_eq!(cache.bytes(), 0);
+    }
+    #[test]
+    fn idle_eviction_clears_font_files_but_keeps_bitmaps() {
+        let mut cache = PreviewCache::new(8 * 1024 * 1024);
+        let key = RasterKey { face_id: "f1".into(), text: "Hi".into(), size_tenth_px: 320, dpr_hundredths: 100, max_width_px: 200, color_rgba: 0xFFFFFFFF, variation_spec: String::new(), features_spec: String::new() };
+        cache.insert(key.clone(), RenderedBitmap { width: 64, height: 32, baseline_y: 24, rgba: vec![1u8; 64 * 32 * 4] });
+        cache.insert_font_bytes("C:/fake/a.ttf".into(), Arc::new(vec![7u8; 1024 * 1024]));
+        assert_eq!(cache.font_file_bytes(), 1024 * 1024);
+        assert!(!cache.evict_idle_font_files(Duration::from_secs(60)));
+        assert_eq!(cache.font_file_bytes(), 1024 * 1024);
+        assert!(cache.evict_idle_font_files(Duration::ZERO));
+        assert_eq!(cache.font_file_bytes(), 0);
+        assert!(cache.get(&key).is_some());
     }
     #[test]
     fn rasterizes_real_system_font_at_1x_and_2x_4k_dpr() {

@@ -138,7 +138,7 @@ void FontPreviewItem::itemChange(ItemChange change, const ItemChangeData &value)
             m_screenConn = QObject::connect(value.window, &QQuickWindow::screenChanged, this, [this]() { scheduleRender(); });
             scheduleRender();
         }
-    } else if (change == ItemVisibleHasChanged && value.boolValue && m_image.isNull() && !m_faceId.isEmpty()) {
+    } else if (change == ItemVisibleHasChanged && value.boolValue && !m_ready && !m_faceId.isEmpty()) {
         scheduleRender();
     }
 }
@@ -156,12 +156,14 @@ bool FontPreviewItem::tryApplyCachedSync() {
 
     m_gen->fetch_add(1, std::memory_order_acq_rel);
     m_lastQuantW = quantW; m_lastRequestedDpr = dpr;
-    const bool changed = m_loading || m_image.isNull();
+    const bool changed = m_loading || !m_ready;
     const qreal oldW = m_contentWidth, oldH = m_contentHeight;
-    m_loading = false; m_image = std::move(rendered); m_imageDpr = dpr > 0.0 ? dpr : 1.0;
+    m_loading = false; m_ready = true;
+    m_imageW = rendered.width(); m_imageH = rendered.height();
+    m_image = std::move(rendered); m_imageDpr = dpr > 0.0 ? dpr : 1.0;
     m_baselineY = static_cast<int>(dto.baseline_y); m_imageDirty = true;
-    m_contentWidth = static_cast<qreal>(m_image.width()) / m_imageDpr;
-    m_contentHeight = static_cast<qreal>(m_image.height()) / m_imageDpr;
+    m_contentWidth = static_cast<qreal>(m_imageW) / m_imageDpr;
+    m_contentHeight = static_cast<qreal>(m_imageH) / m_imageDpr;
     update();
     if (changed || !qFuzzyCompare(oldW, m_contentWidth) || !qFuzzyCompare(oldH, m_contentHeight)) {
         QPointer<FontPreviewItem> self(this);
@@ -196,9 +198,10 @@ void FontPreviewItem::dispatchRender() {
     m_schedulePending.store(false, std::memory_order_release);
     if (m_destroying) return;
     if (!g_core || m_faceId.isEmpty() || width() < 12.0 || height() < 8.0 || !window()) {
-        if (!m_image.isNull() || m_loading) {
+        if (m_ready || !m_image.isNull() || m_loading) {
             m_gen->fetch_add(1, std::memory_order_acq_rel);
-            m_image = QImage(); m_baselineY = 0; m_imageDirty = true; m_loading = false;
+            m_image = QImage(); m_imageW = 0; m_imageH = 0; m_ready = false;
+            m_baselineY = 0; m_imageDirty = true; m_loading = false;
             m_contentWidth = m_contentHeight = 0.0;
             if (window()) { emit statusChanged(); update(); }
         }
@@ -222,34 +225,45 @@ void FontPreviewItem::applyRendered(uint64_t gen, QImage img, qreal dpr, int bas
     if (m_destroying || !window() || !m_gen || m_gen->load(std::memory_order_acquire) != gen) return;
     m_loading = false;
     if (!img.isNull()) {
+        m_ready = true; m_imageW = img.width(); m_imageH = img.height();
         m_image = std::move(img); m_imageDpr = dpr > 0.0 ? dpr : 1.0; m_baselineY = baselineY; m_imageDirty = true;
-        m_contentWidth = static_cast<qreal>(m_image.width()) / m_imageDpr;
-        m_contentHeight = static_cast<qreal>(m_image.height()) / m_imageDpr;
+        m_contentWidth = static_cast<qreal>(m_imageW) / m_imageDpr;
+        m_contentHeight = static_cast<qreal>(m_imageH) / m_imageDpr;
     }
     emit statusChanged(); update();
 }
 
 QSGNode *FontPreviewItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
     auto *node = static_cast<QSGSimpleTextureNode *>(oldNode);
-    if (!window() || m_image.isNull() || width() <= 0.0 || height() <= 0.0) { delete node; return nullptr; }
+    if (!window() || !m_ready || width() <= 0.0 || height() <= 0.0) { delete node; return nullptr; }
     const qreal winDpr = qBound(1.0, window()->effectiveDevicePixelRatio(), 4.0);
     if (std::abs(winDpr - m_lastRequestedDpr) > 0.01 && !m_schedulePending.load(std::memory_order_acquire)) scheduleRender();
-    if (!node) {
-        node = new QSGSimpleTextureNode();
-        node->setOwnsTexture(true); node->setFiltering(QSGTexture::Nearest); m_imageDirty = true;
-    }
-    if (m_imageDirty || !node->texture()) {
+    const bool needUpload = m_imageDirty || !node || !node->texture();
+    if (needUpload) {
+        if (m_image.isNull()) {
+            // Scene graph texture was released (e.g. tray hide / context reset): re-fetch from cache or re-render.
+            delete node;
+            if (!m_schedulePending.load(std::memory_order_acquire)) scheduleRender();
+            return nullptr;
+        }
+        if (!node) {
+            node = new QSGSimpleTextureNode();
+            node->setOwnsTexture(true); node->setFiltering(QSGTexture::Nearest);
+        }
         QSGTexture *tex = window()->createTextureFromImage(m_image, QQuickWindow::TextureHasAlphaChannel);
         if (!tex) { delete node; return nullptr; }
-        node->setTexture(tex); node->setFiltering(QSGTexture::Nearest); m_imageDirty = false;
+        node->setTexture(tex); node->setFiltering(QSGTexture::Nearest);
+        m_imageW = m_image.width(); m_imageH = m_image.height();
+        m_imageDirty = false;
+        m_image = QImage(); // Drop CPU pixel copy immediately after GPU texture upload.
     }
 
-    const qreal srcPhysW = qMin(static_cast<qreal>(m_image.width()), std::floor(width() * winDpr));
-    const qreal srcPhysH = qMin(static_cast<qreal>(m_image.height()), std::floor(height() * winDpr));
+    const qreal srcPhysW = qMin(static_cast<qreal>(m_imageW), std::floor(width() * winDpr));
+    const qreal srcPhysH = qMin(static_cast<qreal>(m_imageH), std::floor(height() * winDpr));
     if (srcPhysW <= 0.0 || srcPhysH <= 0.0) { delete node; return nullptr; }
     const qreal exactLogW = srcPhysW / winDpr, exactLogH = srcPhysH / winDpr;
-    const qreal srcX = (m_centerAlign && m_image.width() > srcPhysW) ? std::floor((m_image.width() - srcPhysW) * 0.5) : 0.0;
-    const qreal srcY = (m_image.height() > srcPhysH) ? std::floor((m_image.height() - srcPhysH) * 0.5) : 0.0;
+    const qreal srcX = (m_centerAlign && m_imageW > srcPhysW) ? std::floor((m_imageW - srcPhysW) * 0.5) : 0.0;
+    const qreal srcY = (m_imageH > srcPhysH) ? std::floor((m_imageH - srcPhysH) * 0.5) : 0.0;
     const QPointF sceneOrigin = mapToScene(QPointF(0.0, 0.0));
     const qreal targetLocalX = m_centerAlign ? (width() - exactLogW) * 0.5 : 0.0;
     qreal targetLocalY = (height() - exactLogH) * 0.5;
