@@ -1,12 +1,15 @@
 # FontManager MCP Server
 
 把 FontManager 的本地 API 包装成 MCP 工具，让 Agent（WorkBuddy / Claude / Cursor / 任何支持 MCP 的客户端）
-在对话里直接查字体、启停、建快照、评分、管插件。零依赖，只要机器上有 Node.js。
+在对话里直接查字体、启停、建快照、评分。零依赖，只要机器上有 Node.js（18+）。
+
+> **FontManager-Qt 版本说明**
+> - **随包内置**：FontManager-Qt 安装包与绿色便携版均已自带 `<安装目录>\mcp\index.mjs`，无需单独克隆仓库。
+> - **可用工具范围**：字体查询、启停、快照、评分/整理等 **12 个核心工具**均已完整对接 `crates/fontmanager-ffi/src/http_api.rs`；原版 Tauri 的 5 个插件管理类工具（`list_plugins`、`set_plugin_enabled`、`uninstall_plugin`、`install_plugin`、`list_runtimes`）因 Qt 6 轻量版未内置插件运行时管理器而暂不可用。
 
 ## 前置条件
 
-1. **把本目录的 `index.mjs` 取到本地**：安装包里**不含** `mcp/`，MCP 客户端配置里的路径
-   必须指向你自己放 `index.mjs` 的位置（零依赖，只要机器上有 Node.js）；
+1. **确认 `index.mjs` 路径**：直接使用 `<FontManager 安装目录>\mcp\index.mjs`（或本仓库的 `mcp/index.mjs`），零依赖，只要机器上有 Node.js 18+；
 2. FontManager 在运行；
 3. FontManager 设置 → 本地 API，开关打开（端口自动即可）；
 4. 服务器自己找 `api.json` 拿端口和令牌，**不需要你手动填**，装到哪儿都行 ——
@@ -444,7 +447,7 @@ HTTP 400：写 E:\…\plugins\FM-ADOBE-FONT__helloooooseff\adobe-font.exe 失败
 2. **`list_fonts` 的 `active` 字段可能是旧值**：它来自「最近一次扫描」的内存快照，API 启停字体后不会刷新，要等下次扫描。想确认启停是否生效，看 `activate_fonts` / `deactivate_fonts` 的返回与系统字体列表，别只信 `active`。
 3. `rate_font` 的越界校验只做在 MCP 层：直接用 HTTP 调 `/curation/rating` 传 `stars=6` 仍会删评分。
 4. **`rate_font {stars: 0}` 只清评分，不动收藏**：打分时会自动收进收藏，但清除评分不会撤收藏（服务端行为如此）。「取消收藏」**MCP 仍未暴露**（服务端有 `PUT /api/v1/curation/favorite`，只是没做成工具 —— 1.6.0 只加了**只读**的 `list_curation`，工具数 16 → 17，没收任何写能力）。清完想撤收藏，暂时只能去界面里点；想知道还剩哪些收藏，用 `list_curation` 看 `favorites`。
-5. **`uninstall_plugin` 是 MCP 层替服务端「代劳」**：本地 API 只有 `GET /plugins`、`POST /plugins/{id}/enable`、`POST /plugins/install`、`GET /runtimes` 这几条插件路由（`src-tauri/src/api.rs`），**没有 uninstall / remove**。所以卸载 = 先 `set_plugin_enabled{enabled:false}` 再删目录，删完插件中心可能还显示它，重扫后消失；如果服务端以后加了 uninstall 路由，这个工具应改成走服务端。
+5. **`uninstall_plugin` 是 MCP 层替服务端「代劳」**：原版 Tauri 本地 API 仅有 `GET /plugins`、`POST /plugins/{id}/enable`、`POST /plugins/install`、`GET /runtimes` 路由（无 uninstall），而 FontManager-Qt（`crates/fontmanager-ffi/src/http_api.rs`）目前未暴露插件管理路由，因此 5 个插件类工具仅适用于原版 Tauri 服务端。
 6. **`set_plugin_enabled` 的「启用」不是重启**：如果插件是 `enabled: true` 但进程已经退了（`running: false`），再调一次「启用」不会把它拉起来（服务端会回「这个插件已经在运行」），MCP 这边识别到状态一致就直接返回 `changed: false` 并给出提示 —— 真需要重启就先 `enabled: false` 再 `true`。
 7. **服务端错误文案是「翻译」过的**：`call()` 在抛错前会把 `/api/v1/...` 路由换成工具名（`humanizeServerError`）。如果服务端以后加新路由，记得同步 `toolForRoute` 的表，否则那条路由会原样露出来。
 

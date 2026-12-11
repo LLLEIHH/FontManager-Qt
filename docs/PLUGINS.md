@@ -1,6 +1,12 @@
 # 插件开发指南（plugin.json 规范）
 
-> 只想**用**插件、不想开发？跳到 [官方插件库](https://github.com/706972745/Manager-Plugin)：
+> **FontManager-Qt 兼容性说明**
+>
+> 本文档沿用上游 [IIEOzo/FontManager](https://github.com/706972745/FontManager) 的 `plugin.json` 规范，供了解原版插件生态与目录结构参考。
+> **FontManager-Qt** 为纯原生 Qt 6 Quick + Rust 轻量版本（不含 WebView2 / Chromium），因此**不包含内嵌网页版插件中心、内置解释器下载器，也未在本地 HTTP API 中暴露 `/api/v1/plugins` 路由**。
+> 在本版本中，你可以在「设置 → 插件与集成」查看本地 `plugins/` 目录，或直接通过**本地 HTTP API**（`127.0.0.1`）与随包附带的 **MCP Server**（[mcp/README.md](../mcp/README.md)）编写外部自动化脚本与 AI 工具集成。
+
+> 只想**用**上游插件？可参考 [官方插件库](https://github.com/706972745/Manager-Plugin)：
 > 下载 ZIP → 解压 → 设置 → 插件 →「打开插件目录」放进去 → 打开开关 → 右键「插件 ›」。
 > 插件需要的解释器不用自己装：设置 → 插件 → 运行时管理 里一键下载（见下文）。
 >

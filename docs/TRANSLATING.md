@@ -1,129 +1,60 @@
-# Translating FontManager
+# Translating FontManager-Qt
 
-Every piece of interface text lives in one JSON file per language under
-[`src/locales/`](../src/locales). Adding a language or fixing a single awkward
-line is a small pull request — no Rust, no build tooling, no TypeScript.
+All interface text lives in one JSON file per language under [`crates/fontmanager-ffi/locales/`](../crates/fontmanager-ffi/locales). Adding a language or refining an awkward phrase only requires editing JSON files — no QML or C++ changes are needed for existing languages.
 
-Thank you for helping. A translation that sounds native is worth far more than
-one that is merely correct.
+Thank you for helping! A translation that reads naturally to native speakers is worth far more than a literal word-for-word translation.
 
-**You do not have to write code to help.** There are two ways in:
+**You do not have to write code to help:**
+1. **Open a pull request** editing the JSON file for your language.
+2. **Or open an issue** with the key, current text, and your suggested wording (screenshots are especially helpful for truncation or alignment issues).
 
-1. **Open a pull request** with your language file — the steps below.
-2. **Just ask.** Open an issue saying which language you want and it gets added.
-   If you would rather check a draft than write one, say so — a native speaker
-   reviewing the result is genuinely valuable, and often the part that is missing.
-
-Currently shipping: English, Deutsch, Español, Français, Português (Brasil),
-Русский, 日本語, 简体中文, 繁體中文.
+Currently shipping (9 locales):
+`简体中文 (zh-CN)`, `繁體中文 (zh-TW)`, `English (en)`, `日本語 (ja)`, `Deutsch (de)`, `Español (es)`, `Français (fr)`, `Português (BR) (pt-BR)`, `Русский (ru)`.
 
 ---
 
-## Fixing a phrase in an existing language
+## Improving an Existing Language
 
-1. Open the file for your language, e.g. `src/locales/zh-CN.json`.
-2. Change the text on the right-hand side of the `:`. Leave the key on the left alone.
-3. Open a pull request. That's it.
+1. Open the file for your language, e.g. `crates/fontmanager-ffi/locales/ja.json`.
+2. Edit only the translated value on the right-hand side of `:`. Keep the key on the left unchanged.
+3. Run `cargo test --workspace --lib` (optional if editing on GitHub) and open a pull request.
 
-If you would rather not use git, just open an issue with the key and your
-suggested wording — that is genuinely useful and takes two minutes.
+---
 
-## Adding a new language
+## Adding a New Language
 
-1. Copy `src/locales/en.json` to `src/locales/<code>.json`, where `<code>` is the
-   BCP-47 tag: `it`, `ko`, `tr`, `pl`, `nl`, `uk`, `ar`, …
-2. Translate the values. You do **not** have to finish in one go — any key you
-   leave in English still works, and the app falls back to English for anything
-   missing. A 60 % translation is a perfectly good first PR.
-3. Register the language in [`src/lib/i18n.ts`](../src/lib/i18n.ts) — three small edits:
+1. Copy `crates/fontmanager-ffi/locales/en.json` to `crates/fontmanager-ffi/locales/<code>.json`, where `<code>` is a BCP-47 tag (e.g. `ko`, `it`, `pl`, `tr`).
+2. Translate the values cleanly and idiomatically. Any missing key automatically falls back to `en.json` at runtime, though complete translations are preferred so CI contract checks pass.
+3. Register the locale in [`crates/fontmanager-ffi/src/i18n.rs`](../crates/fontmanager-ffi/src/i18n.rs):
+   - Add `("<code>", "<Endonym>")` to `SUPPORTED_LOCALES` (use the language's own name, e.g. `"한국어"`, `"Italiano"`).
+   - Add `("<code>", include_str!("../locales/<code>.json"))` to `LOCALE_SOURCES`.
+   - Add a matching prefix rule in `normalize_locale()`.
+4. Run `cargo test --workspace --lib` to verify JSON parsing and key coverage.
 
-   ```ts
-   import it from "../locales/it.json";              // 1. import it
+---
 
-   export type LocaleCode =
-     | "en"
-     | "de"
-     // …
-     | "it";                                        // 2. add the code
+## Translation Guidelines
 
-   export const LOCALES: readonly LocaleInfo[] = [
-     // …
-     { code: "it", name: "Italiano", english: "Italian" },   // 3. add the entry
-   ];
+- **Translate idiomatically for the target region and typography domain**:
+  - Use authentic regional software terminology (e.g., `zh-TW` uses 繁體中文慣用語 such as `字型`、`啟用`、`停用`、`檢視`、`偏好設定`, not mainland `zh-CN` terms converted character-by-character).
+  - Avoid rigid literal translations in Japanese, German, French, Spanish, Portuguese, and Russian — match native desktop app phrasing.
+- **Keep `{placeholders}` intact**:
+  - Runtime variables like `{count}`, `{name}`, `{ver}`, `{dir}` must keep their exact key names. You may reorder them freely to fit natural grammar.
+- **Sample preview text (`qt.sample.default`)**:
+  - `qt.sample.default` is the default specimen preview text shown in the font preview views. Use a natural, culturally appropriate pangram or typography sample for your language.
+- **Do not translate technical terms & proper nouns**:
+  - Keep `FontManager`, `FontManager-Qt`, `Qt 6`, `Rust`, `MCP`, `OpenType`, `PostScript`, `SHA-256`, `OTF`, `TTF`, `WOFF`, `WOFF2`, `VAR`, and URLs untranslated.
+- **Keep UI labels concise**:
+  - Buttons, tabs, and toolbar pills have limited horizontal space. Prefer concise phrasing so labels do not clip or wrap awkwardly.
 
-   const DICTS: Record<LocaleCode, Partial<Dict>> = {
-     // …
-     it,                                            // and its dictionary
-   };
-   ```
+---
 
-   `name` is the language's own name (the endonym) — it is what appears in the
-   language picker, so a French speaker looking for French should see
-   `Français`, not `French`.
+## Verifying Your Changes
 
-   If your language has regional variants that should share one file (say `pt-PT`
-   falling back to `pt-BR`), add a line to `REGION_HINTS` in the same file.
-
-4. Run `pnpm i18n:check` and fix anything it reports.
-
-## Rules that matter
-
-**Keep `{placeholders}` exactly as they are.** They are replaced with real values
-at runtime. You may move them anywhere in the sentence — word order differs
-between languages and that is the point — but do not rename or delete them.
-
-```json
-"toast.filesCopied_other": "{count} files copied to {dir}"
+```powershell
+# Validates JSON syntax for all locales and checks that every QML Theme.t(...) key
+# exists and is non-empty across all 9 locale files (inv_15_qml_i18n_keys_exist_in_all_locales)
+cargo test --workspace --lib
 ```
 
-**Keys ending in `_one` / `_other` are plural forms.** English uses `_one` for
-exactly 1 and `_other` for everything else — but every language is different, and
-you do not have to work it out yourself: `pnpm i18n:check` prints the exact
-categories your language needs and lists any you are missing.
-
-- Chinese, Japanese and Korean need only `_other`.
-- Russian needs `_one`, `_few` and `_many` (1 файл, 2 файла, 5 файлов).
-- Spanish, French and Portuguese need a `_many` form for very large numbers; if
-  it never differs in practice, copy `_other` into it.
-
-If a form is missing, the app falls back to that language's `_other` before it
-ever falls back to English — so a partial plural set still reads correctly.
-
-**`preview.defaultSample` is font-preview text, not UI text.** It is the sentence
-shown *in the fonts themselves*. Most fonts on a typical machine only contain
-Latin glyphs, so a non-Latin sample would render as empty boxes for nearly every
-font. Use a pangram in your language if it is written in Latin script (French,
-Spanish and German all do); otherwise leave the English one, as Russian, Japanese
-and both Chinese files do.
-
-**Do not translate:** `FontManager`, format names (`OTF`, `TTF`,
-`WOFF`, `VAR`), `OpenType`, `PostScript`, or the URLs and domain names in the
-About page.
-
-**Keep it short.** Buttons and labels sit in fixed-width UI. If your translation
-is much longer than the English, look for a shorter phrasing before assuming the
-layout will cope — and if it genuinely cannot be shorter, say so in the PR so the
-CSS can be adjusted.
-
-**CJK and other non-Latin scripts:** the interface font stack is set in
-[`src/design/tokens.css`](../src/design/tokens.css). There is a base stack plus
-per-language overrides (`:root[lang="ja"]`, `:root[lang="zh-TW"]`) so each script
-gets the right regional face rather than a near-miss. If your language needs a
-different font stack, add one the same way and mention it in the PR.
-
-## Checking your work
-
-```bash
-pnpm i18n:check      # coverage, plural categories, unknown keys, placeholder mismatches
-pnpm tauri dev       # then pick your language in Settings → Language
-```
-
-The language picker lists every registered locale, plus **System**, which follows
-the desktop's language automatically.
-
-## Reporting instead of translating
-
-Spotted text that reads strangely, gets cut off, or is still in English? Open an
-issue. Include a screenshot if the problem is visual — that is often faster than
-describing it, and it is exactly the feedback that turns a translation from
-"technically correct" into something that feels native.
+To preview your translation live in the app, build `qt-ui` and switch languages in **Settings → Appearance → Language** (takes effect immediately without restarting).

@@ -1,170 +1,81 @@
-# Contributing to FontManager
+# Contributing to FontManager-Qt
 
-Thank you for wanting to help. This document exists so that a pull request is
-a pleasure to merge rather than a week of repair work, and so you know up front
-what will be checked.
+Thank you for your interest in contributing to **FontManager-Qt**! This guide covers the project structure, coding conventions, localization requirements, and verification checks for this Qt 6 Quick + Rust desktop edition.
 
-Not a coder? Translations are the easiest and most valuable way in — see
-[TRANSLATING.md](docs/TRANSLATING.md). Bug reports and feature ideas are
-welcome as issues, always.
+Not a coder? Translations are one of the easiest and most valuable ways to help — see [docs/TRANSLATING.md](docs/TRANSLATING.md). Bug reports and feature ideas are always welcome in [Issues](../../issues).
+
+> **Note:** FontManager-Qt is an independent Windows x64 derivative of `IIEOzo/FontManager` built with **Qt 6 Quick (QML) + Rust CXX FFI**. Please submit issues and pull requests for this edition here rather than to the upstream Tauri repository.
 
 ---
 
-## The one rule that matters most
+## Project Layout
 
-**FontManager runs on Linux, Windows and macOS. Everything you contribute has
-to work on all three.**
-
-This is not a nice-to-have. It is the whole promise of the project: one font
-manager, same behaviour, three platforms. A feature that only works on the
-platform you happen to develop on is not finished — it is a bug that has not
-been noticed yet, and it lands on the maintainer to find and fix.
-
-Before you open a pull request, ask yourself, for every single thing you added:
-
-- Does this work on Linux?
-- Does this work on Windows?
-- Does this work on macOS?
-
-If the answer to all three is yes, say so in the pull request description, and
-say how you know — tested it, or reasoned about it and want it checked.
-
-### When something genuinely cannot work everywhere
-
-Sometimes it really can't. Affinity by Canva has no Linux build. The Photoshop
-integration needs COM on Windows and AppleScript on macOS. That is fine and
-expected. What is **not** fine is letting it fail silently on the platforms it
-does not support.
-
-When a feature is platform-bound, all of the following are required:
-
-1. **Say so in the pull request**, in plain words, near the top. Name the
-   platforms it works on and the platforms it does not, and why.
-2. **Gate the code** so the unsupported platform never runs it. No background
-   threads polling for something that cannot exist, no timeouts ticking away
-   for a program that was never installed.
-3. **Hide the interface** on platforms where the feature is unavailable. A
-   toggle a user can switch on that then does nothing is worse than no toggle.
-   The codebase already does this with `navigator.platform` — follow the
-   existing pattern.
-4. **Write it down** in `README.md` under *Platform notes*, so users are not
-   left guessing why a menu item is missing.
-
-If part of a feature works everywhere and part of it doesn't, split it. The
-cross-platform half can merge immediately.
-
-### Watch for the quiet cases
-
-The obvious platform bugs get caught. These are the ones that slip through:
-
-- **Paths.** Never hardcode `\` or `/` or a drive letter. Use `PathBuf::join`,
-  and `dirs::` for locations. Remember Linux paths are case-sensitive and
-  Windows paths are not.
-- **Process and file names.** An executable is `thing.exe` on Windows and
-  `thing` elsewhere — and possibly `thing.real` inside a wrapper.
-- **Font visibility.** Registering a font is completely different on each
-  platform: the registry on Windows, fontconfig on Linux, the font folder on
-  macOS. A file sitting in an arbitrary folder is visible to other applications
-  on Windows and invisible on Linux and macOS.
-- **Cleanup paths.** If you register, unregister. If you link, unlink. Check
-  that the *removal* path is implemented on every platform, not just the one
-  where you tested adding.
-- **Cost when switched off.** A feature that is disabled by default should do
-  approximately nothing. Enumerating every running process every two seconds
-  for a feature nobody enabled is a bug on all three platforms at once.
+- `crates/fontmanager-core/` — Pure Rust font management engine (scanning, parsing, activation, snapshots, deduplication, online fonts, auto-update, etc.).
+- `crates/fontmanager-ffi/` — CXX FFI bridge, `swash` 4K glyph rasterizer, local loopback HTTP API server, 9-locale JSON bundles, and invariant/property tests.
+- `qt-ui/cpp/` — Qt 6 C++ host (`FontBackend`, `FontFamilyModel`, `FontPreviewItem`, `IconImageProvider`, tray/hotkey manager, Win32 helpers).
+- `qt-ui/qml/` — Qt 6 Quick (QML) UI views and components.
+- `qt-ui/installer/` — Native Win32/GDI+ LZMS self-extracting installer/uninstaller.
+- `mcp/` — Standalone zero-dependency Node.js MCP server (`mcp/index.mjs`).
+- `scripts/` — Windows portable packaging and installer build scripts.
+- `tests/` — MCP server unit tests (`tests/mcpTools.test.ts`).
 
 ---
 
-## Interface text must be translated
+## Coding & UI Conventions
 
-FontManager ships in nine languages. Every one of them is complete, and it
-stays that way.
+### QML & Static Contracts
+- **Keep QML reactive and clean**: Avoid `parent.parent.` chains, and ensure every `LucideIcon` name exists in `qt-ui/cpp/IconImageProvider.cpp`.
+- **Reactive localization**: All user-facing QML strings must go through `Theme.t("key", "fallback", { ... })`. For JS array models (`Repeater.model`, `UiSeg.options`), read `var _r = Theme.localeRev;` inside the binding block so runtime language switching updates immediately.
+- **No WebView2 / Chromium**: Keep the shell purely native Qt 6 Quick + Rust to preserve low memory footprint and instant startup.
+- **Memory & background hygiene**: Avoid unbounded image/font caches or unnecessary polling timers when the window is hidden to the tray.
 
-If your change adds, removes or rewords **any** user-visible string:
+### Interface Text Must Be Translated
+FontManager-Qt ships in 9 languages under `crates/fontmanager-ffi/locales/`:
+`zh-CN`, `zh-TW`, `en`, `ja`, `de`, `es`, `fr`, `pt-BR`, `ru`.
 
-- Add the key to `src/locales/en.json`, and
-- Add it to **all** other files in `src/locales/`.
+Whenever you add, rename, or remove any user-visible string:
+1. Update **all 9 JSON files** in `crates/fontmanager-ffi/locales/` using natural, regionally idiomatic phrasing (avoid literal machine translation).
+2. Run `cargo test --workspace --lib` — the automated contract test `inv_15_qml_i18n_keys_exist_in_all_locales` verifies that every static `Theme.t(...)` key in `qt-ui/qml/*.qml` exists and is non-empty across all 9 locales.
 
-Then run:
+---
 
-```sh
-pnpm i18n:check
+## Verification Before Opening a Pull Request
+
+Run the test suites (no Qt installation required for Rust + MCP tests):
+
+```powershell
+# Rust core, FFI, QML static contracts, and 9-locale i18n checks
+cargo test --workspace --lib
+
+# Standalone MCP server unit tests (Node.js 18+)
+node --test tests/mcpTools.test.ts
 ```
 
-Every language must report **100%**. Note that the checker exits successfully
-even when languages are incomplete — it falls back to English rather than
-crashing — so read the output, don't just check the exit code.
+If you modified `qt-ui/cpp/` or `qt-ui/qml/`, also build and smoke-test the Qt 6 Release binary from a Developer PowerShell for VS 2022:
 
-Use the plural forms the language actually needs, not the English ones.
-Russian needs `_one`, `_few`, `_many` and `_other`; Spanish, French and
-Brazilian Portuguese need `_many`; Japanese and both Chinese variants need only
-`_other`. `pnpm i18n:check` prints the forms it expects for each language.
-
-If you genuinely cannot translate into a language, say so in the pull request
-rather than leaving the keys out. English placeholders that are flagged are far
-better than silent gaps nobody notices.
-
----
-
-## Before you open the pull request
-
-```sh
-pnpm install
-pnpm i18n:check          # every language at 100%
-npx tsc --noEmit         # no type errors
-pnpm test                # frontend logic tests
-cd src-tauri && cargo test
+```powershell
+cmake -S qt-ui -B qt-ui/build -G Ninja `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.2/msvc2022_64"
+cmake --build qt-ui/build
 ```
 
-`cargo check` only compiles the platform you run it on. Code inside
-`#[cfg(target_os = "...")]` blocks for the *other* two platforms is not
-compiled at all, so it can be completely broken and still pass locally. Keep
-that in mind before claiming something builds.
-
-Also, please:
-
-- **Keep it reviewable.** One feature per pull request. A branch that changes
-  two thousand lines across twenty-five files cannot be reviewed properly by
-  anybody, and it will sit unmerged for a long time. Several small pull requests
-  get merged much faster than one large one.
-- **Don't commit stray files.** No editor config, no personal scripts, no
-  temporary files from your design tool, no build output. Check `git status`
-  before you push, and check the *Files changed* tab on GitHub after.
-- **Don't change project-wide configuration** to suit your local setup —
-  `.gitignore`, `.npmrc`, formatter settings and the like. If you think one
-  should change, that is its own pull request with its own reasoning.
-- **Leave names, URLs and licence headers alone** unless the change is
-  specifically about them.
-
-## If you used an AI assistant
-
-That is fine, and you don't need to hide it. Large language models write
-plausible code that compiles and is wrong in ways that only show up on a
-platform you didn't run.
-
-So: read every line you are about to submit, and be able to explain why it is
-there. Test it, on as many of the three platforms as you can reach. If you
-generated a lot of code quickly, that is a reason to split it into smaller pull
-requests and check it harder, not to send more of it at once.
-
-Unreviewed generated code is the single most expensive kind of contribution to
-receive, because the cost of finding what is wrong with it lands entirely on
-somebody else.
+Also please:
+- **Keep PRs focused and reviewable** — one bug fix or feature per pull request.
+- **Do not commit build artifacts or local temp files** — check `git status` before pushing.
+- **Review AI-generated code carefully** — test every path you submit on a real Windows machine.
 
 ---
 
-## Reporting bugs
+## Reporting Bugs
 
-Open an issue with your operating system and version, what you expected, what
-happened instead, and steps to reproduce it. If it involves a specific font,
-saying which one helps enormously. For activation problems, attach
-`activation.log` from the app data folder (`%APPDATA%\FontManager` on
-Windows, `~/Library/Application Support/FontManager` on macOS,
-`~/.local/share/FontManager` on Linux).
+Please open an issue with:
+- Windows version, display scaling (e.g. 100% / 150% / 200%), and FontManager-Qt version;
+- Expected vs. actual behavior and clear reproduction steps;
+- Relevant logs from your app data directory (`<install_dir>\data\` or `%APPDATA%\FontManager\`, e.g. `activation.log` for font activation issues).
 
 ---
 
-## Licence
+## License
 
-FontManager is GPL-3.0-only. By contributing you agree your work is licensed
-under the same terms.
+FontManager-Qt is licensed under **GNU General Public License v3.0** (`GPL-3.0-only`, see [LICENSE](LICENSE)). By contributing, you agree that your contributions will be licensed under the same terms.
