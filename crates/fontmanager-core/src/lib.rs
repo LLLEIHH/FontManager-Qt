@@ -1,8 +1,7 @@
 //! Framework-agnostic Rust core for FontManager.
 //!
-//! All modules in this crate are free of Tauri / WebView dependencies and can be
-//! shared across the Qt 6 desktop shell (`qt-ui` + `fontmanager-ffi`), the
-//! transitional Tauri 2 shell (`src-tauri`), CLI utilities, and automated tests.
+//! All modules in this crate are free of Tauri / WebView dependencies and power
+//! the native Qt 6 desktop shell (`qt-ui` + `fontmanager-ffi`) and automated tests.
 
 pub mod activation;
 pub mod adobe;

@@ -1,4 +1,4 @@
-//! 9-language i18n loader directly reusing `src/locales/*.json` with zero duplication.
+//! 9-language i18n loader from `crates/fontmanager-ffi/locales/*.json`.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -16,15 +16,15 @@ pub const SUPPORTED_LOCALES: &[(&str, &str)] = &[
 ];
 
 const LOCALE_SOURCES: &[(&str, &str)] = &[
-    ("zh-CN", include_str!("../../../src/locales/zh-CN.json")),
-    ("zh-TW", include_str!("../../../src/locales/zh-TW.json")),
-    ("en", include_str!("../../../src/locales/en.json")),
-    ("ja", include_str!("../../../src/locales/ja.json")),
-    ("de", include_str!("../../../src/locales/de.json")),
-    ("es", include_str!("../../../src/locales/es.json")),
-    ("fr", include_str!("../../../src/locales/fr.json")),
-    ("pt-BR", include_str!("../../../src/locales/pt-BR.json")),
-    ("ru", include_str!("../../../src/locales/ru.json")),
+    ("zh-CN", include_str!("../locales/zh-CN.json")),
+    ("zh-TW", include_str!("../locales/zh-TW.json")),
+    ("en", include_str!("../locales/en.json")),
+    ("ja", include_str!("../locales/ja.json")),
+    ("de", include_str!("../locales/de.json")),
+    ("es", include_str!("../locales/es.json")),
+    ("fr", include_str!("../locales/fr.json")),
+    ("pt-BR", include_str!("../locales/pt-BR.json")),
+    ("ru", include_str!("../locales/ru.json")),
 ];
 
 fn tables() -> &'static HashMap<&'static str, HashMap<String, String>> {

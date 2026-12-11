@@ -19,17 +19,17 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const UA: &str = concat!(
-    "FontManager/",
+    "FontManager-Qt/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/706972745/FontManager)"
+    " (+https://github.com/LLLEIHH/FontManager-Qt)"
 );
 
-const API_URL: &str = "https://api.github.com/repos/706972745/FontManager/releases/latest";
-const RAW_PKG_URL: &str = "https://raw.githubusercontent.com/706972745/FontManager/main/package.json";
+const API_URL: &str = "https://api.github.com/repos/LLLEIHH/FontManager-Qt/releases/latest";
+const RAW_PKG_URL: &str = "https://raw.githubusercontent.com/LLLEIHH/FontManager-Qt/main/Cargo.toml";
 /// 国内网络经常连不上 raw.githubusercontent.com，jsDelivr 的 GitHub 通道一般可用
 /// （和 `net.rs` 给字体文件准备镜像是一个道理）。它只能给版本号，给不了发布说明。
-const CDN_PKG_URL: &str = "https://cdn.jsdelivr.net/gh/706972745/FontManager@main/package.json";
-const RELEASES_PAGE: &str = "https://github.com/706972745/FontManager/releases/latest";
+const CDN_PKG_URL: &str = "https://cdn.jsdelivr.net/gh/LLLEIHH/FontManager-Qt@main/Cargo.toml";
+const RELEASES_PAGE: &str = "https://github.com/LLLEIHH/FontManager-Qt/releases/latest";
 
 const TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -192,6 +192,57 @@ async fn get_json_inner(url: &str, strict_host: bool) -> Result<serde_json::Valu
         .map_err(|e| format!("{url} 返回的不是有效 JSON：{e}"))
 }
 
+async fn get_text(url: &str) -> Result<String, String> {
+    let res = client()?
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| explain(url, &e))?;
+    let host = res.url().host_str().unwrap_or_default().to_string();
+    if !ALLOWED_HOSTS.contains(&host.as_str()) {
+        return Err(format!("{url} 被重定向到非预期站点：{host}"));
+    }
+    let status = res.status();
+    if !status.is_success() {
+        return Err(match status.as_u16() {
+            403 | 429 => format!("GitHub 接口限流了（HTTP {}），过一会儿再试", status.as_u16()),
+            404 => format!("{url} 返回 404：仓库还没有正式发布"),
+            code => format!("{url} 返回 HTTP {code}"),
+        });
+    }
+    res.text()
+        .await
+        .map_err(|e| format!("{url} 读取文本失败：{e}"))
+}
+
+fn parse_cargo_toml_version(text: &str) -> Option<String> {
+    let mut in_pkg = false;
+    for raw_line in text.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_pkg = line == "[workspace.package]" || line == "[package]";
+            continue;
+        }
+        if in_pkg {
+            if let Some(rest) = line.strip_prefix("version") {
+                let rest = rest.trim_start();
+                if let Some(val) = rest.strip_prefix('=') {
+                    let val = val.trim();
+                    if let Some(inner) = val.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                        if !inner.is_empty() {
+                            return Some(inner.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// 发布说明只留前 4000 字符：CHANGELOG 动辄几万字，全量塞进界面只会卡顿。
 fn trim_notes(text: &str) -> String {
     const MAX: usize = 4000;
@@ -220,9 +271,18 @@ fn trim_notes(text: &str) -> String {
 ///
 /// 解析不出（或 `major == 0`，本项目版本号不会从 0 开始）一律给 `(0, 0, 0)`：
 /// 这样「名字里没有版本号」的资产永远排在有版本的后面，而不是随机插队。
+fn is_setup_asset_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with("-setup.exe") || lower.ends_with("-setup-x64.exe")
+}
+
 fn version_from_asset(name: &str) -> (u64, u64, u64) {
     let lower = name.to_ascii_lowercase();
-    let rest = lower.strip_prefix("fontmanager_").unwrap_or(&lower);
+    let rest = lower
+        .strip_prefix("fontmanager-qt-")
+        .or_else(|| lower.strip_prefix("fontmanager-"))
+        .or_else(|| lower.strip_prefix("fontmanager_"))
+        .unwrap_or(&lower);
     let head: String = rest
         .chars()
         .take_while(|c| c.is_ascii_digit() || *c == '.')
@@ -251,7 +311,7 @@ fn pick_setup(assets: &serde_json::Value) -> (String, String, String, u64) {
     let mut best: Option<((u64, u64, u64, u8), String, String, String, u64)> = None;
     for a in list {
         let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
-        if !name.to_ascii_lowercase().ends_with("-setup.exe") {
+        if !is_setup_asset_name(name) {
             continue;
         }
         let url = a
@@ -520,14 +580,12 @@ async fn from_release_api() -> Result<UpdateInfo, String> {
     })
 }
 
-/// 兜底：API 被墙时只读 package.json 里的版本号（没有发布说明，下载页指向 releases）。
+/// 兜底：API 被墙时只读 Cargo.toml 里的版本号（没有发布说明，下载页指向 releases）。
 async fn from_package_json(url: &str) -> Result<UpdateInfo, String> {
-    let v = get_json(url).await?;
-    let raw = v
-        .get("version")
-        .and_then(|x| x.as_str())
+    let raw_text = get_text(url).await?;
+    let raw = parse_cargo_toml_version(&raw_text)
         .ok_or_else(|| format!("{url} 里没有 version"))?;
-    let latest = parse_version(raw)
+    let latest = parse_version(&raw)
         .map(|(a, b, c)| format!("{a}.{b}.{c}"))
         .ok_or_else(|| format!("读不懂远端版本号：{raw}"))?;
     Ok(UpdateInfo {
@@ -621,7 +679,7 @@ const DOWNLOAD_HOSTS: [&str; 3] = [
 /// SHA-256 校验值取自 GitHub 官方 digest、贯穿所有通道 —— 通道被投毒也过不了校验。
 const MIRROR_HOSTS: [&str; 2] = ["gh-proxy.com", "ghfast.top"];
 const MIRROR_PREFIXES: [&str; 2] = ["https://gh-proxy.com/", "https://ghfast.top/"];
-const ASSET_API_PREFIX: &str = "https://api.github.com/repos/706972745/FontManager/releases/assets/";
+const ASSET_API_PREFIX: &str = "https://api.github.com/repos/LLLEIHH/FontManager-Qt/releases/assets/";
 
 fn download_url_ok(url: &str) -> bool {
     // 测试端点配套：`FM_UPDATE_ENDPOINT` 设着的时候放行本机回环直链（带不带端口都算）
@@ -709,11 +767,11 @@ fn download_channels(url: &str, asset_id: u64) -> Vec<DlChannel> {
     v
 }
 
-/// 文件名只允许 `…-setup.exe`，且不含路径分隔符 / 通配符（防目录穿越与参数注入）
+/// 文件名只允许 `…-setup.exe` 或 `…-setup-x64.exe`，且不含路径分隔符 / 通配符（防目录穿越与参数注入）
 fn setup_name_ok(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 120
-        && name.to_ascii_lowercase().ends_with("-setup.exe")
+        && is_setup_asset_name(name)
         && !name.contains(['/', '\\', ':', '"', '<', '>', '|', '?', '*'])
 }
 
@@ -774,7 +832,9 @@ fn prune_stale_setups(dir: &std::path::Path, keep: &std::path::Path) {
             continue;
         }
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if name.starts_with("FontManager_") && name.ends_with("-setup.exe") {
+        if (name.starts_with("FontManager_") || name.starts_with("FontManager-"))
+            && is_setup_asset_name(name)
+        {
             let _ = std::fs::remove_file(&path);
         }
     }
@@ -1167,12 +1227,19 @@ mod tests {
     /// 远端地址必须是写死的 https 常量，不接受任何拼接
     #[test]
     fn endpoints_are_hardcoded_https() {
-        assert!(API_URL.starts_with("https://api.github.com/repos/706972745/FontManager/"));
-        assert!(RAW_PKG_URL.starts_with("https://raw.githubusercontent.com/706972745/FontManager/"));
-        assert!(CDN_PKG_URL.starts_with("https://cdn.jsdelivr.net/gh/706972745/FontManager@"));
+        assert!(API_URL.starts_with("https://api.github.com/repos/LLLEIHH/FontManager-Qt/"));
+        assert!(RAW_PKG_URL.starts_with("https://raw.githubusercontent.com/LLLEIHH/FontManager-Qt/"));
+        assert!(CDN_PKG_URL.starts_with("https://cdn.jsdelivr.net/gh/LLLEIHH/FontManager-Qt@"));
         assert!(ALLOWED_HOSTS.contains(&"api.github.com"));
         assert!(!ALLOWED_HOSTS.contains(&"evil.example"));
-        assert!(RELEASES_PAGE.starts_with("https://github.com/706972745/FontManager/"));
+        assert!(RELEASES_PAGE.starts_with("https://github.com/LLLEIHH/FontManager-Qt/"));
+    }
+
+    #[test]
+    fn cargo_toml_version_fallback_parses_workspace_package() {
+        let toml = "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"2.9.3\"\n";
+        assert_eq!(parse_cargo_toml_version(toml).as_deref(), Some("2.9.3"));
+        assert_eq!(parse_cargo_toml_version("[dependencies]\nversion = \"9.9.9\""), None);
     }
 
     // ── 下载 / 静默安装（1.8.4）──────────────────────────────────────
@@ -1180,7 +1247,7 @@ mod tests {
     #[test]
     fn download_url_must_be_https_and_whitelisted() {
         assert!(download_url_ok(
-            "https://github.com/706972745/FontManager/releases/download/v1.8.3/FontManager_1.8.3_x64-setup.exe"
+            "https://github.com/LLLEIHH/FontManager-Qt/releases/download/v2.9.3/FontManager-2.9.3-Setup-x64.exe"
         ));
         assert!(download_url_ok("https://objects.githubusercontent.com/x/y"));
         // 下面这些一律拒绝：http、外站、伪装成白名单前缀的域名
@@ -1195,6 +1262,8 @@ mod tests {
     #[test]
     fn setup_name_cannot_escape_the_directory() {
         assert!(setup_name_ok("FontManager_1.8.3_x64-setup.exe"));
+        assert!(setup_name_ok("FontManager-2.9.3-Setup-x64.exe"));
+        assert!(setup_name_ok("FontManager-Qt-2.9.3-Setup-x64.exe"));
         assert!(!setup_name_ok("../../evil-setup.exe"));
         assert!(!setup_name_ok("C:\\Windows\\evil-setup.exe"));
         assert!(!setup_name_ok("FontManager_1.8.3_x64.msi"));
@@ -1347,6 +1416,8 @@ mod tests {
     #[test]
     fn version_from_asset_extracts_semver() {
         assert_eq!(version_from_asset("FontManager_2.1.6_x64-setup.exe"), (2, 1, 6));
+        assert_eq!(version_from_asset("FontManager-2.9.3-Setup-x64.exe"), (2, 9, 3));
+        assert_eq!(version_from_asset("FontManager-Qt-2.9.3-Setup-x64.exe"), (2, 9, 3));
         // 复用关系：抠出来再交给 parse_version，结果必须逐段一致（两套规则漂移就会在这里红）
         assert_eq!(
             version_from_asset("FontManager_2.1.6_x64-setup.exe"),
@@ -1389,7 +1460,7 @@ mod tests {
 
     #[test]
     fn channels_direct_mirrors_then_asset_api() {
-        let url = "https://github.com/706972745/FontManager/releases/download/v1.9.0/FontManager_1.9.0_x64-setup.exe";
+        let url = "https://github.com/LLLEIHH/FontManager-Qt/releases/download/v2.9.3/FontManager-2.9.3-Setup-x64.exe";
         let ch = download_channels(url, 735072858);
         assert_eq!(ch.len(), 4, "直连 + 2 镜像 + asset API");
         assert_eq!(ch[0].label, "direct");
@@ -1419,7 +1490,7 @@ mod tests {
         assert!(download_resp_host_ok("https://gh-proxy.com/https://github.com/x"));
         assert!(download_resp_host_ok("https://ghfast.top/file"));
         assert!(download_resp_host_ok(
-            "https://api.github.com/repos/706972745/FontManager/releases/assets/1"
+            "https://api.github.com/repos/LLLEIHH/FontManager-Qt/releases/assets/1"
         ));
         assert!(download_resp_host_ok("https://objects.githubusercontent.com/x/y"));
         assert!(download_resp_host_ok("https://release-assets.githubusercontent.com/x/y"));

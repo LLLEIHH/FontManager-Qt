@@ -4,9 +4,9 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 pub const USER_AGENT: &str = concat!(
-    "FontManager/",
+    "FontManager-Qt/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/706972745/FontManager)"
+    " (+https://github.com/LLLEIHH/FontManager-Qt)"
 );
 
 pub const ALLOWED_HOSTS: [&str; 6] = [

@@ -33,7 +33,7 @@ namespace {
 
 constexpr wchar_t kAppName[] = L"FontManager";
 constexpr wchar_t kVersion[] = L"2.9.3";
-constexpr wchar_t kPublisher[] = L"IIEOzo";
+constexpr wchar_t kPublisher[] = L"LLLEIHH (based on IIEOzo)";
 constexpr wchar_t kExeName[] = L"FontManagerQt.exe";
 constexpr wchar_t kUninstallRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FontManager";
 constexpr wchar_t kRunRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -881,7 +881,7 @@ struct InstallerApp {
 
                 Gdiplus::Font copyF(L"Microsoft YaHei UI", S(10.0f), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
                 Gdiplus::SolidBrush copyBr(pal.textTertiary);
-                g.DrawString(L"IIEOzo · GPL-3.0", -1, &copyF, Gdiplus::PointF(S(24.0f), H - S(28.0f)), &copyBr);
+                g.DrawString(L"LLLEIHH · Based on IIEOzo · GPL-3.0", -1, &copyF, Gdiplus::PointF(S(24.0f), H - S(28.0f)), &copyBr);
             }
 
             // ── Top-Right Window Controls ──

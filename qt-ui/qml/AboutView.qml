@@ -37,8 +37,8 @@ Item {
                         fillMode: Image.PreserveAspectFit
                         smooth: true; mipmap: true
                     }
-                    Text { Layout.alignment: Qt.AlignHCenter; text: "FontManager"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(22); font.weight: Font.Bold }
-                    Text { Layout.alignment: Qt.AlignHCenter; text: "v" + Backend.version + " · Qt 6 Quick + Rust 原生引擎 · GPL-3.0"; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12) }
+                    Text { Layout.alignment: Qt.AlignHCenter; text: "FontManager-Qt"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(22); font.weight: Font.Bold }
+                    Text { Layout.alignment: Qt.AlignHCenter; text: "v" + Backend.version + " · Qt 6 Quick + Rust 原生引擎 · GNU GPL v3.0"; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: Math.min(aboutCol.width, Theme.dp(540))
                         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; lineHeight: 1.45
@@ -92,9 +92,28 @@ Item {
                     }
                 }
 
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: legalCol.implicitHeight + Theme.dp(20)
+                    radius: Theme.radius; color: Theme.cardBg; border.width: Theme.hairline(); border.color: Theme.border
+                    ColumnLayout {
+                        id: legalCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(10); spacing: Theme.dp(4)
+                        Text {
+                            text: "开源协议与致谢（GNU GPL v3.0）"
+                            color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.4
+                            text: "本项目基于 IIEOzo 创作的 FontManager（Copyright © 2026 IIEOzo）进行 Qt 6 Quick + Rust FFI 独立重写与持续修改（Copyright © 2026 LLLEIHH）。本软件遵循 GNU General Public License v3.0 协议发布，按“现状”提供且不附带任何明示或默示担保（NO WARRANTY）。"
+                            color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
+                        }
+                    }
+                }
+
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter; spacing: Theme.dp(10)
-                    UiBtn { label: "GitHub 项目仓库 ↗"; btnHeight: 34; hPad: 14; onClicked: WinHelper.openExternalUrl("https://github.com/LLLEIHH/FontManager") }
+                    UiBtn { label: "FontManager-Qt 仓库 ↗"; btnHeight: 34; hPad: 14; onClicked: WinHelper.openExternalUrl("https://github.com/LLLEIHH/FontManager-Qt") }
+                    UiBtn { label: "原项目 (IIEOzo) ↗"; btnHeight: 34; hPad: 14; onClicked: WinHelper.openExternalUrl("https://github.com/706972745/FontManager") }
                     UiBtn { label: "打开数据目录"; btnHeight: 34; hPad: 14; onClicked: WinHelper.openPathInExplorer(Backend.dataRoot) }
                 }
             }

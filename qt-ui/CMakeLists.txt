@@ -62,7 +62,7 @@ set(ZFM_PLATFORM_SOURCES "")
 if(WIN32)
     list(APPEND ZFM_PLATFORM_SOURCES resources/app.rc)
     set_source_files_properties(resources/app.rc PROPERTIES
-        OBJECT_DEPENDS "${ZFM_WORKSPACE_ROOT}/src-tauri/icons/icon.ico"
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.ico"
     )
 endif()
 

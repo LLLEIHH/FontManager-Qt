@@ -1,6 +1,6 @@
 #include <winver.h>
 
-101 ICON "../../src-tauri/icons/icon.ico"
+101 ICON "../resources/icon.ico"
 201 RCDATA "../resources/app-icon.png"
 
 VS_VERSION_INFO VERSIONINFO
@@ -16,12 +16,12 @@ BEGIN
     BEGIN
         BLOCK "080404b0"
         BEGIN
-            VALUE "CompanyName",      "IIEOzo"
-            VALUE "FileDescription",  "FontManager Setup"
+            VALUE "CompanyName",      "LLLEIHH (based on IIEOzo/FontManager)"
+            VALUE "FileDescription",  "FontManager-Qt Setup"
             VALUE "FileVersion",      "2.9.3"
-            VALUE "InternalName",     "FontManagerSetup"
+            VALUE "InternalName",     "FontManagerQtSetup"
             VALUE "OriginalFilename", "FontManager-2.9.3-Setup-x64.exe"
-            VALUE "ProductName",      "FontManager"
+            VALUE "ProductName",      "FontManager-Qt"
             VALUE "ProductVersion",   "2.9.3"
         END
     END

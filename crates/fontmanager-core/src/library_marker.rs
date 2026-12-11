@@ -13,7 +13,7 @@
 use std::path::Path;
 
 /// 打包进二进制的图标（多尺寸 ICO：256/128/96/64/48/40/32/24/20/16）
-const FOLDER_ICON: &[u8] = include_bytes!("../../../src-tauri/icons/library-folder.ico");
+const FOLDER_ICON: &[u8] = include_bytes!("../assets/library-folder.ico");
 const ICON_NAME: &str = ".zfm-folder.ico";
 const INI_NAME: &str = "desktop.ini";
 

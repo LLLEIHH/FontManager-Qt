@@ -35,17 +35,17 @@ const ASSOCS: [Assoc; 3] = [
     Assoc {
         ext: "S-FontManager",
         icon_name: "snapshot-icon.ico",
-        icon_bytes: include_bytes!("../../../src-tauri/assets/snapshot-icon.ico"),
+        icon_bytes: include_bytes!("../assets/snapshot-icon.ico"),
     },
     Assoc {
         ext: "P-FontManager",
         icon_name: "pack-icon.ico",
-        icon_bytes: include_bytes!("../../../src-tauri/assets/pack-icon.ico"),
+        icon_bytes: include_bytes!("../assets/pack-icon.ico"),
     },
     Assoc {
         ext: "D-FontManager",
         icon_name: "data-icon.ico",
-        icon_bytes: include_bytes!("../../../src-tauri/assets/data-icon.ico"),
+        icon_bytes: include_bytes!("../assets/data-icon.ico"),
     },
 ];
 

@@ -1,6 +1,6 @@
 # FontManager Qt 6 Quick Shell (`qt-ui`)
 
-Native Qt 6 Quick (QML) + Rust (`fontmanager-core` / `fontmanager-ffi`) desktop shell built on branch `feat/qt6-rust-rewrite`.
+Native Qt 6 Quick (QML) + Rust (`fontmanager-core` / `fontmanager-ffi`) desktop shell for **FontManager-Qt**.
 
 ## Key Architectural Goals
 
