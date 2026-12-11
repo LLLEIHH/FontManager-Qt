@@ -121,6 +121,20 @@ jobs:
           Write-Host "Using Qt root: $qtRoot"
           "QT_ROOT_RESOLVED=$qtRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+          # Build Rust FFI first and ensure cxxbridge headers exist even when restored from rust-cache
+          cargo build -p fontmanager-ffi --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "target\cxxbridge\fontmanager-ffi\src\lib.rs.h")) {
+            $genH = Get-ChildItem "target\release\build" -Filter "lib.rs.h" -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            $genCxx = Get-ChildItem "target\release\build" -Filter "cxx.h" -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($genH -and $genCxx) {
+              New-Item -ItemType Directory -Path "target\cxxbridge\fontmanager-ffi\src","target\cxxbridge\rust" -Force | Out-Null
+              Copy-Item $genH.FullName "target\cxxbridge\fontmanager-ffi\src\lib.rs.h" -Force
+              Copy-Item $genCxx.FullName "target\cxxbridge\rust\cxx.h" -Force
+              Write-Host "Synced cxxbridge headers from $($genH.FullName)"
+            }
+          }
+
           cmake -S qt-ui -B qt-ui/build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_PREFIX_PATH="$qtRoot" 2>&1 | Tee-Object -Variable cfgOut

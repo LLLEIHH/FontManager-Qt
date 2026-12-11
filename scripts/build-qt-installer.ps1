@@ -36,15 +36,30 @@ if (Test-Path $McpSrc) {
 
 New-Item -ItemType Directory -Path $BuildDir -Force | Out-Null
 
-$VcVars = @(
-    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat",
-    "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat",
-    "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat",
-    "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-) | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-if (-not $VcVars) {
-    throw "Could not find Visual Studio 2022 vcvars64.bat"
+$HasMsvcInPath = (Get-Command cl.exe -ErrorAction SilentlyContinue) -and (Get-Command rc.exe -ErrorAction SilentlyContinue)
+$VcVars = $null
+if (-not $HasMsvcInPath) {
+    $VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $VsWhere) {
+        $vsRoot = & $VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null | Select-Object -First 1
+        if ($vsRoot) {
+            $cand = Join-Path $vsRoot "VC\Auxiliary\Build\vcvars64.bat"
+            if (Test-Path $cand) { $VcVars = $cand }
+        }
+    }
+    if (-not $VcVars) {
+        $VcVars = @(
+            "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat",
+            "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat",
+            "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat",
+            "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat",
+            "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat",
+            "C:\Program Files\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+    if (-not $VcVars) {
+        throw "Could not find MSVC cl.exe/rc.exe in PATH or Visual Studio vcvars64.bat"
+    }
 }
 
 $StubExe = Join-Path $BuildDir "FontManagerSetupStub.exe"
@@ -55,10 +70,11 @@ $RcFile = Join-Path $InstDir "installer.rc"
 $MainCpp = Join-Path $InstDir "main.cpp"
 $PackCpp = Join-Path $InstDir "pack_payload.cpp"
 
+$VcCallLine = if ($VcVars) { "call `"$VcVars`"`r`nif errorlevel 1 exit /b 1" } else { "rem MSVC already active in PATH" }
+
 $bat = @"
 @echo off
-call "$VcVars"
-if errorlevel 1 exit /b 1
+$VcCallLine
 rc.exe /nologo /fo "$ResFile" "$RcFile"
 if errorlevel 1 exit /b 1
 cl.exe /nologo /std:c++20 /O2 /MT /EHsc /utf-8 /DUNICODE /D_UNICODE "$MainCpp" "$ResFile" /Fo"$BuildDir\main.obj" /Fe"$StubExe" /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:"$ManifestFile" user32.lib gdi32.lib gdiplus.lib dwmapi.lib ole32.lib shell32.lib advapi32.lib cabinet.lib uuid.lib
