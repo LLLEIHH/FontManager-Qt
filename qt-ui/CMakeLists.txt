@@ -178,6 +178,7 @@ if(WIN32)
             COMMAND "${WINDEPLOYQT_EXECUTABLE}"
                 --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
                 --no-translations
+                --no-compiler-runtime
                 --no-system-d3d-compiler
                 --no-system-dxc-compiler
                 "$<TARGET_FILE:FontManagerQt>"

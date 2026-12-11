@@ -123,11 +123,19 @@ jobs:
 
           cmake -S qt-ui -B qt-ui/build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_PREFIX_PATH="$qtRoot"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            -DCMAKE_PREFIX_PATH="$qtRoot" 2>&1 | Tee-Object -Variable cfgOut
+          if ($LASTEXITCODE -ne 0) {
+            $tail = ($cfgOut | Select-Object -Last 25) -join " | "
+            Write-Host "::error::CMake configure failed: $tail"
+            exit $LASTEXITCODE
+          }
 
-          cmake --build qt-ui/build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build qt-ui/build 2>&1 | Tee-Object -Variable buildOut
+          if ($LASTEXITCODE -ne 0) {
+            $tail = ($buildOut | Select-Object -Last 30) -join " | "
+            Write-Host "::error::CMake build failed: $tail"
+            exit $LASTEXITCODE
+          }
 
       - name: Package slim portable archive & Win32 installer
         shell: pwsh
