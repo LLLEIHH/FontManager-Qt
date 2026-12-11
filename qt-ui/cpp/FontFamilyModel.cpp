@@ -1,4 +1,5 @@
 #include "FontFamilyModel.h"
+#include <cstdlib>
 
 namespace zfm {
 
@@ -23,9 +24,15 @@ const FamilyRowDto *FontFamilyModel::cachedRow(int row) const {
     if (it != m_rowCache.end()) {
         return &it->second;
     }
-    // Bound cache size cleanly while fetching 32-row viewport chunks in a single FFI lock!
+    // Bound cache size cleanly by evicting far-away rows instead of clearing the visible window.
     if (m_rowCache.size() > 512) {
-        m_rowCache.clear();
+        for (auto it = m_rowCache.begin(); it != m_rowCache.end(); ) {
+            if (std::abs(it->first - row) > 192) it = m_rowCache.erase(it);
+            else ++it;
+        }
+        if (m_rowCache.size() > 512) {
+            m_rowCache.clear();
+        }
     }
     const int chunkStart = (row / 32) * 32;
     const int chunkCount = qMin(32, m_cachedCount - chunkStart);
@@ -176,15 +183,21 @@ QStringList FontFamilyModel::allFilteredNames() const {
 }
 
 QStringList FontFamilyModel::rangeNames(const QString &fromFamily, const QString &toFamily) const {
-    QStringList all = allFilteredNames();
-    const int a = all.indexOf(fromFamily);
-    const int b = all.indexOf(toFamily);
-    if (a < 0 || b < 0) {
-        return toFamily.isEmpty() ? QStringList{} : QStringList{toFamily};
+    QStringList out;
+    if (!m_core || m_cachedCount <= 0) {
+        return out;
     }
-    const int lo = qMin(a, b);
-    const int hi = qMax(a, b);
-    return all.mid(lo, hi - lo + 1);
+    const std::string fromUtf8 = fromFamily.toStdString();
+    const std::string toUtf8 = toFamily.toStdString();
+    const auto names = filtered_family_range(
+        *m_core,
+        rust::Str(fromUtf8.data(), fromUtf8.size()),
+        rust::Str(toUtf8.data(), toUtf8.size()));
+    out.reserve(static_cast<qsizetype>(names.size()));
+    for (const auto &n : names) {
+        out.push_back(toQString(n));
+    }
+    return out;
 }
 
 } // namespace zfm

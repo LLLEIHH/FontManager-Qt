@@ -4,6 +4,25 @@ All notable changes to FontManager are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] — 2026-12-11
+
+### 修复
+
+- **设置弹窗全四角圆角修复**：左侧导航栏与顶层圆角边框对齐，修复左上与左下仍显示直角的问题。
+- **模态弹窗滚轮穿透修复**：在顶层模态层与底层主界面之间加入全屏事件拦截层（含设置子弹窗），打开设置/对比/查重/速览/确认框等任意模态弹窗时，底层字体列表与 Ctrl+滚轮缩放不再跟随滚动。
+- **默认主题跟随系统并实时响应**：外观主题默认改为跟随系统（`system`），启动首帧同步应用避免闪烁，并监听 Windows 深浅色切换信号实时更新界面与 DWM 标题栏。
+- **稳定性与细节修复**：
+  - 后台异步任务从裸 `std::thread::detach()` 改为受控 `QThreadPool` 并在退出析构前等待收尾，消除退出期 UAF 风险；
+  - 「按字符筛选」改为后台异步预热，大字库输入筛选字符不再阻塞界面主线程；
+  - 修复托盘「显示主窗口」在最小化状态下无法还原的问题；
+  - 消除删重后 900ms 竞态、修正默认边框色回退与托盘共享图标释放问题，保持搜索框外部清空时同步。
+
+### 性能优化
+
+- **C++ `IconImageProvider`**：内置全部 66 个 Lucide 与标题栏矢量图标并采用线程安全 4 MB 字节上限缓存，替代 QML 动态 `data:image/svg+xml` 字符串拼接与无界图像缓存。
+- **降低常态轮询开销**：2 秒统计定时器仅在数值变化时发信号，托盘隐藏时自动降频至 10 秒并跳过进程枚举，Rust `library_stats` 空集合零克隆。
+- **更流畅的交互响应**：搜索框 120ms 防抖、预览文案 80ms 防抖、字号滑块 45ms 节流；卡片标签取色改为 O(1) `QHash` 零拷贝查询；列表模型缓存窗口淘汰与 Shift 连选 Rust 区间切片。
+
 ## [1.0.0] — 2026-12-11
 
 **FontManager-Qt 1.0.0 首个正式版本**（基于 `IIEOzo/FontManager` 衍生，桌面端完整重写为 Qt 6 Quick + Rust CXX FFI 原生架构）。

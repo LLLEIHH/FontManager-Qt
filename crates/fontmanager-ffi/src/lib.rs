@@ -347,6 +347,12 @@ pub mod ffi {
         fn filtered_family_count(core: &FontManagerCore) -> u32;
         fn find_filtered_family_row(core: &FontManagerCore, family_name: &str) -> i32;
         fn filtered_family_names(core: &FontManagerCore) -> Vec<String>;
+        fn filtered_family_range(
+            core: &FontManagerCore,
+            from_family: &str,
+            to_family: &str,
+        ) -> Vec<String>;
+        fn warm_char_filter(core: &FontManagerCore, ch: &str) -> bool;
         fn get_family_rows_range(
             core: &FontManagerCore,
             start: u32,
@@ -671,6 +677,8 @@ fwd_core! {
     filtered_family_count() -> u32;
     find_filtered_family_row(family_name: &str) -> i32;
     filtered_family_names() -> Vec<String>;
+    filtered_family_range(from_family: &str, to_family: &str) -> Vec<String>;
+    warm_char_filter(ch: &str) -> bool;
     get_family_rows_range(start: u32, count: u32) -> Vec<ffi::FamilyRowDto>;
     get_family_row(index: u32) -> ffi::FamilyRowDto;
     get_family_faces(family_name: &str) -> Vec<ffi::FaceSummaryDto>;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
@@ -57,6 +58,7 @@ class FontBackend : public QObject {
     Q_PROPERTY(int activeFilterCount READ activeFilterCount NOTIFY filterChanged)
 
     Q_PROPERTY(QVariantList tagList READ tagList NOTIFY sidebarChanged)
+    Q_PROPERTY(int tagRev READ tagRev NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantList tagGroups READ tagGroups NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantList collectionList READ collectionList NOTIFY sidebarChanged)
     Q_PROPERTY(QVariantList snapshotList READ snapshotList NOTIFY sidebarChanged)
@@ -142,7 +144,7 @@ class FontBackend : public QObject {
 
 public:
     explicit FontBackend(QObject *parent = nullptr);
-    ~FontBackend() override = default;
+    ~FontBackend() override;
 
     const FontManagerCore *corePtr() const { return m_core.operator->(); }
     QString version() const;
@@ -187,6 +189,7 @@ public:
     int activeFilterCount() const;
 
     QVariantList tagList() const { return m_tags; }
+    int tagRev() const { return m_tagRev; }
     QVariantList tagGroups() const { return m_tagGroups; }
     QVariantList collectionList() const { return m_collections; }
     QVariantList snapshotList() const { return m_snapshots; }
@@ -268,6 +271,8 @@ public:
     QVariantMap systemDedupeReport() const { return m_systemDedupeReport; }
 
     Q_INVOKABLE QString trKey(const QString &key, const QString &fallback = QString()) const;
+    Q_INVOKABLE QString tagColor(const QString &tagName) const;
+    Q_INVOKABLE void setWindowVisible(bool visible);
     Q_INVOKABLE void startScan();
     Q_INVOKABLE void toggleFamilyActive(const QString &familyName, bool active);
     Q_INVOKABLE void setFaceActive(const QString &faceId, const QString &familyName, bool active);
@@ -385,6 +390,10 @@ private:
     rust::Box<FontManagerCore> m_core;
     FontFamilyModel m_familyModel;
     QTimer m_statsTimer;
+    QTimer m_searchDebounceTimer;
+    uint64_t m_charFilterGen = 0;
+    bool m_windowVisible = true;
+    bool m_rescanDuplicatesAfterScan = false;
 
     bool m_scanning = false, m_busy = false;
     int m_totalFamilies = 0, m_filteredFamilies = 0, m_totalFaces = 0, m_activeFamilies = 0;
@@ -393,7 +402,7 @@ private:
     int m_trashCount = 0, m_snapshotCount = 0;
     double m_cacheMb = 0.0, m_cacheLimitMb = 48.0, m_rssMb = 0.0, m_uiScalePref = 0.0;
 
-    QString m_themePref = QStringLiteral("dark"), m_locale = QStringLiteral("zh-CN");
+    QString m_themePref = QStringLiteral("system"), m_locale = QStringLiteral("zh-CN");
     int m_localeRev = 0;
     QVariantMap m_localeStrings;
     QVariantList m_availableLocales;
@@ -403,6 +412,8 @@ private:
     int m_ratingFilter = 0;
     bool m_variableOnly = false, m_toggleableOnly = false, m_incompleteOnly = false;
     QVariantList m_tags, m_tagGroups, m_collections, m_snapshots, m_trash;
+    QHash<QString, QString> m_tagColorMap;
+    int m_tagRev = 0;
     QSet<QString> m_selected;
     QStringList m_compare;
 

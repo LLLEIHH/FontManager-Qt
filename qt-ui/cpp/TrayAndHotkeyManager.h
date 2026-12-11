@@ -43,6 +43,7 @@ private:
 
     void *m_hwnd = nullptr;
     void *m_icon = nullptr;
+    bool m_ownsIcon = false;
     bool m_trayAdded = false;
     bool m_hotkeyOk = false;
     QString m_hotkeyLabel = QStringLiteral("Alt+`");

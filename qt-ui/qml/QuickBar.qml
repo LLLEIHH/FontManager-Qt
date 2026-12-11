@@ -52,8 +52,9 @@ Rectangle {
                     TextInput {
                         id: qbInput; anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); verticalAlignment: TextInput.AlignVCenter
                         color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); text: Backend.searchQuery; clip: true
-                        onTextChanged: Backend.searchQuery = text
+                        onTextChanged: if (Backend.searchQuery !== text) Backend.searchQuery = text
                         Keys.onEscapePressed: qbOverlay.closeRequested()
+                        Connections { target: Backend; function onFilterChanged() { if (qbInput.text !== Backend.searchQuery) qbInput.text = Backend.searchQuery } }
                         Text {
                             visible: !qbInput.text; anchors.verticalCenter: parent.verticalCenter
                             text: qbOverlay.standalone ? "搜索字体 · 单击复制名 · 右侧直达 PS / AI / CDR..." : "快速搜索字族，一键套用到 PS / AI / CorelDRAW 或复制名..."

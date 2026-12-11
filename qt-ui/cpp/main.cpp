@@ -18,6 +18,7 @@
 
 #include "FontBackend.h"
 #include "FontPreviewItem.h"
+#include "IconImageProvider.h"
 #include "TrayAndHotkeyManager.h"
 #include "WindowHelper.h"
 
@@ -123,6 +124,7 @@ int main(int argc, char *argv[]) {
     });
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("lucide"), new zfm::IconImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("Backend"), &backend);
     engine.rootContext()->setContextProperty(QStringLiteral("WinHelper"), &windowHelper);
     engine.rootContext()->setContextProperty(QStringLiteral("TrayManager"), &trayManager);

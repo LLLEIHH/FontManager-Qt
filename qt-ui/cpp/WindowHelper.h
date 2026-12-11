@@ -31,6 +31,7 @@ public:
     /// Native Win32 minimize / maximize-restore helpers (preserve native Win11 animations).
     Q_INVOKABLE void minimizeWindow(QQuickWindow *window) const;
     Q_INVOKABLE void toggleMaximize(QQuickWindow *window) const;
+    Q_INVOKABLE void restoreAndActivate(QQuickWindow *window) const;
 
     /// Apply Windows 11 DWM border accent glow color (`none` / `subtle` / `blue` / `green` / `amber` / `violet`).
     Q_INVOKABLE void applyFrameGlow(QQuickWindow *window, const QString &glowKey, bool dark);
@@ -78,6 +79,9 @@ public:
                                      const QString &defaultName,
                                      const QString &filterDesc,
                                      const QString &filterSpec) const;
+
+signals:
+    void systemThemeChanged();
 
 private:
     class FramelessEventFilter;

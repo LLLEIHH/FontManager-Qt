@@ -96,13 +96,13 @@ void TrayAndHotkeyManager::initNative() {
     m_hwnd = hwnd;
 
     HICON icon = static_cast<HICON>(::LoadImageW(hInst, MAKEINTRESOURCEW(101), IMAGE_ICON, ::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+    m_ownsIcon = (icon != nullptr);
     m_icon = icon ? icon : ::LoadIconW(nullptr, IDI_APPLICATION);
     NOTIFYICONDATAW nid{sizeof(NOTIFYICONDATAW)};
     nid.hWnd = hwnd; nid.uID = 1; nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = kTrayMsg; nid.hIcon = static_cast<HICON>(m_icon);
     ::wcsncpy_s(nid.szTip, L"FontManager (Qt 6 · Alt+` 速览选字)", _TRUNCATE);
     m_trayAdded = (::Shell_NotifyIconW(NIM_ADD, &nid) != FALSE);
-    m_hotkeyOk = (::RegisterHotKey(hwnd, kHotkeyQuickBarId, MOD_ALT | MOD_NOREPEAT, VK_OEM_3) != FALSE);
 #endif
 }
 
@@ -135,7 +135,11 @@ void TrayAndHotkeyManager::teardownNative() {
         if (m_trayAdded) { NOTIFYICONDATAW nid{sizeof(NOTIFYICONDATAW)}; nid.hWnd = hwnd; nid.uID = 1; ::Shell_NotifyIconW(NIM_DELETE, &nid); m_trayAdded = false; }
         ::DestroyWindow(hwnd); m_hwnd = nullptr;
     }
-    if (m_icon) { ::DestroyIcon(static_cast<HICON>(m_icon)); m_icon = nullptr; }
+    if (m_icon) {
+        if (m_ownsIcon) ::DestroyIcon(static_cast<HICON>(m_icon));
+        m_icon = nullptr;
+        m_ownsIcon = false;
+    }
 #endif
 }
 

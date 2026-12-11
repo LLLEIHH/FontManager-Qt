@@ -156,8 +156,11 @@ impl PreviewCache {
             last_file_access: None,
         }
     }
+    #[cfg(test)]
     pub fn bytes(&self) -> usize { self.bitmaps.total }
+    #[cfg(test)]
     pub fn limit_bytes(&self) -> usize { self.bitmaps.limit }
+    #[cfg(test)]
     pub fn font_file_bytes(&self) -> usize { self.files.total }
     pub fn total_bytes(&self) -> usize { self.bitmaps.total.saturating_add(self.files.total) }
     pub fn total_limit_bytes(&self) -> usize { self.bitmaps.limit.saturating_add(self.files.limit) }

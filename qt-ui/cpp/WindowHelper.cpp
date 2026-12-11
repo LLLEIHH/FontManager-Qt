@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QStyleHints>
 #include <QUrl>
 #include <QtMath>
 
@@ -155,7 +156,13 @@ public:
     }
 };
 
-WindowHelper::WindowHelper(QObject *parent) : QObject(parent) {}
+WindowHelper::WindowHelper(QObject *parent) : QObject(parent) {
+    if (QStyleHints *hints = QGuiApplication::styleHints()) {
+        connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
+            emit systemThemeChanged();
+        });
+    }
+}
 
 WindowHelper::~WindowHelper() {
     if (m_framelessFilter && QCoreApplication::instance()) {
@@ -220,6 +227,19 @@ void WindowHelper::toggleMaximize(QQuickWindow *window) const {
 #endif
     if (window->visibility() == QWindow::Maximized) window->showNormal();
     else window->showMaximized();
+}
+
+void WindowHelper::restoreAndActivate(QQuickWindow *window) const {
+    if (!window) return;
+#ifdef Q_OS_WIN
+    if (HWND hwnd = reinterpret_cast<HWND>(window->winId())) {
+        if (::IsIconic(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
+    }
+#endif
+    if (window->visibility() == QWindow::Minimized) window->showNormal();
+    else window->show();
+    window->raise();
+    window->requestActivate();
 }
 
 void WindowHelper::applyNativeChrome(QQuickWindow *window, bool dark, bool micaEnabled) {

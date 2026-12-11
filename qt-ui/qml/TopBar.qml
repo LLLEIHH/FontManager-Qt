@@ -9,9 +9,14 @@ Rectangle {
 
     property var hostWindow: null
     property string sampleText: ""
+    property string pendingSampleText: ""
     property int previewSize: 32
+    property int pendingPreviewSize: 32
     property string viewMode: "grid" // "grid" | "list" | "specimen"
     property bool multiColumn: false
+
+    Timer { id: sampleDebounce; interval: 80; onTriggered: root.sampleText = root.pendingSampleText }
+    Timer { id: sizeThrottle; interval: 45; onTriggered: root.previewSize = root.pendingPreviewSize }
 
     // Responsive 2-row wrap when narrow so top-right action buttons NEVER clip or get occluded
     readonly property real actionsNeededWidth: Theme.dp(
@@ -47,6 +52,7 @@ Rectangle {
         property string value: ""
         signal edited(string v)
         signal cleared()
+        onValueChanged: if (ciIn.text !== value) ciIn.text = value
         implicitHeight: Theme.ctlH; Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm; color: Theme.e1
         border.width: Theme.hairline(); border.color: ciIn.activeFocus ? Theme.accent : Theme.border
         RowLayout {
@@ -119,9 +125,13 @@ Rectangle {
             }
             ClearableInput {
                 Layout.fillWidth: true; Layout.preferredWidth: Theme.dp(240); Layout.minimumWidth: Theme.dp(100)
-                iconName: "type"; value: root.sampleText; placeholder: "输入预览文案（留空显示字体名）..."
-                onEdited: function(v) { root.sampleText = v }
-                onCleared: root.sampleText = ""
+                iconName: "type"; value: root.pendingSampleText; placeholder: "输入预览文案（留空显示字体名）..."
+                onEdited: function(v) {
+                    root.pendingSampleText = v
+                    if (v.length === 0) { sampleDebounce.stop(); root.sampleText = "" }
+                    else sampleDebounce.restart()
+                }
+                onCleared: { sampleDebounce.stop(); root.pendingSampleText = ""; root.sampleText = "" }
             }
         }
 
@@ -134,7 +144,8 @@ Rectangle {
                     id: sizeSlider
                     from: root.viewMode === "specimen" ? 8 : 14; to: 96; stepSize: 2; value: root.previewSize
                     implicitWidth: root.ultraNarrow ? Theme.dp(50) : (root.compactWrap ? Theme.dp(68) : Theme.dp(82)); implicitHeight: Theme.dp(20); Layout.alignment: Qt.AlignVCenter
-                    onMoved: root.previewSize = Math.round(value)
+                    onMoved: { root.pendingPreviewSize = Math.round(value); if (!sizeThrottle.running) sizeThrottle.start() }
+                    onPressedChanged: if (!pressed && sizeThrottle.running) { sizeThrottle.stop(); root.previewSize = Math.round(value) }
                     background: Rectangle {
                         x: sizeSlider.leftPadding; y: sizeSlider.topPadding + sizeSlider.availableHeight / 2 - height / 2
                         width: sizeSlider.availableWidth; height: Theme.dp(3); radius: height / 2; color: Theme.e3
@@ -148,7 +159,7 @@ Rectangle {
                     }
                 }
                 Text {
-                    visible: !root.ultraNarrow; text: root.previewSize + "px"; color: Theme.textSecondary
+                    visible: !root.ultraNarrow; text: Math.round(sizeSlider.pressed ? sizeSlider.value : root.previewSize) + "px"; color: Theme.textSecondary
                     font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(30); Layout.alignment: Qt.AlignVCenter; horizontalAlignment: Text.AlignRight
                 }
             }

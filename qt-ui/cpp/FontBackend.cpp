@@ -1,4 +1,5 @@
 #include "FontBackend.h"
+#include "IconImageProvider.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -10,7 +11,8 @@
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
-#include <thread>
+#include <QThreadPool>
+#include <cmath>
 
 namespace zfm {
 
@@ -42,17 +44,24 @@ void tryToast(FontBackend *self, Fn &&fn, bool alsoErr = false) {
     }
 }
 
+QThreadPool &bgPool() {
+    static QThreadPool pool;
+    static const bool inited = [&]() { pool.setMaxThreadCount(4); return true; }();
+    Q_UNUSED(inited);
+    return pool;
+}
+
 template <typename Work, typename Done>
 void runDetached(FontBackend *self, Work &&work, Done &&done) {
     QPointer<FontBackend> guard(self);
-    std::thread([guard, w = std::forward<Work>(work), d = std::forward<Done>(done)]() mutable {
+    bgPool().start([guard, w = std::forward<Work>(work), d = std::forward<Done>(done)]() mutable {
         auto res = w();
         if (!guard) return;
         QMetaObject::invokeMethod(
             guard.data(),
             [guard, d = std::move(d), res = std::move(res)]() mutable { if (guard) d(guard.data(), std::move(res)); },
             Qt::QueuedConnection);
-    }).detach();
+    });
 }
 
 } // namespace
@@ -65,10 +74,31 @@ FontBackend::FontBackend(QObject *parent)
     for (const auto &opt : available_locales())
         m_availableLocales.push_back(QVariantMap{{QStringLiteral("code"), toQStr(opt.code)}, {QStringLiteral("label"), toQStr(opt.label)}});
     loadLocaleBundle(m_locale);
+    m_searchDebounceTimer.setSingleShot(true);
+    m_searchDebounceTimer.setInterval(120);
+    connect(&m_searchDebounceTimer, &QTimer::timeout, this, &FontBackend::applyFilterNow);
     m_statsTimer.setInterval(2000);
     connect(&m_statsTimer, &QTimer::timeout, this, &FontBackend::refreshStats);
     m_statsTimer.start();
     refreshSidebarLists(); refreshTrash(); refreshSettings(); refreshApiStatus(); refreshPlugins(); refreshStats();
+}
+
+FontBackend::~FontBackend() {
+    m_statsTimer.stop();
+    m_searchDebounceTimer.stop();
+    bgPool().clear();
+    bgPool().waitForDone();
+}
+
+void FontBackend::setWindowVisible(bool visible) {
+    if (m_windowVisible == visible) return;
+    m_windowVisible = visible;
+    m_statsTimer.setInterval(visible ? 2000 : 10000);
+    if (visible) refreshStats();
+}
+
+QString FontBackend::tagColor(const QString &tagName) const {
+    return m_tagColorMap.value(tagName);
 }
 
 QString FontBackend::version() const { return toQStr(app_version()); }
@@ -116,7 +146,12 @@ QString FontBackend::trKey(const QString &key, const QString &fallback) const {
         member = next; emit filterChanged(); applyFilterNow(); \
     }
 
-ZFM_FLT_SET(setSearchQuery, const QString &, m_searchQuery, v)
+void FontBackend::setSearchQuery(const QString &v) {
+    if (m_searchQuery == v) return;
+    m_searchQuery = v; emit filterChanged();
+    if (v.trimmed().isEmpty()) { m_searchDebounceTimer.stop(); applyFilterNow(); }
+    else m_searchDebounceTimer.start();
+}
 ZFM_FLT_SET(setClassificationFilter, const QString &, m_classification, v)
 ZFM_FLT_SET(setCopyrightFilter, const QString &, m_copyrightFilter, v)
 ZFM_FLT_SET(setSortBy, const QString &, m_sortBy, v)
@@ -125,7 +160,19 @@ ZFM_FLT_SET(setSourceFilter, const QString &, m_sourceFilter, v)
 ZFM_FLT_SET(setScriptFilter, const QString &, m_scriptFilter, v)
 ZFM_FLT_SET(setFormatFilter, const QString &, m_formatFilter, v)
 ZFM_FLT_SET(setFeatureFilter, const QString &, m_featureFilter, v)
-ZFM_FLT_SET(setCharFilter, const QString &, m_charFilter, v.trimmed())
+void FontBackend::setCharFilter(const QString &v) {
+    const QString next = v.trimmed();
+    if (m_charFilter == next) return;
+    m_charFilter = next; emit filterChanged();
+    const uint64_t gen = ++m_charFilterGen;
+    if (next.isEmpty()) { applyFilterNow(); return; }
+    const FontManagerCore *core = m_core.operator->();
+    runDetached(this,
+        [core, next]() -> bool { return warm_char_filter(*core, Utf8(next)); },
+        [gen](FontBackend *self, bool) {
+            if (self->m_charFilterGen == gen) self->applyFilterNow();
+        });
+}
 ZFM_FLT_SET(setVariableOnly, bool, m_variableOnly, v)
 ZFM_FLT_SET(setToggleableOnly, bool, m_toggleableOnly, v)
 ZFM_FLT_SET(setIncompleteOnly, bool, m_incompleteOnly, v)
@@ -187,6 +234,10 @@ void FontBackend::startScan() {
             self->m_scanning = false; emit self->scanningChanged();
             if (!err.isEmpty()) { emit self->errorMessage(err); emit self->toast(err, QStringLiteral("error")); }
             self->refreshSidebarLists(); self->refreshTrash(); self->applyFilterNow(); self->refreshStats();
+            if (self->m_rescanDuplicatesAfterScan) {
+                self->m_rescanDuplicatesAfterScan = false;
+                self->scanDuplicates();
+            }
         });
 }
 
@@ -557,33 +608,50 @@ QVariantList FontBackend::faceCharset(const QString &faceId, int maxCount) const
 void FontBackend::copyText(const QString &text, const QString &toastLabel) {
     if (QClipboard *cb = QGuiApplication::clipboard()) { cb->setText(text); if (!toastLabel.isEmpty()) emit toast(toastLabel, QStringLiteral("success")); }
 }
-void FontBackend::clearPreviewCache() { clear_raster_cache(*m_core); refreshStats(); }
+void FontBackend::clearPreviewCache() {
+    clear_raster_cache(*m_core);
+    IconImageProvider::clearCache();
+    refreshStats();
+}
 void FontBackend::setPreviewCacheLimitMb(int mb) { set_raster_cache_limit_mb(*m_core, static_cast<uint32_t>(qBound(8, mb, 512))); refreshStats(); }
 
 void FontBackend::refreshStats() {
     trim_idle_cache(*m_core);
     const LibraryStatsDto st = library_stats(*m_core);
+    const double nextCacheMb = double(st.cache_bytes) / (1024.0 * 1024.0);
+    const double nextCacheLimitMb = double(st.cache_limit_bytes) / (1024.0 * 1024.0);
+    const double nextRssMb = double(st.process_rss_bytes) / (1024.0 * 1024.0);
+    const bool changed =
+        m_totalFamilies != int(st.total_families) || m_filteredFamilies != int(st.filtered_families) ||
+        m_totalFaces != int(st.total_faces) || m_activeFamilies != int(st.active_families) ||
+        m_sessionFamilies != int(st.session_families) || m_deactivatedFamilies != int(st.deactivated_families) ||
+        m_systemFamilies != int(st.system_families) || m_lastImportedFamilies != int(st.last_imported_families) ||
+        m_variableFamilies != int(st.variable_families) || m_favoriteFamilies != int(st.favorite_families) ||
+        m_trashCount != int(st.trash_count) || m_snapshotCount != int(st.snapshot_count) ||
+        std::abs(m_cacheMb - nextCacheMb) >= 0.05 || std::abs(m_cacheLimitMb - nextCacheLimitMb) >= 0.05;
     m_totalFamilies = int(st.total_families); m_filteredFamilies = int(st.filtered_families); m_totalFaces = int(st.total_faces);
     m_activeFamilies = int(st.active_families); m_sessionFamilies = int(st.session_families); m_deactivatedFamilies = int(st.deactivated_families);
     m_systemFamilies = int(st.system_families); m_lastImportedFamilies = int(st.last_imported_families); m_variableFamilies = int(st.variable_families);
     m_favoriteFamilies = int(st.favorite_families); m_trashCount = int(st.trash_count); m_snapshotCount = int(st.snapshot_count);
-    m_cacheMb = double(st.cache_bytes) / (1024.0 * 1024.0); m_cacheLimitMb = double(st.cache_limit_bytes) / (1024.0 * 1024.0);
-    m_rssMb = double(st.process_rss_bytes) / (1024.0 * 1024.0);
-    emit statsChanged();
+    m_cacheMb = nextCacheMb; m_cacheLimitMb = nextCacheLimitMb; m_rssMb = nextRssMb;
+    if (changed) emit statsChanged();
 
-    const RunningAppsDto apps = running_design_apps();
-    if (apps.photoshop != m_psRunning || apps.illustrator != m_aiRunning || apps.coreldraw != m_cdrRunning) {
-        m_psRunning = apps.photoshop; m_aiRunning = apps.illustrator; m_cdrRunning = apps.coreldraw; emit appsChanged();
-    }
-    if (m_affinityEnabled) {
-        const AffinityStatusDto a = get_affinity_status(*m_core);
-        const QVariantMap next{{QStringLiteral("enabled"), a.enabled}, {QStringLiteral("reachable"), a.reachable}, {QStringLiteral("version"), toQStr(a.version)}, {QStringLiteral("docCount"), int(a.doc_count)}, {QStringLiteral("error"), toQStr(a.error)}};
-        if (next != m_affinityStatus) { m_affinityStatus = next; emit settingsChanged(); }
+    if (m_windowVisible) {
+        const RunningAppsDto apps = running_design_apps();
+        if (apps.photoshop != m_psRunning || apps.illustrator != m_aiRunning || apps.coreldraw != m_cdrRunning) {
+            m_psRunning = apps.photoshop; m_aiRunning = apps.illustrator; m_cdrRunning = apps.coreldraw; emit appsChanged();
+        }
+        if (m_affinityEnabled) {
+            const AffinityStatusDto a = get_affinity_status(*m_core);
+            const QVariantMap next{{QStringLiteral("enabled"), a.enabled}, {QStringLiteral("reachable"), a.reachable}, {QStringLiteral("version"), toQStr(a.version)}, {QStringLiteral("docCount"), int(a.doc_count)}, {QStringLiteral("error"), toQStr(a.error)}};
+            if (next != m_affinityStatus) { m_affinityStatus = next; emit settingsChanged(); }
+        }
     }
     if (!m_scanning && poll_watcher_dirty(*m_core)) startScan();
 }
 
 void FontBackend::applyFilterNow() {
+    m_searchDebounceTimer.stop();
     FilterQueryDto q;
     q.search = rust::String(m_searchQuery.toStdString()); q.classification = rust::String(m_classification.toStdString());
     q.copyright_filter = rust::String(m_copyrightFilter.toStdString()); q.nav_mode = rust::String(m_navMode.toStdString());
@@ -597,8 +665,13 @@ void FontBackend::applyFilterNow() {
 
 void FontBackend::refreshSidebarLists() {
     m_tags.clear();
-    for (const auto &it : list_tags(*m_core))
-        m_tags.push_back(QVariantMap{{QStringLiteral("name"), toQStr(it.name)}, {QStringLiteral("count"), int(it.count)}, {QStringLiteral("color"), toQStr(it.color)}, {QStringLiteral("group"), toQStr(it.group)}});
+    m_tagColorMap.clear();
+    for (const auto &it : list_tags(*m_core)) {
+        const QString name = toQStr(it.name), color = toQStr(it.color);
+        if (!color.isEmpty()) m_tagColorMap.insert(name, color);
+        m_tags.push_back(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("count"), int(it.count)}, {QStringLiteral("color"), color}, {QStringLiteral("group"), toQStr(it.group)}});
+    }
+    ++m_tagRev;
     m_tagGroups.clear();
     for (const auto &g : list_tag_groups(*m_core))
         m_tagGroups.push_back(QVariantMap{{QStringLiteral("name"), toQStr(g.name)}, {QStringLiteral("color"), toQStr(g.color)}});
@@ -697,11 +770,11 @@ void FontBackend::setTextRenderMode(const QString &mode) {
     tryToast(this, [&] { set_string_pref(*m_core, rust::Str("textRenderMode"), Utf8(norm)); m_textRenderMode = norm; emit settingsChanged(); emit toast(QStringLiteral("内置字体渲染模式已保存，重启软件后生效"), QStringLiteral("info")); });
 }
 void FontBackend::setFrameGlow(const QString &glow) {
-    const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("accent") : glow.trimmed().toLower();
+    const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("subtle") : glow.trimmed().toLower();
     if (m_frameGlow != clean) tryToast(this, [&] { set_string_pref(*m_core, rust::Str("frameGlowMain"), Utf8(clean)); m_frameGlow = clean; emit settingsChanged(); });
 }
 void FontBackend::setFrameGlowQuick(const QString &glow) {
-    const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("accent") : glow.trimmed().toLower();
+    const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("subtle") : glow.trimmed().toLower();
     if (m_frameGlowQuick != clean) tryToast(this, [&] { set_string_pref(*m_core, rust::Str("frameGlowQuick"), Utf8(clean)); m_frameGlowQuick = clean; emit settingsChanged(); });
 }
 void FontBackend::recordExportPackNow() {
@@ -997,7 +1070,8 @@ void FontBackend::trashDuplicatePaths(const QStringList &paths) {
             if (!res.second.isEmpty()) emit self->toast(res.second, QStringLiteral("error"));
             else if (res.first > 0) {
                 emit self->toast(QStringLiteral("已安全将 %1 个重复字体文件移入回收站（可随时还原）").arg(res.first), QStringLiteral("success"));
-                self->refreshTrash(); self->startScan(); QTimer::singleShot(900, self, &FontBackend::scanDuplicates);
+                self->m_rescanDuplicatesAfterScan = true;
+                self->refreshTrash(); self->startScan();
             } else emit self->toast(QStringLiteral("未移动任何文件（可能已被移除或无权访问）"), QStringLiteral("info"));
         });
 }

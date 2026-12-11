@@ -667,22 +667,25 @@ fn inv_13_rasterizer_premultiplied_alpha_and_bounds() {
 #[test]
 fn inv_14_qml_static_contracts() {
     let qml_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../qt-ui/qml");
-    let lucide_src = fs::read_to_string(qml_dir.join("LucideIcon.qml")).expect("LucideIcon.qml");
-    // Collect all icon keys defined in LucideIcon.qml (`case "key":` and `iconName === "key"`)
+    let icon_provider_src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../qt-ui/cpp/IconImageProvider.cpp"),
+    )
+    .expect("IconImageProvider.cpp");
+    // Collect all icon keys registered in IconImageProvider.cpp (`QStringLiteral("key")`)
     let mut defined_icons: HashSet<String> = HashSet::new();
-    for line in lucide_src.lines() {
+    for line in icon_provider_src.lines() {
         let t = line.trim();
-        if let Some(rest) = t.strip_prefix("case \"") {
+        if let Some(rest) = t.strip_prefix("{QStringLiteral(\"") {
             if let Some((k, _)) = rest.split_once('"') {
                 defined_icons.insert(k.to_string());
             }
-        } else if let Some(pos) = t.find("iconName === \"") {
-            if let Some((k, _)) = t[pos + 14..].split_once('"') {
+        } else if let Some(pos) = t.find("name == QStringLiteral(\"") {
+            if let Some((k, _)) = t[pos + 24..].split_once('"') {
                 defined_icons.insert(k.to_string());
             }
         }
     }
-    assert!(defined_icons.len() >= 30, "Failed to parse icon names from LucideIcon.qml");
+    assert!(defined_icons.len() >= 60, "Failed to parse icon names from IconImageProvider.cpp");
 
     for entry in fs::read_dir(&qml_dir).unwrap().filter_map(|e| e.ok()) {
         let p = entry.path();

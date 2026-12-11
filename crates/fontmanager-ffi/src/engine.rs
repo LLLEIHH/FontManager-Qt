@@ -262,6 +262,12 @@ impl FontManagerCore {
         self.recompute_filter()
     }
 
+    pub fn warm_char_filter(&self, ch: &str) -> bool {
+        let Some(cp) = ch.trim().chars().next().map(|c| c as u32) else { return false; };
+        let _ = self.families_containing_codepoint(cp);
+        true
+    }
+
     fn families_containing_codepoint(&self, cp: u32) -> HashSet<String> {
         if let Ok(g) = self.char_match_cache.lock() {
             if let Some((cached, ref set)) = *g { if cached == cp { return set.clone(); } }
@@ -461,6 +467,21 @@ impl FontManagerCore {
     pub fn filtered_family_names(&self) -> Vec<String> {
         let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
         idx.filtered_family_indices.iter().map(|&fi| idx.families[fi].name.clone()).collect()
+    }
+
+    pub fn filtered_family_range(&self, from_family: &str, to_family: &str) -> Vec<String> {
+        let a = self.find_filtered_family_row(from_family);
+        let b = self.find_filtered_family_row(to_family);
+        if a < 0 || b < 0 {
+            return if to_family.is_empty() { Vec::new() } else { vec![to_family.to_string()] };
+        }
+        let (lo, hi) = (a.min(b) as usize, a.max(b) as usize);
+        let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+        if idx.filtered_family_indices.is_empty() || lo >= idx.filtered_family_indices.len() {
+            return Vec::new();
+        }
+        let hi = hi.min(idx.filtered_family_indices.len() - 1);
+        idx.filtered_family_indices[lo..=hi].iter().map(|&fi| idx.families[fi].name.clone()).collect()
     }
 
     pub fn get_family_rows_range(&self, start: u32, count: u32) -> Vec<FamilyRowDto> {
@@ -844,22 +865,29 @@ impl FontManagerCore {
     pub fn library_stats(&self) -> LibraryStatsDto {
         let (favorites, snapshot_count) = {
             let st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
-            (st.favorites.clone(), st.snapshots.len() as u32)
+            let favs = (!st.favorites.is_empty()).then(|| st.favorites.clone());
+            (favs, st.snapshots.len() as u32)
         };
-        let session_set = self.session_families.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let last_imported_set = self.last_imported_families.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let session_set = {
+            let s = self.session_families.read().unwrap_or_else(|e| e.into_inner());
+            (!s.is_empty()).then(|| s.clone())
+        };
+        let last_imported_set = {
+            let l = self.last_imported_families.read().unwrap_or_else(|e| e.into_inner());
+            (!l.is_empty()).then(|| l.clone())
+        };
         let (mut active, mut session, mut deact, mut sys, mut last_imp, mut var, mut fav) = (0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
         let (total_families, filtered_families, total_faces) = {
             let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
             for fam in &idx.families {
                 let any_act = fam.face_indices.iter().any(|&fi| idx.faces[fi].active);
                 let all_act = !fam.face_indices.is_empty() && fam.face_indices.iter().all(|&fi| idx.faces[fi].active);
-                if session_set.contains(&fam.name) { session += 1; } else if any_act { active += 1; }
+                if session_set.as_ref().is_some_and(|s| s.contains(&fam.name)) { session += 1; } else if any_act { active += 1; }
                 if !all_act { deact += 1; }
                 if fam.source == "system" { sys += 1; }
-                if last_imported_set.contains(&fam.name) { last_imp += 1; }
+                if last_imported_set.as_ref().is_some_and(|l| l.contains(&fam.name)) { last_imp += 1; }
                 if fam.is_variable { var += 1; }
-                if favorites.contains(&fam.name) { fav += 1; }
+                if favorites.as_ref().is_some_and(|f| f.contains(&fam.name)) { fav += 1; }
             }
             (idx.families.len() as u32, idx.filtered_family_indices.len() as u32, idx.faces.len() as u32)
         };
@@ -991,7 +1019,7 @@ impl FontManagerCore {
         let val = if !scale.is_finite() || scale <= 0.1 { serde_json::Value::Null } else { serde_json::json!(scale.clamp(0.5, 2.0)) };
         self.set_pref_val("uiScale", val)
     }
-    pub fn get_theme_pref(&self) -> String { self.get_string_pref("themePref", "dark") }
+    pub fn get_theme_pref(&self) -> String { self.get_string_pref("themePref", "system") }
     pub fn set_theme_pref(&self, theme: &str) -> Result<(), String> { self.set_pref_val("themePref", serde_json::json!(theme)) }
     pub fn get_locale_pref(&self) -> String { i18n::normalize_locale(&self.get_string_pref("locale", "zh-CN")).into() }
     pub fn set_locale_pref(&self, locale: &str) -> Result<(), String> { self.set_pref_val("locale", serde_json::json!(i18n::normalize_locale(locale))) }

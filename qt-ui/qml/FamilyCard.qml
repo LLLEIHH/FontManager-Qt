@@ -61,9 +61,8 @@ Rectangle {
         else { card.expanded = false; card.hoveredFaceId = "" }
     }
     function tagColorFor(tagName) {
-        var list = Backend.tagList
-        for (var i = 0; i < list.length; ++i) if (list[i].name === tagName && list[i].color) return Theme.tagColorHex(list[i].color)
-        return ""
+        var c = Backend.tagColor(tagName)
+        return c ? Theme.tagColorHex(c) : ""
     }
 
     onFamilyNameChanged: {
@@ -352,7 +351,7 @@ Rectangle {
             Repeater {
                 model: card.tags ? card.tags.slice(0, 8) : []
                 delegate: Rectangle {
-                    id: tagPill; property string dotHex: card.tagColorFor(modelData)
+                    id: tagPill; property string dotHex: { var _r = Backend.tagRev; return card.tagColorFor(modelData) }
                     height: Theme.dp(18); width: tagRow.implicitWidth + Theme.dp(10); radius: Theme.dp(4); color: Theme.e2
                     RowLayout {
                         id: tagRow; anchors.centerIn: parent; spacing: Theme.dp(4)

@@ -204,14 +204,12 @@ Rectangle {
 
     // ══════════ MAIN TWO-COLUMN MODAL (900x760dp) ══════════
     Rectangle {
+        id: modalCard
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.dp(48), Theme.dp(900))
         height: Math.min(parent.height - Theme.dp(48), Theme.dp(760))
         radius: Theme.dp(12)
         color: Theme.panelBg
-        border.width: Theme.hairline()
-        border.color: Theme.borderHover
-        clip: true
         MouseArea { anchors.fill: parent }
 
         RowLayout {
@@ -222,8 +220,11 @@ Rectangle {
             Rectangle {
                 Layout.preferredWidth: Theme.dp(196)
                 Layout.fillHeight: true
+                radius: modalCard.radius
                 color: Theme.sidebarBg
 
+                // Square off only the inner right edge while preserving rounded top-left & bottom-left corners
+                Rectangle { anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right; width: parent.radius; color: parent.color }
                 Rectangle { anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right; width: Theme.hairline(); color: Theme.border }
 
                 ColumnLayout {
@@ -810,12 +811,22 @@ Rectangle {
                 }
             }
         }
+
+        // Draw crisp rounded perimeter border above both columns so inner fills never obscure corners
+        Rectangle {
+            anchors.fill: parent
+            z: 5
+            radius: modalCard.radius
+            color: "transparent"
+            border.width: Theme.hairline()
+            border.color: Theme.borderHover
+        }
     }
 
     // ══════════ LABEL RESYNC SUB-DIALOG ══════════
     Rectangle {
         visible: overlay.resyncDialogOpen; anchors.fill: parent; color: Theme.dark ? "#8008080a" : "#3012121a"; z: 10
-        MouseArea { anchors.fill: parent; onClicked: { if (!Backend.labelResyncBusy) overlay.resyncDialogOpen = false } }
+        MouseArea { anchors.fill: parent; onClicked: { if (!Backend.labelResyncBusy) overlay.resyncDialogOpen = false } onWheel: function(w) { w.accepted = true } }
         Rectangle {
             anchors.centerIn: parent; width: Math.min(parent.width - Theme.dp(48), Theme.dp(460)); implicitHeight: resyncCol.implicitHeight + Theme.dp(32)
             radius: Theme.dp(10); color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover

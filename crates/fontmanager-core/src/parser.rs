@@ -44,6 +44,7 @@ fn detect_format(data: &[u8], path: &Path) -> FontFormat {
 struct RawName {
     platform: u16,
     encoding: u16,
+    #[allow(dead_code)]
     language: u16,
     name_id: u16,
     value: String,

@@ -194,10 +194,23 @@ ApplicationWindow {
         WinHelper.setFramelessHitTest(Math.round(titleBar.height), Math.round(titleBar.rightControlsWidth), dragOk)
     }
 
-    Component.onCompleted: Qt.callLater(syncDisplayMetrics)
+    Component.onCompleted: {
+        Theme.dark = Backend.themePref === "system" ? WinHelper.isSystemDarkTheme() : (Backend.themePref !== "light")
+        Backend.setWindowVisible(win.visible || win.standaloneQuickBarOpen)
+        Qt.callLater(syncDisplayMetrics)
+    }
     onScreenChanged: Qt.callLater(syncDisplayMetrics)
-    onVisibleChanged: if (visible) Qt.callLater(syncDisplayMetrics)
+    onVisibleChanged: {
+        Backend.setWindowVisible(visible || win.standaloneQuickBarOpen)
+        if (visible) Qt.callLater(syncDisplayMetrics)
+    }
+    onStandaloneQuickBarOpenChanged: Backend.setWindowVisible(win.visible || win.standaloneQuickBarOpen)
     onAnyOverlayOpenChanged: syncTitleBarHitTest()
+
+    Connections {
+        target: WinHelper
+        function onSystemThemeChanged() { if (Backend.themePref === "system") win.syncDisplayMetrics() }
+    }
 
     Connections {
         target: Backend
@@ -212,7 +225,7 @@ ApplicationWindow {
     }
     Connections {
         target: TrayManager
-        function onShowMainWindowRequested() { win.show(); win.raise(); win.requestActivate() }
+        function onShowMainWindowRequested() { WinHelper.restoreAndActivate(win) }
         function onToggleQuickBarRequested() {
             if (!Backend.quickbarHotkeyOpens && win.active && !win.standaloneQuickBarOpen) return
             win.standaloneQuickBarOpen = !win.standaloneQuickBarOpen
@@ -361,6 +374,16 @@ ApplicationWindow {
         }
     }
 
+    // Block wheel, hover, and click events from leaking to the underlying font list whenever any modal is open
+    MouseArea {
+        anchors.fill: parent
+        z: 45
+        visible: win.anyOverlayOpen || confirmDlg.visible
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: function(w) { w.accepted = true }
+    }
+
     // Lazy-loaded Modal Overlays
     Loader { anchors.fill: parent; z: 50; active: win.compareOpen; sourceComponent: CompareOverlay { sampleText: topBar.sampleText; previewSize: Math.max(24, topBar.previewSize); onCloseRequested: win.compareOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
     Loader { anchors.fill: parent; z: 55; active: win.quickBarOpen; sourceComponent: QuickBar { sampleText: topBar.sampleText; onCloseRequested: win.quickBarOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
@@ -373,7 +396,7 @@ ApplicationWindow {
         active: win.standaloneQuickBarOpen
         sourceComponent: QuickBarWindow {
             sampleText: topBar.sampleText; onCloseRequested: win.standaloneQuickBarOpen = false
-            onOpenDetailInMain: function(fam) { win.show(); win.raise(); win.requestActivate(); if (!win.isBrowsableNav) Backend.navMode = "all"; win.selectedFamily = fam }
+            onOpenDetailInMain: function(fam) { WinHelper.restoreAndActivate(win); if (!win.isBrowsableNav) Backend.navMode = "all"; win.selectedFamily = fam }
         }
         onLoaded: if (item) item.summon()
     }
