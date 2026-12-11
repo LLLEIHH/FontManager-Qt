@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Package a slim, portable, double-click-ready FontManagerQt Windows x64 release folder.
 .DESCRIPTION
@@ -46,6 +46,7 @@ if (Test-Path $McpSrc) {
     --release `
     --qmldir $QmlDir `
     --no-translations `
+    --no-compiler-runtime `
     --no-system-d3d-compiler `
     --no-system-dxc-compiler `
     --no-opengl-sw `
