@@ -31,6 +31,10 @@ if (Test-Path $Dest) {
 }
 New-Item -ItemType Directory -Path $Dest -Force | Out-Null
 Copy-Item $ExeSrc (Join-Path $Dest "FontManagerQt.exe") -Force
+$LicenseSrc = Join-Path $RepoRoot "LICENSE"
+if (Test-Path $LicenseSrc) {
+    Copy-Item $LicenseSrc (Join-Path $Dest "LICENSE") -Force
+}
 $McpSrc = Join-Path $RepoRoot "mcp\index.mjs"
 if (Test-Path $McpSrc) {
     $McpDestDir = Join-Path $Dest "mcp"
@@ -43,17 +47,23 @@ if (Test-Path $McpSrc) {
     --qmldir $QmlDir `
     --no-translations `
     --no-system-d3d-compiler `
+    --no-system-dxc-compiler `
     --no-opengl-sw `
     (Join-Path $Dest "FontManagerQt.exe")
 
 # Prune unused Qt Quick Controls styles (app locks QQuickStyle::setStyle("Basic"))
+# and unused QML modules / runtime shader compilers not imported by our QML.
 $UnusedDlls = @(
     "Qt6QuickControls2Fusion*.dll",
     "Qt6QuickControls2Imagine*.dll",
     "Qt6QuickControls2Material*.dll",
     "Qt6QuickControls2Universal*.dll",
     "Qt6QuickControls2FluentWinUI3*.dll",
-    "Qt6QuickControls2Windows*.dll"
+    "Qt6QuickControls2Windows*.dll",
+    "Qt6QuickEffects*.dll",
+    "Qt6QuickShapes*.dll",
+    "dxcompiler.dll",
+    "dxil.dll"
 )
 foreach ($pat in $UnusedDlls) {
     Get-ChildItem -Path $Dest -Filter $pat -ErrorAction SilentlyContinue | Remove-Item -Force
@@ -67,6 +77,8 @@ $UnusedQmlDirs = @(
     "qml\QtQuick\Controls\FluentWinUI3",
     "qml\QtQuick\Controls\Windows",
     "qml\QtQuick\NativeStyle",
+    "qml\QtQuick\Effects",
+    "qml\QtQuick\Shapes",
     "qmltooling"
 )
 foreach ($rel in $UnusedQmlDirs) {
@@ -75,6 +87,9 @@ foreach ($rel in $UnusedQmlDirs) {
         Remove-Item $full -Recurse -Force
     }
 }
+
+# Remove Qt Creator IDE-only QML type metadata (*.qmltypes) — unused at runtime
+Get-ChildItem -Path (Join-Path $Dest "qml") -Recurse -Filter "*.qmltypes" -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
 $TotalBytes = (Get-ChildItem $Dest -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $TotalMb = [math]::Round($TotalBytes / 1MB, 1)

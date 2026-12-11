@@ -11,3 +11,12 @@ authors = ["IIEOzo", "LLLEIHH"]
 license = "GPL-3.0-only"
 repository = "https://github.com/LLLEIHH/FontManager-Qt"
 edition = "2021"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package.swash]
+opt-level = 3
