@@ -56,8 +56,23 @@ Rectangle {
         { section: "appearance", id: "uiScale", label: "界面缩放", kw: "scale dpi 缩放 比例" },
         { section: "appearance", id: "sound", label: "界面音效", kw: "sound 声音 提示音" },
         { section: "appearance", id: "autoTag", label: "自动标签", kw: "auto tag 自动 标签" },
-        { section: "update", id: "updateAuto", label: "自动检查更新", kw: "update 更新 版本 检查" }
+        { section: "update", id: "updateAuto", label: "自动检查更新", kw: "update 更新 版本 检查" },
+        { section: "update", id: "updateMode", label: "更新方式", kw: "update mode 更新 方式 静默 自动 手动 下载 安装包" }
     ]
+
+    function fmtMb(bytes) {
+        var b = Number(bytes || 0)
+        if (b <= 0) return ""
+        return (b / (1024 * 1024)).toFixed(1) + " MB"
+    }
+    function blockedHint(reason) {
+        if (reason === "portable") return "当前为便携版运行，不支持后台静默覆盖更新；仍可点击「下载安装包」手动安装，或前往发布页下载新版便携包。"
+        if (reason === "system") return "当前安装于系统受保护目录，静默更新需要管理员权限；请点击「下载安装包」手动运行安装向导。"
+        if (reason === "offline") return "未能直连 GitHub Releases API（仅通过备用镜像获取到版本号），无法获取安装包校验值，请打开发布页手动下载。"
+        if (reason === "no-asset") return "该版本发布中未附带可直接安装的安装包，请打开发布页查看。"
+        if (reason === "no-digest") return "该版本安装包缺少 SHA-256 校验值，出于安全考虑已禁止自动安装，请打开发布页手动下载。"
+        return ""
+    }
 
     readonly property string needle: searchQuery.trim().toLowerCase()
     readonly property var filteredNav: needle ? navItems.filter(function(it) { return it.label.toLowerCase().indexOf(needle) >= 0 || it.kw.toLowerCase().indexOf(needle) >= 0 }) : navItems
@@ -775,22 +790,179 @@ Rectangle {
                                 SetCard {
                                     heading: "更新"
                                     UiRow {
-                                        title: "自动检查更新"; desc: "当前版本 · " + Backend.version + " · 每天最多向 GitHub 发一次匿名请求，不含任何字体或本机信息。"; flashed: overlay.flashKey === "updateAuto"
+                                        title: "自动检查更新"; desc: "当前版本 · v" + Backend.version + " · 每天最多向 GitHub 发一次匿名请求，不含任何字体或本机信息。"; flashed: overlay.flashKey === "updateAuto"
                                         UiToggle { checked: Backend.updateCheckAuto; onToggled: function(n) { Backend.updateCheckAuto = n } }
                                     }
-                                    RowLayout {
-                                        Layout.leftMargin: Theme.dp(4); spacing: Theme.dp(8)
-                                        UiBtn { label: Backend.checkingUpdate ? "正在检查…" : "检查更新"; iconName: "refresh-cw"; enabledBtn: !Backend.checkingUpdate; hintText: "只向 GitHub 询问最新版本号；不会自动下载或执行远端文件。"; onClicked: Backend.checkForUpdate(true) }
-                                        UiBtn { label: "打开发布页"; trailingIcon: "arrow-up-right"; onClicked: WinHelper.openExternalUrl(Backend.updateUrl.length > 0 ? Backend.updateUrl : "https://github.com/706972745/FontManager/releases") }
-                                        Text {
-                                            visible: Backend.updateAvailable || Backend.latestVersion.length > 0
-                                            text: Backend.updateAvailable ? ("有新版本 " + Backend.latestVersion) : "已是最新版本"
-                                            color: Backend.updateAvailable ? Theme.activeGreen : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                                    UiRow {
+                                        title: "更新方式"
+                                        desc: Backend.updateMode === "auto"
+                                            ? "发现新版本后在后台自动下载并校验 SHA-256；可一键重启静默安装，或在退出软件时自动完成更新。"
+                                            : "发现新版本后仅提示，点击「下载安装包」并校验通过后，由你手动运行安装向导完成更新。"
+                                        flashed: overlay.flashKey === "updateMode"
+                                        UiSeg {
+                                            options: [
+                                                { id: "auto", label: "后台自动静默更新" },
+                                                { id: "manual", label: "下载安装包手动更新" }
+                                            ]
+                                            value: Backend.updateMode
+                                            onPicked: function(id) { Backend.updateMode = id }
                                         }
                                     }
+                                    RowLayout {
+                                        Layout.leftMargin: Theme.dp(4); Layout.fillWidth: true; spacing: Theme.dp(8)
+                                        UiBtn {
+                                            label: Backend.checkingUpdate ? "正在检查…" : "检查更新"
+                                            iconName: "refresh-cw"
+                                            enabledBtn: !Backend.updateBusy
+                                            hintText: "向 GitHub 查询最新版本与安装包 SHA-256 校验信息。"
+                                            onClicked: Backend.checkForUpdate(true, false)
+                                        }
+                                        UiBtn {
+                                            visible: Backend.updateAvailable && Backend.updateMode === "auto" && Backend.canAutoInstall && Backend.hasSetupAsset
+                                            accent: true
+                                            label: Backend.updatePhase === "installing" ? "正在安装…"
+                                                : Backend.updatePhase === "ready" ? "立即静默更新并重启"
+                                                : (Backend.updatePhase === "downloading" || Backend.updatePhase === "verifying") ? "后台下载中…"
+                                                : "下载并静默更新"
+                                            iconName: Backend.updatePhase === "ready" ? "refresh-cw" : "download"
+                                            enabledBtn: !Backend.updateBusy
+                                            hintText: "通过 SHA-256 校验后静默覆盖更新并自动重启 FontManager。"
+                                            onClicked: Backend.installUpdateNow()
+                                        }
+                                        UiBtn {
+                                            visible: Backend.updateAvailable && (Backend.updateMode === "manual" || !Backend.canAutoInstall) && Backend.hasSetupAsset
+                                            accent: true
+                                            label: Backend.updatePhase === "ready" ? "运行安装包"
+                                                : (Backend.updatePhase === "downloading" || Backend.updatePhase === "verifying") ? "正在下载…"
+                                                : "下载安装包"
+                                            iconName: "download"
+                                            enabledBtn: !Backend.updateBusy
+                                            hintText: Backend.updatePhase === "ready" ? "启动已校验的图形化安装向导手动更新。" : "下载官方安装包并自动校验 SHA-256（支持国内备用加速通道）。"
+                                            onClicked: {
+                                                if (Backend.updatePhase === "ready") Backend.launchDownloadedInstaller()
+                                                else Backend.downloadUpdate(false)
+                                            }
+                                        }
+                                        UiBtn {
+                                            visible: Backend.updatePhase === "ready" && Backend.updateDownloadedPath.length > 0
+                                            label: "打开所在目录"
+                                            iconName: "folder-open"
+                                            enabledBtn: Backend.updatePhase !== "installing"
+                                            onClicked: WinHelper.openPathInExplorer(Backend.updateDownloadedPath)
+                                        }
+                                        UiBtn {
+                                            label: "打开发布页"
+                                            trailingIcon: "arrow-up-right"
+                                            onClicked: WinHelper.openExternalUrl(Backend.updateUrl.length > 0 ? Backend.updateUrl : "https://github.com/LLLEIHH/FontManager-Qt/releases")
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Text {
+                                            visible: Backend.updateAvailable || Backend.latestVersion.length > 0
+                                            text: Backend.updateAvailable ? ("有新版本 v" + Backend.latestVersion) : "已是最新版本"
+                                            color: Backend.updateAvailable ? Theme.activeGreen : Theme.textTertiary
+                                            font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Backend.updateAvailable ? Font.Medium : Font.Normal
+                                        }
+                                    }
+
+                                    // Download / verify / install progress bar
                                     Rectangle {
-                                        visible: Backend.updateNotes.length > 0; Layout.fillWidth: true; implicitHeight: notesTxt.implicitHeight + Theme.dp(16); radius: Theme.dp(6); color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
-                                        Text { id: notesTxt; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(8); text: Backend.updateNotes; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); wrapMode: Text.Wrap; lineHeight: 1.45 }
+                                        visible: Backend.updatePhase === "downloading" || Backend.updatePhase === "verifying" || Backend.updatePhase === "installing"
+                                        Layout.fillWidth: true; implicitHeight: progCol.implicitHeight + Theme.dp(16)
+                                        radius: Theme.dp(6); color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
+                                        ColumnLayout {
+                                            id: progCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(8); spacing: Theme.dp(6)
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: Theme.dp(6)
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: Backend.updatePhase === "verifying" ? "正在校验安装包 SHA-256 完整性…"
+                                                        : Backend.updatePhase === "installing" ? ("正在启动静默安装 v" + Backend.latestVersion + "，软件将自动重启…")
+                                                        : (Backend.updateTotalBytes > 0
+                                                            ? ("正在下载安装包… " + Backend.updateProgressPercent + "%（" + overlay.fmtMb(Backend.updateDownloadedBytes) + " / " + overlay.fmtMb(Backend.updateTotalBytes) + "）")
+                                                            : (Backend.updateDownloadedBytes > 0 ? ("正在下载安装包… " + overlay.fmtMb(Backend.updateDownloadedBytes)) : "正在连接下载通道（支持国内备用镜像）…"))
+                                                    color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                                                }
+                                                Text {
+                                                    visible: Backend.updatePhase === "downloading" && Backend.updateTotalBytes > 0
+                                                    text: Backend.updateProgressPercent + "%"
+                                                    color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium
+                                                }
+                                            }
+                                            Rectangle {
+                                                Layout.fillWidth: true; implicitHeight: Theme.dp(4); radius: Theme.dp(2); color: Theme.e3; clip: true
+                                                Rectangle {
+                                                    height: parent.height; radius: parent.radius
+                                                    width: (Backend.updatePhase === "verifying" || Backend.updatePhase === "installing")
+                                                        ? parent.width
+                                                        : Math.max(Theme.dp(8), Math.round(parent.width * Math.max(0, Math.min(100, Backend.updateProgressPercent)) / 100.0))
+                                                    color: Theme.accent
+                                                    Behavior on width { NumberAnimation { duration: Theme.animMs(160) } }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Ready state notice
+                                    Rectangle {
+                                        visible: Backend.updatePhase === "ready" && Backend.updateAvailable
+                                        Layout.fillWidth: true; implicitHeight: readyRow.implicitHeight + Theme.dp(14)
+                                        radius: Theme.dp(6); color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.activeGreen
+                                        RowLayout {
+                                            id: readyRow; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(7); spacing: Theme.dp(8)
+                                            LucideIcon { name: "check"; size: Theme.dp(14); color: Theme.activeGreen; Layout.alignment: Qt.AlignTop; Layout.topMargin: Theme.dp(1) }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.4
+                                                text: Backend.updateAutoSilentPending
+                                                    ? ("新版本 v" + Backend.latestVersion + " 已在后台下载并校验通过。点击上方「立即静默更新并重启」可马上更新；若暂不重启，退出 FontManager 时也将自动完成静默安装。")
+                                                    : ("新版本 v" + Backend.latestVersion + " 安装包已下载并完成 SHA-256 校验，点击「运行安装包」即可按向导手动更新。")
+                                                color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                                            }
+                                        }
+                                    }
+
+                                    // Auto-install unavailable notice (portable / system / offline)
+                                    Rectangle {
+                                        visible: Backend.updateAvailable && !Backend.canAutoInstall && overlay.blockedHint(Backend.updateBlockedReason).length > 0
+                                        Layout.fillWidth: true; implicitHeight: blkRow.implicitHeight + Theme.dp(14)
+                                        radius: Theme.dp(6); color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
+                                        RowLayout {
+                                            id: blkRow; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(7); spacing: Theme.dp(8)
+                                            LucideIcon { name: "info"; size: Theme.dp(14); color: Theme.textSecondary; Layout.alignment: Qt.AlignTop; Layout.topMargin: Theme.dp(1) }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.4
+                                                text: overlay.blockedHint(Backend.updateBlockedReason)
+                                                color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                                            }
+                                        }
+                                    }
+
+                                    // Error notice
+                                    Rectangle {
+                                        visible: Backend.updatePhase === "error" && Backend.updateError.length > 0
+                                        Layout.fillWidth: true; implicitHeight: errRow.implicitHeight + Theme.dp(14)
+                                        radius: Theme.dp(6); color: Theme.redBg; border.width: Theme.hairline(); border.color: Theme.expiryRed
+                                        RowLayout {
+                                            id: errRow; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(7); spacing: Theme.dp(8)
+                                            LucideIcon { name: "alert-triangle"; size: Theme.dp(14); color: Theme.expiryRed; Layout.alignment: Qt.AlignTop; Layout.topMargin: Theme.dp(1) }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.4
+                                                text: Backend.updateError
+                                                color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: Backend.updateNotes.length > 0; Layout.fillWidth: true
+                                        implicitHeight: Math.min(Theme.dp(180), notesTxt.implicitHeight + Theme.dp(16))
+                                        radius: Theme.dp(6); color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border; clip: true
+                                        Flickable {
+                                            anchors.fill: parent; anchors.margins: Theme.dp(8)
+                                            contentWidth: width; contentHeight: notesTxt.implicitHeight; clip: true
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: UiScrollBar {}
+                                            Text { id: notesTxt; width: parent.width; text: Backend.updateNotes; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); wrapMode: Text.Wrap; lineHeight: 1.45 }
+                                        }
                                     }
                                 }
                                 Text { Layout.leftMargin: Theme.dp(4); text: "FontManager v" + Backend.version + " · GPL-3.0 · 字体始终留在你的电脑上"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }

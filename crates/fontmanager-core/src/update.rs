@@ -1009,6 +1009,7 @@ fn strip_verbatim(p: &std::path::Path) -> String {
 /// 全链写日志（`apply-update.log`，和脚本同目录，脚本自删后仍留着）：NSIS `/S` 失败
 /// 是**完全静默**的 —— 没有日志的话，「装完自动重启」到底成没成只能靠用户看版本号猜。
 /// 日志里记：等待耗时 / 安装器退出码 / 装完的 exe 版本 vs 期望版本 / 有没有拉起来。
+#[cfg(test)]
 fn ps1_script(
     pid: u32,
     setup: &std::path::Path,
@@ -1016,7 +1017,22 @@ fn ps1_script(
     want_version: &str,
     log: &std::path::Path,
 ) -> String {
+    ps1_script_with_options(pid, setup, exe, want_version, log, true)
+}
+
+fn ps1_script_with_options(
+    pid: u32,
+    setup: &std::path::Path,
+    exe: &std::path::Path,
+    want_version: &str,
+    log: &std::path::Path,
+    relaunch: bool,
+) -> String {
     let q = |p: &std::path::Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
+    let install_dir_arg = exe
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .map(|d| format!("\"/D={}\"", d.display().to_string().replace('"', "")));
     let mut s = String::from("\u{feff}"); // UTF-8 BOM：PowerShell 5.1 才认得出中文路径
     s.push_str("$ErrorActionPreference = 'SilentlyContinue'\r\n");
     s.push_str(&format!("$log = {}\r\n", q(log)));
@@ -1025,7 +1041,7 @@ fn ps1_script(
         "function Note($m) { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8 }\r\n",
     );
     s.push_str(&format!(
-        "Note ('start: host pid={pid}, setup=' + {} )\r\n",
+        "Note ('start: host pid={pid}, relaunch={relaunch}, setup=' + {} )\r\n",
         q(setup)
     ));
     s.push_str(&format!("$target = {pid}\r\n"));
@@ -1037,7 +1053,7 @@ fn ps1_script(
     s.push_str("Note ('host gone after ' + ($i * 250) + ' ms')\r\n");
     s.push_str("Start-Sleep -Milliseconds 800\r\n");
     // WebView2 子进程（msedgewebview2）可能比宿主多活几秒，还握着 exe 的句柄；
-    // 不等它们退出，NSIS /S 会「覆盖失败、静默中止」，看起来像装好了其实没装。
+    // 不等它们退出，静默安装器会「覆盖失败、静默中止」。
     // 这里等「命令行里带本程序名字的 msedgewebview2」全部退出，最多再等 30 秒。
     s.push_str(&format!("$exeName = (Split-Path -Leaf {})\r\n", q(exe)));
     s.push_str("$j = 0\r\n");
@@ -1049,11 +1065,20 @@ fn ps1_script(
     s.push_str("}\r\n");
     s.push_str("Note ('webview gone after ' + ($j * 250) + ' ms')\r\n");
     s.push_str("Start-Sleep -Milliseconds 500\r\n");
-    // -PassThru -Wait：要拿退出码判断 NSIS 到底跑没跑成（0 = 成功）
-    s.push_str(&format!(
-        "$p = Start-Process -FilePath {} -ArgumentList '/S' -Wait -PassThru\r\n",
-        q(setup)
-    ));
+    // -PassThru -Wait：要拿退出码判断静默安装器到底跑没跑成（0 = 成功）
+    if let Some(dir_arg) = install_dir_arg {
+        let dir_arg_ps = dir_arg.replace('\'', "''");
+        s.push_str(&format!(
+            "$p = Start-Process -FilePath {} -ArgumentList '/S', '{}' -Wait -PassThru\r\n",
+            q(setup),
+            dir_arg_ps
+        ));
+    } else {
+        s.push_str(&format!(
+            "$p = Start-Process -FilePath {} -ArgumentList '/S' -Wait -PassThru\r\n",
+            q(setup)
+        ));
+    }
     s.push_str("Note ('install exit code = ' + $(if ($p) { $p.ExitCode } else { 'unknown' }))\r\n");
     s.push_str("Start-Sleep -Milliseconds 500\r\n");
     // 装完核对版本：/S 失败时旧 exe 还在原位，光看「文件存在」会误判成功
@@ -1065,15 +1090,16 @@ fn ps1_script(
     s.push_str("  if ($want -and ($v -ne $want)) { Note ('WARN version after install = ' + $v + ', want ' + $want + ' (安装可能没生效)') }\r\n");
     s.push_str("  else { Note ('version after install = ' + $v) }\r\n");
     s.push_str("} else { Note 'WARN exe not found after install' }\r\n");
-    s.push_str(&format!(
-        "if (Test-Path -LiteralPath {p}) {{ Start-Process -FilePath {p}; Note 'relaunched' }}\r\n",
-        p = q(exe)
-    ));
-    s.push_str("else { Note 'WARN exe missing, cannot relaunch' }\r\n");
-    // 装完把安装包删掉（2026-11-12 用户提问「下载的安装包到底删没删」——之前一直没删，
-    // 每升一次就在 %TEMP% 里多留一份 6MB）。只删**装成功**的那一个：
-    // 退出码非 0 时留着，用户重试时还能复用，也方便排查。
-    // NSIS 退出后句柄通常立刻释放，但杀软扫描偶尔会晚一两秒，所以带重试。
+    if relaunch {
+        s.push_str(&format!(
+            "if (Test-Path -LiteralPath {p}) {{ Start-Process -FilePath {p}; Note 'relaunched' }}\r\n",
+            p = q(exe)
+        ));
+        s.push_str("else { Note 'WARN exe missing, cannot relaunch' }\r\n");
+    } else {
+        s.push_str("Note 'relaunch skipped (silent update on exit)'\r\n");
+    }
+    // 装完把安装包删掉：只删装成功的那一个；退出码非 0 时留着便于复用与排查。
     s.push_str(&format!("$setupPath = {}\r\n", q(setup)));
     s.push_str("if ($p -and $p.ExitCode -eq 0) {\r\n");
     s.push_str("  for ($k = 0; $k -lt 20; $k++) {\r\n");
@@ -1088,20 +1114,7 @@ fn ps1_script(
     s
 }
 
-/// 校验通过后启动安装脚本，并在 1.2 秒后退出本进程。
-///
-/// `want_version` 只用于**装完核对**（写进 apply-update.log），不参与任何安全判定：
-/// 空字符串表示不核对。静默安装失败时旧 exe 还在原位，没有这一步就看不出「装了但没换」。
-pub fn install_setup<F>(
-    path: &str,
-    want_sha: &str,
-    want_version: &str,
-    on_exit: F,
-) -> Result<(), String>
-where
-    F: FnOnce() + Send + 'static,
-{
-    crate::diag::log(&format!("[update] install start {path}"));
+fn verify_downloaded_setup(path: &str, want_sha: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let dir = update_dir();
     let canon_dir = dir
         .canonicalize()
@@ -1120,66 +1133,105 @@ where
     if !sha256_hex_ok(&want) {
         return Err("缺少校验值，拒绝执行安装包".into());
     }
-    // 前端已经拦过一道，这里再拦一次：IPC 可以被插件或脚本直接调用，
-    // 「按系统安装 / 目录副本」的机器上跑 `/S` 会装出第二份。
-    let kind = install_kind();
-    if kind != InstallKind::PerUser {
-        return Err(match kind {
-            InstallKind::PerMachine => {
-                "当前是按系统安装的 MSI 版，静默升级会装出第二份，请到发布页手动下载".to_string()
-            }
-            _ => "当前这份是从文件夹直接运行的副本，没有安装记录，请到发布页手动下载安装包".to_string(),
-        });
-    }
     // 执行前再算一次：下载完到点安装之间，文件可能被替换掉
     if sha256_file(&canon)? != want {
         let _ = std::fs::remove_file(&canon);
         return Err("安装包校验失败（内容已被改动），已删除，没有安装".into());
     }
+    Ok((dir, canon))
+}
+
+/// 启动后台静默安装脚本（不强制杀当前进程；由宿主优雅退出以清理托盘与单实例锁）。
+///
+/// `relaunch = true`：装完自动重新启动新版本；
+/// `relaunch = false`：用于“退出软件时后台自动静默更新”，装完后不重新拉起界面。
+pub fn spawn_silent_install(
+    path: &str,
+    want_sha: &str,
+    want_version: &str,
+    relaunch: bool,
+) -> Result<(), String> {
+    crate::diag::log(&format!("[update] silent install start (relaunch={relaunch}) {path}"));
+    let (dir, canon) = verify_downloaded_setup(path, want_sha)?;
+    let kind = install_kind();
+    if kind != InstallKind::PerUser {
+        return Err(match kind {
+            InstallKind::PerMachine => {
+                "当前是按系统目录安装的版本，静默升级可能装出第二份，请改用「下载安装包手动更新」".to_string()
+            }
+            _ => "当前是从文件夹直接运行的便携版，不支持静默覆盖升级，请改用「下载安装包手动更新」".to_string(),
+        });
+    }
 
     let exe = std::env::current_exe().map_err(|e| format!("找不到当前程序路径：{e}"))?;
-    // 两条路径都要剥 `\\?\`：安装包（canonicalize 一定会带）和本程序（某些启动方式会带）。
-    // 漏掉后者 → 脚本里 Test-Path 失败 → 装完了却拉不起来，「自动重启」静默失效。
     let setup_for_script = strip_verbatim(&canon);
     let exe_for_script = strip_verbatim(&exe);
     let script = dir.join("apply-update.ps1");
     let log = dir.join("apply-update.log");
     std::fs::write(
         &script,
-        ps1_script(
+        ps1_script_with_options(
             std::process::id(),
             std::path::Path::new(&setup_for_script),
             std::path::Path::new(&exe_for_script),
             want_version.trim(),
             &log,
+            relaunch,
         ),
     )
     .map_err(|e| format!("写安装脚本失败：{e}"))?;
 
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // 1.9.1 修复：不能再叠加 DETACHED_PROCESS —— powershell.exe 是控制台程序，
-    // DETACHED 下拿不到控制台又不会新建，-NonInteractive 模式下**启动即退**，
-    // NSIS 根本不会跑（真机实验实锤：同一段脚本普通 spawn 全程 9~68 秒完成，
-    // 加 DETACHED 后 3 秒内进程消失）。CREATE_NO_WINDOW 已足够不弹窗。
-    std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| {
-            crate::diag::log(&format!("[update] ps1 spawn failed: {e}"));
-            format!("启动安装脚本失败：{e}")
-        })?;
-    crate::diag::log("[update] ps1 spawned (host exit -> webview exit -> /S -> relaunch)");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| {
+                crate::diag::log(&format!("[update] ps1 spawn failed: {e}"));
+                format!("启动安装脚本失败：{e}")
+            })?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        return Err("静默安装仅支持 Windows".into());
+    }
+    crate::diag::log(&format!("[update] ps1 spawned (relaunch={relaunch})"));
     crate::diag::log(&format!(
         "[update] 安装脚本日志（装完/没装成都能在这看）：{}",
         log.display()
     ));
+    Ok(())
+}
 
-    // 留一点时间让前端把「正在安装」画完、把 IPC 收掉，然后自己退出。
-    // 退出前先收托盘图标（防 Explorer 幽灵图标，Bug④）—— 安装完新版本会
-    // 重新启动，旧进程的托盘图标若挂着会和新实例的叠在一起。
+/// 校验通过后直接打开图形化安装包，交由用户手动点击安装（支持所有安装形态，含便携版与系统目录版）。
+pub fn launch_manual_setup(path: &str, want_sha: &str) -> Result<(), String> {
+    crate::diag::log(&format!("[update] manual installer launch {path}"));
+    let (_dir, canon) = verify_downloaded_setup(path, want_sha)?;
+    let setup_clean = strip_verbatim(&canon);
+    std::process::Command::new(&setup_clean)
+        .spawn()
+        .map_err(|e| format!("无法启动安装包：{e}"))?;
+    Ok(())
+}
+
+/// 校验通过后启动安装脚本，并在 1.2 秒后退出本进程。
+///
+/// `want_version` 只用于**装完核对**（写进 apply-update.log），不参与任何安全判定：
+/// 空字符串表示不核对。静默安装失败时旧 exe 还在原位，没有这一步就看不出「装了但没换」。
+pub fn install_setup<F>(
+    path: &str,
+    want_sha: &str,
+    want_version: &str,
+    on_exit: F,
+) -> Result<(), String>
+where
+    F: FnOnce() + Send + 'static,
+{
+    spawn_silent_install(path, want_sha, want_version, true)?;
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1200));
         on_exit();
@@ -1652,6 +1704,24 @@ mod tests {
         assert!(!looks_system_wide(
             &std::env::current_exe().unwrap().parent().unwrap().to_path_buf()
         ));
+    }
+
+    #[test]
+    fn ps1_silent_on_exit_skips_relaunch_and_passes_install_dir() {
+        let setup = std::path::Path::new("C:\\Users\\a b\\Temp\\FontManager-update\\fm-setup.exe");
+        let exe = std::path::Path::new("D:\\My Apps\\FontManager\\FontManagerQt.exe");
+        let log = std::path::Path::new("C:\\Users\\a b\\Temp\\FontManager-update\\apply-update.log");
+        let s = ps1_script_with_options(4321, setup, exe, "1.0.2", log, false);
+        assert!(s.contains("-ArgumentList '/S', '\"/D=D:\\My Apps\\FontManager\"'"));
+        assert!(s.contains("relaunch skipped"));
+        assert!(!s.contains("Start-Process -FilePath 'D:\\My Apps\\FontManager\\FontManagerQt.exe'"));
+    }
+
+    #[test]
+    fn verify_downloaded_setup_rejects_outside_update_dir() {
+        let sha = "a".repeat(64);
+        let err = launch_manual_setup("C:\\Windows\\System32\\notepad.exe", &sha).unwrap_err();
+        assert!(!err.is_empty());
     }
 
     /// 注册表里的安装目录能被读出来（读不到就跳过：CI / 没装过的机器上不可能有）。

@@ -17,7 +17,7 @@
 <br>
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-1.0.1-gray?style=flat-square)](../../releases)
+[![Version](https://img.shields.io/badge/Version-1.0.2-gray?style=flat-square)](../../releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-gray?style=flat-square)](#-从源码构建)
 [![Built with Qt 6 + Rust](https://img.shields.io/badge/Built%20with-Qt%206%20Quick%20%2B%20Rust-41CD52?style=flat-square)](qt-ui/README.md)
 
@@ -107,7 +107,7 @@ cmake --build qt-ui/build
 # 1. 生成仅包含必要 Qt 运行时 DLL 的精简便携目录（dist/FontManagerQt-win-x64/）
 .\scripts\package-qt-release.ps1
 
-# 2. 构建自定义 Win32/GDI+ 自解压安装包（dist/FontManager-1.0.1-Setup-x64.exe）
+# 2. 构建自定义 Win32/GDI+ 自解压安装包（dist/FontManager-1.0.2-Setup-x64.exe）
 .\scripts\build-qt-installer.ps1
 ```
 

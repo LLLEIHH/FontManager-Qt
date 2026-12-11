@@ -111,6 +111,8 @@ int main(int argc, char *argv[]) {
     zfm::WindowHelper windowHelper;
     zfm::TrayAndHotkeyManager trayManager;
 
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &backend, &zfm::FontBackend::applyPendingUpdateOnExit);
+
     const QString rm = backend.textRenderMode();
     QQuickWindow::setTextRenderType(rm == QStringLiteral("curve") ? QQuickWindow::CurveTextRendering
         : rm == QStringLiteral("sdf") ? QQuickWindow::QtTextRendering : QQuickWindow::NativeTextRendering);

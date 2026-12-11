@@ -13,6 +13,7 @@ ApplicationWindow {
     property bool compareOpen: false
     property bool paletteOpen: false
     property bool settingsOpen: false
+    property string settingsInitialSection: "general"
     property bool quickBarOpen: false
     property bool shortcutsOpen: false
     property bool duplicateOpen: false
@@ -30,6 +31,7 @@ ApplicationWindow {
     function closeAllOverlays() { compareOpen = paletteOpen = settingsOpen = quickBarOpen = shortcutsOpen = duplicateOpen = false }
     function toggleOverlay(prop) { var next = !win[prop]; closeAllOverlays(); win[prop] = next }
     function openOverlay(prop) { closeAllOverlays(); win[prop] = true }
+    function openSettingsAt(sec) { win.settingsInitialSection = sec || "general"; openOverlay("settingsOpen") }
     function trimMemory() { Backend.clearPreviewCache(); WinHelper.releaseGpuResources(win); WinHelper.trimProcessMemory() }
     function adjustPreviewSize(d) { topBar.previewSize = Math.max(topBar.viewMode === "specimen" ? 8 : 14, Math.min(96, topBar.previewSize + d)) }
     function toggleFamilySelected(name) { win.selectedFamily = (win.selectedFamily === name) ? "" : name }
@@ -222,6 +224,7 @@ ApplicationWindow {
             if (!win.sidebarResizing) win.sidebarWidthDp = Backend.sidebarWidth
         }
         function onToast(msg, kind) { toastBanner.show(msg, kind) }
+        function onUpdateQuitRequested() { win.quitting = true; win.standaloneQuickBarOpen = false; Qt.quit() }
     }
     Connections {
         target: TrayManager
@@ -243,7 +246,8 @@ ApplicationWindow {
             hostWindow: win
             Layout.fillWidth: true
             onOpenQuickBar: win.openOverlay("quickBarOpen")
-            onOpenSettings: win.openOverlay("settingsOpen")
+            onOpenSettings: win.openSettingsAt("general")
+            onOpenUpdateSettings: win.openSettingsAt("update")
             onHeightChanged: win.syncTitleBarHitTest()
             onRightControlsWidthChanged: win.syncTitleBarHitTest()
         }
@@ -387,7 +391,7 @@ ApplicationWindow {
     // Lazy-loaded Modal Overlays
     Loader { anchors.fill: parent; z: 50; active: win.compareOpen; sourceComponent: CompareOverlay { sampleText: topBar.sampleText; previewSize: Math.max(24, topBar.previewSize); onCloseRequested: win.compareOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
     Loader { anchors.fill: parent; z: 55; active: win.quickBarOpen; sourceComponent: QuickBar { sampleText: topBar.sampleText; onCloseRequested: win.quickBarOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
-    Loader { anchors.fill: parent; z: 60; active: win.settingsOpen; sourceComponent: SettingsOverlay { hostWindow: win; onCloseRequested: win.settingsOpen = false; onOpenDuplicates: win.openOverlay("duplicateOpen") } }
+    Loader { anchors.fill: parent; z: 60; active: win.settingsOpen; sourceComponent: SettingsOverlay { hostWindow: win; section: win.settingsInitialSection; onCloseRequested: { win.settingsOpen = false; win.settingsInitialSection = "general" } onOpenDuplicates: win.openOverlay("duplicateOpen") } }
     Loader { anchors.fill: parent; z: 62; active: win.duplicateOpen; sourceComponent: DuplicateOverlay { onCloseRequested: win.duplicateOpen = false } }
     Loader { anchors.fill: parent; z: 65; active: win.paletteOpen; sourceComponent: CommandPalette { onCloseRequested: win.paletteOpen = false; onRunAction: function(id, arg) { win.dispatchCommand(id, arg) } } }
     Loader { anchors.fill: parent; z: 70; active: win.shortcutsOpen; sourceComponent: ShortcutsOverlay { onCloseRequested: win.shortcutsOpen = false } }

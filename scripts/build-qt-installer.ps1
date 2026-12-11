@@ -5,10 +5,10 @@
     1. Compiles qt-ui/installer/main.cpp (static /MT CRT, zero external DLLs) + resources + PerMonitorV2 manifest.
     2. Compiles qt-ui/installer/pack_payload.cpp.
     3. Packs dist/FontManagerQt-win-x64/ (excluding user data/ and 字体库/) with native Windows LZMS compression
-       into dist/FontManager-1.0.1-Setup-x64.exe.
+       into dist/FontManager-1.0.2-Setup-x64.exe.
 #>
 param(
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.0.2",
     [string]$PayloadDir = "dist\FontManagerQt-win-x64",
     [string]$OutFile = ""
 )

@@ -95,6 +95,7 @@ class FontBackend : public QObject {
     Q_PROPERTY(bool reduceTransparency READ reduceTransparency WRITE setReduceTransparency NOTIFY settingsChanged)
     Q_PROPERTY(bool autoTagEnabled READ autoTagEnabled WRITE setAutoTagEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool updateCheckAuto READ updateCheckAuto WRITE setUpdateCheckAuto NOTIFY settingsChanged)
+    Q_PROPERTY(QString updateMode READ updateMode WRITE setUpdateMode NOTIFY settingsChanged)
     Q_PROPERTY(bool exportFonts READ exportFonts WRITE setExportFonts NOTIFY settingsChanged)
     Q_PROPERTY(QString lastPackAt READ lastPackAt NOTIFY settingsChanged)
     Q_PROPERTY(int detailPanelWidth READ detailPanelWidth WRITE setDetailPanelWidth NOTIFY settingsChanged)
@@ -113,6 +114,19 @@ class FontBackend : public QObject {
     Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateChanged)
     Q_PROPERTY(QString updateUrl READ updateUrl NOTIFY updateChanged)
     Q_PROPERTY(QString updateNotes READ updateNotes NOTIFY updateChanged)
+    Q_PROPERTY(QString updateSource READ updateSource NOTIFY updateChanged)
+    Q_PROPERTY(QString updateInstallKind READ updateInstallKind NOTIFY updateChanged)
+    Q_PROPERTY(QString updateBlockedReason READ updateBlockedReason NOTIFY updateChanged)
+    Q_PROPERTY(bool canAutoInstall READ canAutoInstall NOTIFY updateChanged)
+    Q_PROPERTY(bool hasSetupAsset READ hasSetupAsset NOTIFY updateChanged)
+    Q_PROPERTY(QString updatePhase READ updatePhase NOTIFY updateChanged)
+    Q_PROPERTY(int updateProgressPercent READ updateProgressPercent NOTIFY updateChanged)
+    Q_PROPERTY(qint64 updateDownloadedBytes READ updateDownloadedBytes NOTIFY updateChanged)
+    Q_PROPERTY(qint64 updateTotalBytes READ updateTotalBytes NOTIFY updateChanged)
+    Q_PROPERTY(QString updateDownloadedPath READ updateDownloadedPath NOTIFY updateChanged)
+    Q_PROPERTY(QString updateError READ updateError NOTIFY updateChanged)
+    Q_PROPERTY(bool updateBusy READ updateBusy NOTIFY updateChanged)
+    Q_PROPERTY(bool updateAutoSilentPending READ updateAutoSilentPending NOTIFY updateChanged)
 
     Q_PROPERTY(bool psRunning READ psRunning NOTIFY appsChanged)
     Q_PROPERTY(bool aiRunning READ aiRunning NOTIFY appsChanged)
@@ -225,6 +239,7 @@ public:
     bool reduceTransparency() const { return m_reduceTransparency; } void setReduceTransparency(bool on);
     bool autoTagEnabled() const { return m_autoTagEnabled; }       void setAutoTagEnabled(bool on);
     bool updateCheckAuto() const { return m_updateCheckAuto; }     void setUpdateCheckAuto(bool on);
+    QString updateMode() const { return m_updateMode; }            void setUpdateMode(const QString &mode);
     bool exportFonts() const { return m_exportFonts; }             void setExportFonts(bool on);
     QString lastPackAt() const { return m_lastPackAt; }
     int detailPanelWidth() const { return m_detailPanelWidth; }    void setDetailPanelWidth(int width);
@@ -242,6 +257,22 @@ public:
     QString latestVersion() const { return m_latestVersion; }
     QString updateUrl() const { return m_updateUrl; }
     QString updateNotes() const { return m_updateNotes; }
+    QString updateSource() const { return m_updateSource; }
+    QString updateInstallKind() const { return m_updateInstallKind; }
+    QString updateBlockedReason() const { return m_updateBlockedReason; }
+    bool canAutoInstall() const { return m_canAutoInstall; }
+    bool hasSetupAsset() const { return !m_updateSetupUrl.isEmpty() && !m_updateSha256.isEmpty(); }
+    QString updatePhase() const { return m_updatePhase; }
+    int updateProgressPercent() const { return m_updateProgressPercent; }
+    qint64 updateDownloadedBytes() const { return m_updateDownloadedBytes; }
+    qint64 updateTotalBytes() const { return m_updateTotalBytes; }
+    QString updateDownloadedPath() const { return m_updateDownloadedPath; }
+    QString updateError() const { return m_updateError; }
+    bool updateBusy() const { return m_checkingUpdate || m_updateDownloading || m_updatePhase == QStringLiteral("installing"); }
+    bool updateAutoSilentPending() const {
+        return m_updateMode == QStringLiteral("auto") && m_canAutoInstall
+            && m_updatePhase == QStringLiteral("ready") && !m_updateDownloadedPath.isEmpty();
+    }
     bool psRunning() const { return m_psRunning; }
     bool aiRunning() const { return m_aiRunning; }
     bool cdrRunning() const { return m_cdrRunning; }
@@ -319,7 +350,11 @@ public:
     Q_INVOKABLE void applyFaceToApp(const QString &faceId, const QString &targetApp);
     Q_INVOKABLE void fetchOnlineCatalogue(bool force = false);
     Q_INVOKABLE void installOnlineFamily(const QString &id);
-    Q_INVOKABLE void checkForUpdate(bool force = true);
+    Q_INVOKABLE void checkForUpdate(bool force = true, bool silentCheck = false);
+    Q_INVOKABLE void downloadUpdate(bool silentBg = false);
+    Q_INVOKABLE void installUpdateNow();
+    Q_INVOKABLE void launchDownloadedInstaller();
+    Q_INVOKABLE void applyPendingUpdateOnExit();
     Q_INVOKABLE void refreshApiStatus();
     Q_INVOKABLE void setApiPort(int port);
     Q_INVOKABLE void resetApiToken();
@@ -375,6 +410,7 @@ signals:
     void appsChanged(); void onlineChanged(); void updateChanged(); void apiChanged();
     void duplicatesChanged(); void pluginsChanged(); void resyncChanged();
     void detailMutated(const QString &familyName);
+    void updateQuitRequested();
     void toast(const QString &message, const QString &kind);
     void errorMessage(const QString &message);
 
@@ -386,11 +422,15 @@ private:
     void rebuildOnlineFiltered();
     void loadLocaleBundle(const QString &code);
     void setBusy(bool b);
+    void pollUpdateProgress();
+    void runAutoStartupUpdateCheck();
 
     rust::Box<FontManagerCore> m_core;
     FontFamilyModel m_familyModel;
     QTimer m_statsTimer;
     QTimer m_searchDebounceTimer;
+    QTimer m_updateProgressTimer;
+    QTimer m_autoUpdateTimer;
     uint64_t m_charFilterGen = 0;
     bool m_windowVisible = true;
     bool m_rescanDuplicatesAfterScan = false;
@@ -424,6 +464,7 @@ private:
     bool m_closeToTray = false, m_startMinimized = false, m_restoreOnLaunch = true;
     bool m_reduceMotion = false, m_quickbarHotkeyOpens = true, m_reduceTransparency = false;
     bool m_autoTagEnabled = true, m_updateCheckAuto = true, m_exportFonts = false, m_autostart = false;
+    QString m_updateMode = QStringLiteral("manual"), m_lastUpdateCheck;
     QString m_soundLevel = QStringLiteral("subtle"), m_quickbarHotkey = QStringLiteral("Alt+`");
     QString m_textRenderMode = QStringLiteral("freetype"), m_frameGlow = QStringLiteral("subtle");
     QString m_frameGlowQuick = QStringLiteral("subtle"), m_importMode = QStringLiteral("copy");
@@ -432,7 +473,14 @@ private:
     QVariantList m_installedPlugins, m_onlineAll, m_onlineFiltered, m_duplicateGroups;
 
     bool m_labelResyncBusy = false, m_checkingUpdate = false, m_updateAvailable = false;
-    QString m_latestVersion, m_updateUrl, m_updateNotes, m_onlineQuery, m_onlineCategory;
+    bool m_canAutoInstall = false, m_updateDownloading = false, m_installAfterDownload = false, m_installLaunched = false;
+    QString m_latestVersion, m_updateUrl, m_updateNotes, m_updateSource, m_updateInstallKind, m_updateBlockedReason;
+    QString m_updateSetupUrl, m_updateSetupName, m_updateSha256, m_updateDownloadedSha, m_updateDownloadedPath;
+    QString m_updatePhase = QStringLiteral("idle"), m_updateError;
+    uint64_t m_updateSetupAssetId = 0;
+    int m_updateProgressPercent = 0;
+    qint64 m_updateDownloadedBytes = 0, m_updateTotalBytes = 0;
+    QString m_onlineQuery, m_onlineCategory;
     bool m_psRunning = false, m_aiRunning = false, m_cdrRunning = false, m_onlineLoading = false;
     bool m_apiEnabled = false, m_apiRunning = false, m_apiDangerous = false;
     int m_apiPort = 0, m_apiRequestedPort = 0, m_duplicateExtraFiles = 0;

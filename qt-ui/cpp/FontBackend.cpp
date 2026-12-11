@@ -80,12 +80,20 @@ FontBackend::FontBackend(QObject *parent)
     m_statsTimer.setInterval(2000);
     connect(&m_statsTimer, &QTimer::timeout, this, &FontBackend::refreshStats);
     m_statsTimer.start();
+    m_updateProgressTimer.setInterval(180);
+    connect(&m_updateProgressTimer, &QTimer::timeout, this, &FontBackend::pollUpdateProgress);
+    m_autoUpdateTimer.setSingleShot(true);
+    m_autoUpdateTimer.setInterval(5000);
+    connect(&m_autoUpdateTimer, &QTimer::timeout, this, &FontBackend::runAutoStartupUpdateCheck);
     refreshSidebarLists(); refreshTrash(); refreshSettings(); refreshApiStatus(); refreshPlugins(); refreshStats();
+    if (m_updateCheckAuto) m_autoUpdateTimer.start();
 }
 
 FontBackend::~FontBackend() {
     m_statsTimer.stop();
     m_searchDebounceTimer.stop();
+    m_updateProgressTimer.stop();
+    m_autoUpdateTimer.stop();
     bgPool().clear();
     bgPool().waitForDone();
 }
@@ -716,6 +724,8 @@ void FontBackend::refreshSettings() {
     m_textRenderMode = toQStr(s.text_render_mode); m_frameGlow = toQStr(s.frame_glow);
     m_frameGlowQuick = toQStr(s.frame_glow_quick); m_reduceTransparency = s.reduce_transparency;
     m_autoTagEnabled = s.auto_tag_enabled; m_updateCheckAuto = s.update_check_auto;
+    m_updateMode = toQStr(s.update_mode); m_lastUpdateCheck = toQStr(s.last_update_check);
+    if (m_updateMode != QStringLiteral("auto")) m_updateMode = QStringLiteral("manual");
     m_exportFonts = s.export_fonts; m_lastPackAt = toQStr(s.last_pack_at);
     m_detailPanelWidth = int(s.detail_panel_width); m_sidebarWidth = int(s.sidebar_width);
     m_autostart = s.autostart; m_importMode = toQStr(s.import_mode);
@@ -740,6 +750,21 @@ ZFM_BOOL_PREF(setAutoTagEnabled, m_autoTagEnabled, "autoTagEnabled")
 ZFM_BOOL_PREF(setUpdateCheckAuto, m_updateCheckAuto, "updateCheck")
 ZFM_BOOL_PREF(setExportFonts, m_exportFonts, "exportFonts")
 #undef ZFM_BOOL_PREF
+
+void FontBackend::setUpdateMode(const QString &mode) {
+    const QString norm = (mode == QStringLiteral("auto")) ? QStringLiteral("auto") : QStringLiteral("manual");
+    if (m_updateMode == norm) return;
+    tryToast(this, [&] {
+        set_string_pref(*m_core, rust::Str("updateMode"), Utf8(norm));
+        m_updateMode = norm;
+        emit settingsChanged();
+        emit updateChanged();
+    });
+    if (m_updateMode == QStringLiteral("auto") && m_updateAvailable && m_canAutoInstall
+        && m_updatePhase == QStringLiteral("available") && !m_updateDownloading) {
+        downloadUpdate(true);
+    }
+}
 
 void FontBackend::setWatchEnabled(bool on) {
     if (m_watchEnabled == on) return;
@@ -979,21 +1004,234 @@ void FontBackend::installOnlineFamily(const QString &id) {
         });
 }
 
-void FontBackend::checkForUpdate(bool force) {
-    if (m_checkingUpdate) return; m_checkingUpdate = true; emit updateChanged();
+void FontBackend::runAutoStartupUpdateCheck() {
+    if (!m_updateCheckAuto) return;
+    const QString today = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+    if (m_lastUpdateCheck == today) return;
+    checkForUpdate(false, true);
+}
+
+void FontBackend::pollUpdateProgress() {
+    const UpdateProgressDto p = get_update_progress();
+    QString phase = toQStr(p.phase);
+    if (phase == QStringLiteral("download")) phase = QStringLiteral("downloading");
+    else if (phase == QStringLiteral("verify")) phase = QStringLiteral("verifying");
+    const int pct = qBound(0, static_cast<int>(p.percent), 100);
+    const qint64 rx = static_cast<qint64>(p.received);
+    const qint64 tot = static_cast<qint64>(p.total);
+    bool changed = false;
+    if (!phase.isEmpty() && phase != QStringLiteral("idle") && m_updatePhase != phase
+        && (phase == QStringLiteral("downloading") || phase == QStringLiteral("verifying"))) {
+        m_updatePhase = phase; changed = true;
+    }
+    if (m_updateProgressPercent != pct) { m_updateProgressPercent = pct; changed = true; }
+    if (m_updateDownloadedBytes != rx) { m_updateDownloadedBytes = rx; changed = true; }
+    if (m_updateTotalBytes != tot) { m_updateTotalBytes = tot; changed = true; }
+    if (changed) emit updateChanged();
+}
+
+void FontBackend::checkForUpdate(bool force, bool silentCheck) {
+    if (m_checkingUpdate || m_updateDownloading || m_updatePhase == QStringLiteral("installing")) return;
+    m_checkingUpdate = true;
+    m_updateError.clear();
+    if (!m_updateAvailable) m_updatePhase = QStringLiteral("checking");
+    emit updateChanged();
     runDetached(this,
         [force]() -> std::pair<UpdateInfoDto, QString> {
             try { return {check_for_update(force), {}}; } catch (const std::exception &e) { return {{}, QString::fromUtf8(e.what())}; }
         },
-        [](FontBackend *self, std::pair<UpdateInfoDto, QString> res) {
+        [silentCheck](FontBackend *self, std::pair<UpdateInfoDto, QString> res) {
             self->m_checkingUpdate = false;
-            if (!res.second.isEmpty()) { emit self->updateChanged(); emit self->toast(res.second, QStringLiteral("error")); return; }
-            self->m_updateAvailable = res.first.has_update; self->m_latestVersion = toQStr(res.first.latest);
-            self->m_updateUrl = toQStr(res.first.url); self->m_updateNotes = toQStr(res.first.notes);
-            emit self->updateChanged();
-            emit self->toast(res.first.has_update ? QStringLiteral("发现新版本 v%1（当前 v%2）").arg(self->m_latestVersion, self->version()) : QStringLiteral("当前已是最新版本 v%1").arg(self->version()),
-                             res.first.has_update ? QStringLiteral("success") : QStringLiteral("info"));
+            if (!res.second.isEmpty()) {
+                if (!silentCheck) {
+                    self->m_updatePhase = QStringLiteral("error");
+                    self->m_updateError = res.second;
+                    emit self->updateChanged();
+                    emit self->toast(res.second, QStringLiteral("error"));
+                } else {
+                    if (self->m_updatePhase == QStringLiteral("checking")) self->m_updatePhase = QStringLiteral("idle");
+                    emit self->updateChanged();
+                }
+                return;
+            }
+            const QString today = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+            if (self->m_lastUpdateCheck != today) {
+                self->m_lastUpdateCheck = today;
+                try { set_string_pref(*self->m_core, rust::Str("lastUpdateCheck"), Utf8(today)); } catch (...) {}
+            }
+            const auto &i = res.first;
+            self->m_updateAvailable = i.has_update;
+            self->m_latestVersion = toQStr(i.latest);
+            self->m_updateUrl = toQStr(i.url);
+            self->m_updateNotes = toQStr(i.notes);
+            self->m_updateSource = toQStr(i.source);
+            self->m_updateSetupUrl = toQStr(i.setup_url);
+            self->m_updateSetupName = toQStr(i.setup_name);
+            self->m_updateSha256 = toQStr(i.sha256);
+            self->m_updateSetupAssetId = i.setup_asset_id;
+            self->m_canAutoInstall = i.can_auto_install;
+            self->m_updateInstallKind = toQStr(i.install_kind);
+            self->m_updateBlockedReason = toQStr(i.auto_install_blocked);
+            self->m_updateError.clear();
+
+            if (i.has_update) {
+                const bool alreadyReady = !self->m_updateDownloadedPath.isEmpty()
+                    && !self->m_updateSha256.isEmpty()
+                    && self->m_updateDownloadedSha == self->m_updateSha256
+                    && QFileInfo::exists(self->m_updateDownloadedPath);
+                if (alreadyReady) {
+                    self->m_updatePhase = QStringLiteral("ready");
+                    self->m_updateProgressPercent = 100;
+                } else {
+                    self->m_updateDownloadedPath.clear();
+                    self->m_updateDownloadedSha.clear();
+                    self->m_updatePhase = QStringLiteral("available");
+                    self->m_updateProgressPercent = 0;
+                    self->m_updateDownloadedBytes = 0;
+                    self->m_updateTotalBytes = 0;
+                }
+                emit self->updateChanged();
+
+                if (self->m_updateMode == QStringLiteral("auto") && self->m_canAutoInstall && self->hasSetupAsset()) {
+                    if (self->m_updatePhase == QStringLiteral("available")) {
+                        if (!silentCheck) {
+                            emit self->toast(QStringLiteral("发现新版本 v%1，正在后台自动下载安装包…").arg(self->m_latestVersion), QStringLiteral("info"));
+                        }
+                        self->downloadUpdate(silentCheck);
+                    } else if (!silentCheck) {
+                        emit self->toast(QStringLiteral("新版本 v%1 已下载就绪，可立即静默更新").arg(self->m_latestVersion), QStringLiteral("success"));
+                    }
+                } else {
+                    emit self->toast(QStringLiteral("发现新版本 v%1（当前 v%2）").arg(self->m_latestVersion, self->version()), QStringLiteral("success"));
+                }
+            } else {
+                self->m_updatePhase = QStringLiteral("idle");
+                self->m_updateDownloadedPath.clear();
+                self->m_updateDownloadedSha.clear();
+                self->m_updateProgressPercent = 0;
+                self->m_updateDownloadedBytes = 0;
+                self->m_updateTotalBytes = 0;
+                emit self->updateChanged();
+                if (!silentCheck) {
+                    emit self->toast(QStringLiteral("当前已是最新版本 v%1").arg(self->version()), QStringLiteral("info"));
+                }
+            }
         });
+}
+
+void FontBackend::downloadUpdate(bool silentBg) {
+    if (m_updateDownloading || m_updatePhase == QStringLiteral("installing")) return;
+    if (!hasSetupAsset()) {
+        if (!silentBg) emit toast(QStringLiteral("当前版本没有可用的安装包直链，请打开发布页手动下载"), QStringLiteral("error"));
+        return;
+    }
+    m_updateDownloading = true;
+    m_updatePhase = QStringLiteral("downloading");
+    m_updateProgressPercent = 0;
+    m_updateDownloadedBytes = 0;
+    m_updateTotalBytes = 0;
+    m_updateError.clear();
+    emit updateChanged();
+    m_updateProgressTimer.start();
+
+    const QString url = m_updateSetupUrl;
+    const QString name = m_updateSetupName;
+    const QString sha = m_updateSha256;
+    const uint64_t assetId = m_updateSetupAssetId;
+    runDetached(this,
+        [url, name, sha, assetId]() -> std::pair<QString, QString> {
+            try { return {toQStr(download_update_setup(Utf8(url), Utf8(name), Utf8(sha), assetId)), {}}; }
+            catch (const std::exception &e) { return {{}, QString::fromUtf8(e.what())}; }
+        },
+        [silentBg, sha](FontBackend *self, std::pair<QString, QString> res) {
+            self->m_updateProgressTimer.stop();
+            self->m_updateDownloading = false;
+            if (!res.second.isEmpty()) {
+                const bool installQueued = self->m_installAfterDownload;
+                self->m_installAfterDownload = false;
+                self->m_updatePhase = QStringLiteral("error");
+                self->m_updateError = res.second;
+                emit self->updateChanged();
+                if (!silentBg || installQueued) emit self->toast(res.second, QStringLiteral("error"));
+                return;
+            }
+            self->m_updateDownloadedPath = res.first;
+            self->m_updateDownloadedSha = sha;
+            self->m_updatePhase = QStringLiteral("ready");
+            self->m_updateProgressPercent = 100;
+            self->m_updateError.clear();
+            emit self->updateChanged();
+
+            if (self->m_installAfterDownload) {
+                self->m_installAfterDownload = false;
+                self->installUpdateNow();
+                return;
+            }
+            if (self->m_updateMode == QStringLiteral("auto") && self->m_canAutoInstall) {
+                emit self->toast(QStringLiteral("新版本 v%1 已下载就绪，可立即重启更新（退出时也将自动静默安装）").arg(self->m_latestVersion), QStringLiteral("success"));
+            } else {
+                emit self->toast(QStringLiteral("安装包已下载并校验通过，请点击「运行安装包」完成更新"), QStringLiteral("success"));
+            }
+        });
+}
+
+void FontBackend::installUpdateNow() {
+    if (m_installLaunched || m_updatePhase == QStringLiteral("installing")) return;
+    if (!m_canAutoInstall) {
+        emit toast(QStringLiteral("当前安装方式不支持后台静默覆盖，请下载安装包手动更新"), QStringLiteral("info"));
+        return;
+    }
+    if (m_updatePhase != QStringLiteral("ready") || m_updateDownloadedPath.isEmpty() || !QFileInfo::exists(m_updateDownloadedPath)) {
+        if (!hasSetupAsset()) {
+            emit toast(QStringLiteral("当前版本没有可用的安装包直链，请打开发布页手动下载"), QStringLiteral("error"));
+            return;
+        }
+        m_installAfterDownload = true;
+        downloadUpdate(false);
+        return;
+    }
+    try {
+        install_update_setup(Utf8(m_updateDownloadedPath), Utf8(m_updateSha256), Utf8(m_latestVersion), true);
+        m_installLaunched = true;
+        m_updatePhase = QStringLiteral("installing");
+        m_updateError.clear();
+        emit updateChanged();
+        emit toast(QStringLiteral("正在静默安装 v%1，软件将在片刻后自动重启…").arg(m_latestVersion), QStringLiteral("info"));
+        QTimer::singleShot(500, this, [this]() { emit updateQuitRequested(); });
+    } catch (const std::exception &e) {
+        m_updatePhase = QStringLiteral("error");
+        m_updateError = QString::fromUtf8(e.what());
+        emit updateChanged();
+        emit toast(m_updateError, QStringLiteral("error"));
+    }
+}
+
+void FontBackend::launchDownloadedInstaller() {
+    if (m_updateDownloadedPath.isEmpty() || !QFileInfo::exists(m_updateDownloadedPath)) {
+        if (hasSetupAsset()) downloadUpdate(false);
+        else emit toast(QStringLiteral("安装包尚未下载，请先下载安装包"), QStringLiteral("info"));
+        return;
+    }
+    try {
+        launch_manual_update_setup(Utf8(m_updateDownloadedPath), Utf8(m_updateSha256));
+        emit toast(QStringLiteral("已打开安装程序，请按向导完成更新"), QStringLiteral("success"));
+    } catch (const std::exception &e) {
+        m_updateError = QString::fromUtf8(e.what());
+        emit updateChanged();
+        emit toast(m_updateError, QStringLiteral("error"));
+    }
+}
+
+void FontBackend::applyPendingUpdateOnExit() {
+    if (m_installLaunched) return;
+    if (!updateAutoSilentPending()) return;
+    if (!QFileInfo::exists(m_updateDownloadedPath)) return;
+    try {
+        install_update_setup(Utf8(m_updateDownloadedPath), Utf8(m_updateSha256), Utf8(m_latestVersion), false);
+        m_installLaunched = true;
+    } catch (...) {
+        // Never block app exit on silent update failure
+    }
 }
 
 // ── Local HTTP API, Duplicates, Sound, Plugins & CLI ───────────────────────

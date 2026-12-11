@@ -32,7 +32,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr wchar_t kAppName[] = L"FontManager";
-constexpr wchar_t kVersion[] = L"1.0.1";
+constexpr wchar_t kVersion[] = L"1.0.2";
 constexpr wchar_t kPublisher[] = L"LLLEIHH (based on IIEOzo)";
 constexpr wchar_t kExeName[] = L"FontManagerQt.exe";
 constexpr wchar_t kUninstallRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FontManager";
@@ -587,7 +587,12 @@ struct InstallerApp {
             const fs::path outFile = destDir / fs::path(relW);
             fs::create_directories(outFile.parent_path(), ec);
 
-            std::ofstream fout(outFile, std::ios::binary | std::ios::trunc);
+            std::ofstream fout;
+            for (int attempt = 0; attempt < 12; ++attempt) {
+                fout.open(outFile, std::ios::binary | std::ios::trunc);
+                if (fout) break;
+                ::Sleep(150);
+            }
             if (!fout) {
                 ::CloseHandle(hSelf);
                 return L"写入文件失败（可能被占用）：" + relW;
@@ -639,7 +644,7 @@ struct InstallerApp {
         {
             std::ofstream marker(dataDir / L".zfm-data-root", std::ios::app);
             if (marker) {
-                marker << "v=1\nversion=1.0.1\n";
+                marker << "v=1\nversion=1.0.2\n";
             }
         }
 
@@ -856,7 +861,7 @@ struct InstallerApp {
                 fillRoundRect(g, verR, S(5.0f), pal.greenBg);
                 Gdiplus::Font verF(L"Microsoft YaHei UI", S(10.5f), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
                 Gdiplus::SolidBrush verBr(pal.accentGreen);
-                g.DrawString(L"v1.0.1", -1, &verF, verR, &csf, &verBr);
+                g.DrawString(L"v1.0.2", -1, &verF, verR, &csf, &verBr);
 
                 Gdiplus::Font tagF(L"Microsoft YaHei UI", S(11.5f), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
                 Gdiplus::SolidBrush tagBr(pal.textSecondary);
@@ -1365,7 +1370,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         std::transform(lo.begin(), lo.end(), lo.begin(), ::towlower);
         if (lo == L"/s" || lo == L"--silent") silent = true;
         else if (lo == L"--uninstall" || lo == L"/uninstall") uninstallArg = true;
-        else if (lo.rfind(L"/d=", 0) == 0) customDir = a.substr(3);
+        else if (lo.rfind(L"/d=", 0) == 0) {
+            customDir = a.substr(3);
+            while (!customDir.empty() && (customDir.front() == L'"' || customDir.front() == L'\'')) customDir.erase(customDir.begin());
+            while (!customDir.empty() && (customDir.back() == L'"' || customDir.back() == L'\'')) customDir.pop_back();
+        }
     }
     if (argv) ::LocalFree(argv);
 
@@ -1389,8 +1398,15 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     if (silent) {
         if (isAppRunning()) closeRunningApp();
+        bool keepAutostart = false;
+        bool mkDesktop = true;
+        if (app.mode == Mode::Install && app.isUpgrade) {
+            keepAutostart = !readRegString(HKEY_CURRENT_USER, kRunRegKey, kRunValueName).empty();
+            const fs::path desk = knownFolder(FOLDERID_Desktop);
+            if (!desk.empty()) mkDesktop = fs::exists(desk / L"FontManager.lnk");
+        }
         std::wstring err = (app.mode == Mode::Install)
-            ? app.runInstallWork(fs::path(app.installDir), true, true, false, selfPath.wstring())
+            ? app.runInstallWork(fs::path(app.installDir), mkDesktop, true, keepAutostart, selfPath.wstring())
             : app.runUninstallWork(fs::path(app.installDir), false);
         if (app.mode == Mode::Uninstall && err.empty()) app.scheduleSelfDelete();
         ::CoUninitialize();

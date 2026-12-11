@@ -223,6 +223,8 @@ pub mod ffi {
         reduce_transparency: bool,
         auto_tag_enabled: bool,
         update_check_auto: bool,
+        update_mode: String,
+        last_update_check: String,
         export_fonts: bool,
         last_pack_at: String,
         detail_panel_width: u32,
@@ -269,6 +271,23 @@ pub mod ffi {
         url: String,
         notes: String,
         published_at: String,
+        source: String,
+        setup_url: String,
+        setup_name: String,
+        sha256: String,
+        setup_asset_id: u64,
+        can_auto_install: bool,
+        install_kind: String,
+        auto_install_blocked: String,
+    }
+
+    #[derive(Default)]
+    struct UpdateProgressDto {
+        phase: String,
+        received: u64,
+        total: u64,
+        percent: u32,
+        error: String,
     }
 
     #[derive(Default)]
@@ -487,6 +506,20 @@ pub mod ffi {
         fn set_import_mode(core: &FontManagerCore, mode: &str) -> Result<()>;
         fn poll_watcher_dirty(core: &FontManagerCore) -> bool;
         fn check_for_update(force: bool) -> Result<UpdateInfoDto>;
+        fn get_update_progress() -> UpdateProgressDto;
+        fn download_update_setup(
+            url: &str,
+            name: &str,
+            sha256: &str,
+            asset_id: u64,
+        ) -> Result<String>;
+        fn install_update_setup(
+            path: &str,
+            sha256: &str,
+            want_version: &str,
+            relaunch: bool,
+        ) -> Result<()>;
+        fn launch_manual_update_setup(path: &str, sha256: &str) -> Result<()>;
 
         // Phase 3: Export / Pack & Design App Integration
         fn export_family_zip(
@@ -645,6 +678,16 @@ pub mod ffi {
 fn create_core() -> Box<FontManagerCore> { Box::new(FontManagerCore::new()) }
 fn app_version() -> String { env!("CARGO_PKG_VERSION").to_string() }
 fn check_for_update(force: bool) -> Result<ffi::UpdateInfoDto, String> { FontManagerCore::check_for_update(force) }
+fn get_update_progress() -> ffi::UpdateProgressDto { FontManagerCore::get_update_progress() }
+fn download_update_setup(url: &str, name: &str, sha256: &str, asset_id: u64) -> Result<String, String> {
+    FontManagerCore::download_update_setup(url, name, sha256, asset_id)
+}
+fn install_update_setup(path: &str, sha256: &str, want_version: &str, relaunch: bool) -> Result<(), String> {
+    FontManagerCore::install_update_setup(path, sha256, want_version, relaunch)
+}
+fn launch_manual_update_setup(path: &str, sha256: &str) -> Result<(), String> {
+    FontManagerCore::launch_manual_update_setup(path, sha256)
+}
 fn running_design_apps() -> ffi::RunningAppsDto { FontManagerCore::running_design_apps() }
 fn translate_key(locale: &str, key: &str) -> String { i18n::translate(locale, key) }
 fn locale_bundle_json(locale: &str) -> String { i18n::locale_json(locale) }

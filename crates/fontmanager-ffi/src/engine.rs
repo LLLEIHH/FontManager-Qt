@@ -4,7 +4,8 @@ use crate::ffi::{
     ApiStatusDto, ApplyReportDto, DuplicateFileDto, DuplicateGroupDto, FaceSummaryDto,
     FamilyDetailMetaDto, FamilyRowDto, FilterQueryDto, ImportReportDto, LibraryStatsDto,
     OnlineFamilyDto, RasterImageDto, RunningAppsDto, SettingsDto, SnapshotSummaryDto,
-    SystemDedupeReportDto, TagCountDto, TrashEntryDto, UpdateInfoDto, VariationAxisDto,
+    SystemDedupeReportDto, TagCountDto, TrashEntryDto, UpdateInfoDto, UpdateProgressDto,
+    VariationAxisDto,
 };
 use crate::http_api::{ApiStatus, LocalHttpApi};
 use crate::i18n;
@@ -25,7 +26,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 #[cfg(not(windows))]
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
@@ -1045,7 +1046,10 @@ impl FontManagerCore {
             quickbar_hotkey_opens: pb("quickbarHotkeyOpens", true), text_render_mode: ps("textRenderMode", "freetype"),
             frame_glow: ps("frameGlowMain", "subtle"), frame_glow_quick: ps("frameGlowQuick", "subtle"),
             reduce_transparency: ps("transparencyPref", "") == "reduced", auto_tag_enabled: pb("autoTagEnabled", true),
-            update_check_auto: pb("updateCheck", true), export_fonts: pb("exportFonts", false),
+            update_check_auto: pb("updateCheck", true),
+            update_mode: match ps("updateMode", "manual").as_str() { "auto" => "auto".into(), _ => "manual".into() },
+            last_update_check: ps("lastUpdateCheck", ""),
+            export_fonts: pb("exportFonts", false),
             last_pack_at: ps("lastExportPackAt", ""), detail_panel_width: pu("panelWidth", 280, 680, 348),
             sidebar_width: pu("sidebarWidth", 176, 420, 236), autostart: parity::get_autostart(), import_mode,
         }
@@ -1087,7 +1091,91 @@ impl FontManagerCore {
 
     pub fn check_for_update(force: bool) -> Result<UpdateInfoDto, String> {
         let i = Self::block_on_rt(update::check(force))??;
-        Ok(UpdateInfoDto { current: i.current, latest: i.latest, has_update: i.has_update, url: i.url, notes: i.notes, published_at: i.published_at })
+        Ok(UpdateInfoDto {
+            current: i.current,
+            latest: i.latest,
+            has_update: i.has_update,
+            url: i.url,
+            notes: i.notes,
+            published_at: i.published_at,
+            source: i.source,
+            setup_url: i.setup_url,
+            setup_name: i.setup_name,
+            sha256: i.sha256,
+            setup_asset_id: i.setup_asset_id,
+            can_auto_install: i.can_auto_install,
+            install_kind: i.install_kind,
+            auto_install_blocked: i.auto_install_blocked,
+        })
+    }
+
+    pub fn get_update_progress() -> UpdateProgressDto {
+        let state = update_progress_store().lock().unwrap_or_else(|e| e.into_inner());
+        UpdateProgressDto {
+            phase: state.phase.clone(),
+            received: state.received,
+            total: state.total,
+            percent: state.percent,
+            error: state.error.clone(),
+        }
+    }
+
+    pub fn download_update_setup(
+        url: &str,
+        name: &str,
+        sha256: &str,
+        asset_id: u64,
+    ) -> Result<String, String> {
+        {
+            let mut st = update_progress_store().lock().unwrap_or_else(|e| e.into_inner());
+            st.phase = "download".into();
+            st.received = 0;
+            st.total = 0;
+            st.percent = 0;
+            st.error.clear();
+        }
+        let sink = UpdateProgressSink;
+        match update::download_setup(&sink, url, name, sha256, asset_id) {
+            Ok(path) => {
+                let mut st = update_progress_store().lock().unwrap_or_else(|e| e.into_inner());
+                st.phase = "ready".into();
+                st.percent = 100;
+                st.error.clear();
+                Ok(path)
+            }
+            Err(e) => {
+                let mut st = update_progress_store().lock().unwrap_or_else(|e| e.into_inner());
+                st.phase = "error".into();
+                st.error = e.clone();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn install_update_setup(
+        path: &str,
+        sha256: &str,
+        want_version: &str,
+        relaunch: bool,
+    ) -> Result<(), String> {
+        {
+            let mut st = update_progress_store().lock().unwrap_or_else(|e| e.into_inner());
+            st.phase = "installing".into();
+            st.error.clear();
+        }
+        match update::spawn_silent_install(path, sha256, want_version, relaunch) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let mut st = update_progress_store().lock().unwrap_or_else(|e| e.into_inner());
+                st.phase = "error".into();
+                st.error = e.clone();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn launch_manual_update_setup(path: &str, sha256: &str) -> Result<(), String> {
+        update::launch_manual_setup(path, sha256)
     }
 
     pub fn set_import_mode(&self, mode: &str) -> Result<(), String> {
@@ -1311,6 +1399,53 @@ fn dedupe_report_to_dto(r: scanner::DedupeReport) -> SystemDedupeReportDto {
     }
 }
 
+#[derive(Default)]
+struct UpdateProgressState {
+    phase: String,
+    received: u64,
+    total: u64,
+    percent: u32,
+    error: String,
+}
+
+fn update_progress_store() -> &'static Mutex<UpdateProgressState> {
+    static STORE: OnceLock<Mutex<UpdateProgressState>> = OnceLock::new();
+    STORE.get_or_init(|| {
+        Mutex::new(UpdateProgressState {
+            phase: "idle".into(),
+            ..Default::default()
+        })
+    })
+}
+
+struct UpdateProgressSink;
+
+impl EventSink for UpdateProgressSink {
+    fn emit_json(&self, event: &str, payload: serde_json::Value) {
+        if event != update::PROGRESS_EVENT {
+            return;
+        }
+        let mut st = update_progress_store().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = payload.get("phase").and_then(|v| v.as_str()) {
+            st.phase = p.to_string();
+        }
+        if let Some(r) = payload.get("received").and_then(|v| v.as_u64()) {
+            st.received = r;
+        }
+        if let Some(t) = payload.get("total").and_then(|v| v.as_u64()) {
+            st.total = t;
+        }
+        if let Some(pct) = payload.get("percent").and_then(|v| v.as_u64()) {
+            st.percent = (pct.min(100)) as u32;
+        }
+        if let Some(err) = payload.get("error").and_then(|v| v.as_str()) {
+            st.error = err.to_string();
+        } else {
+            st.error.clear();
+        }
+    }
+}
+
 fn api_status_to_dto(s: ApiStatus) -> ApiStatusDto {
     ApiStatusDto { enabled: s.enabled, running: s.running, port: s.port, requested_port: s.requested_port, token: s.token, base_url: s.base_url, api_json_path: s.api_json_path, dangerous: s.dangerous }
 }
@@ -1391,7 +1526,7 @@ mod tests {
         st.auto_activate_imports = true; st.watch_enabled = false; st.online_fonts_enabled = true;
         let core = FontManagerCore::new_for_test(st);
         let s = core.get_settings();
-        assert!(s.auto_activate_imports && s.online_fonts_enabled && s.import_mode == "copy");
+        assert!(s.auto_activate_imports && s.online_fonts_enabled && s.import_mode == "copy" && s.update_mode == "manual");
         assert!(!core.poll_watcher_dirty());
         DirtyFlagSink(Arc::clone(&core.watcher_dirty)).emit_json("fonts:changed", serde_json::Value::Null);
         assert!(core.poll_watcher_dirty());

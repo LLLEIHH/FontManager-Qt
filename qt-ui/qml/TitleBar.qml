@@ -13,6 +13,7 @@ Rectangle {
 
     signal openQuickBar()
     signal openSettings()
+    signal openUpdateSettings()
 
     implicitHeight: Theme.dp(36)
     color: Theme.sidebarBg
@@ -153,6 +154,50 @@ Rectangle {
             RowLayout {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: Theme.dp(2)
+
+                Rectangle {
+                    id: updPill
+                    visible: Backend.updateAvailable || Backend.updatePhase === "downloading" || Backend.updatePhase === "verifying" || Backend.updatePhase === "installing"
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.rightMargin: Theme.dp(4)
+                    implicitHeight: Theme.dp(22)
+                    implicitWidth: updRow.implicitWidth + Theme.dp(14)
+                    radius: Theme.dp(11)
+                    color: updMa.containsMouse ? Theme.e3 : Theme.e2
+                    border.width: Theme.hairline()
+                    border.color: Backend.updatePhase === "ready" ? Theme.activeGreen : Theme.borderHover
+
+                    RowLayout {
+                        id: updRow
+                        anchors.centerIn: parent
+                        spacing: Theme.dp(5)
+                        Rectangle {
+                            width: Theme.dp(6); height: Theme.dp(6); radius: Theme.dp(3)
+                            color: Backend.updatePhase === "ready" ? Theme.activeGreen : Theme.accent
+                        }
+                        Text {
+                            text: Backend.updatePhase === "installing" ? "正在更新…"
+                                : Backend.updatePhase === "verifying" ? "校验更新…"
+                                : Backend.updatePhase === "downloading" ? ("下载更新 " + Backend.updateProgressPercent + "%")
+                                : Backend.updatePhase === "ready" ? ("v" + Backend.latestVersion + " 已就绪")
+                                : ("新版本 v" + Backend.latestVersion)
+                            color: Theme.textPrimary
+                            font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.Medium
+                        }
+                    }
+                    MouseArea {
+                        id: updMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: tb.openUpdateSettings()
+                    }
+                    ToolTip.visible: updMa.containsMouse
+                    ToolTip.delay: 350
+                    ToolTip.text: Backend.updateAutoSilentPending
+                        ? ("新版本 v" + Backend.latestVersion + " 已下载就绪，点击打开更新设置或立即重启安装（退出时也会自动静默更新）")
+                        : ("点击查看 v" + Backend.latestVersion + " 更新详情")
+                }
 
                 ActionBtn {
                     iconName: "refresh-cw"
