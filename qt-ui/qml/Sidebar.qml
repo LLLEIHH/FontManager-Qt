@@ -31,7 +31,7 @@ Rectangle {
     UiResizeHandle {
         targetPanel: root; hostWindow: root.hostWindow; leftEdge: false
         minDp: 176; maxDp: 420; defaultDp: 236; maxWinRatio: 0.42
-        tipText: "拖动调整左侧栏宽度（双击恢复默认）"
+        tipText: Theme.t("qt.side.resizeTip", "拖动调整左侧栏宽度（双击恢复默认）")
         onResizeStarted: root.resizeStarted()
         onResizeChanged: function(w) { root.resizeChanged(w) }
         onResizeCommitted: function(w) { root.resizeCommitted(w) }
@@ -122,38 +122,38 @@ Rectangle {
                 width: sideFlick.width - Theme.dp(18); x: Theme.dp(9); y: Theme.dp(6); spacing: Theme.dp(3)
 
                 // Browse Section
-                SecHdr { title: "浏览"; expanded: root.browseOpen; topGap: false; onToggle: root.browseOpen = !root.browseOpen }
+                SecHdr { title: Theme.t("side.browse", "浏览"); expanded: root.browseOpen; topGap: false; onToggle: root.browseOpen = !root.browseOpen }
                 ColumnLayout {
                     visible: root.browseOpen; Layout.fillWidth: true; spacing: Theme.dp(2)
-                    NavItem { iconName: "library"; label: "字体库"; modeValue: "all"; badgeCount: Backend.totalFamilies }
-                    NavItem { iconName: "star"; label: "已收藏"; modeValue: "favorites"; badgeCount: Backend.favoriteFamilies }
-                    NavItem { iconName: "history"; label: "最近导入"; modeValue: "lastImported"; badgeCount: Backend.lastImportedFamilies }
-                    NavItem { iconName: "power"; label: "已启用"; modeValue: "active"; badgeCount: Backend.activeFamilies }
-                    NavItem { iconName: "clock"; label: "启用至关闭"; modeValue: "session"; badgeCount: Backend.sessionFamilies }
-                    NavItem { iconName: "power-off"; label: "已停用"; modeValue: "deactivated"; badgeCount: Backend.deactivatedFamilies }
-                    NavItem { iconName: "monitor"; label: "系统字体"; modeValue: "system"; badgeCount: Backend.systemFamilies }
-                    NavItem { iconName: "sliders"; label: "可变字体"; modeValue: "variable"; badgeCount: Backend.variableFamilies }
+                    NavItem { iconName: "library"; label: Theme.t("side.library", "字体库"); modeValue: "all"; badgeCount: Backend.totalFamilies }
+                    NavItem { iconName: "star"; label: Theme.t("side.favorites", "收藏"); modeValue: "favorites"; badgeCount: Backend.favoriteFamilies }
+                    NavItem { iconName: "history"; label: Theme.t("side.lastImported", "最近导入"); modeValue: "lastImported"; badgeCount: Backend.lastImportedFamilies }
+                    NavItem { iconName: "power"; label: Theme.t("side.activated", "已启用"); modeValue: "active"; badgeCount: Backend.activeFamilies }
+                    NavItem { iconName: "clock"; label: Theme.t("side.activatedUntilClose", "启用至关闭"); modeValue: "session"; badgeCount: Backend.sessionFamilies }
+                    NavItem { iconName: "power-off"; label: Theme.t("side.deactivated", "已停用"); modeValue: "deactivated"; badgeCount: Backend.deactivatedFamilies }
+                    NavItem { iconName: "monitor"; label: Theme.t("side.system", "系统字体"); modeValue: "system"; badgeCount: Backend.systemFamilies }
+                    NavItem { iconName: "sliders"; label: Theme.t("qt.side.variable", "可变字体"); modeValue: "variable"; badgeCount: Backend.variableFamilies }
                 }
 
                 // Snapshots Section
                 SecHdr {
-                    title: "快照 (" + Backend.snapshotList.length + "/5)"; expanded: root.snapOpen; onToggle: root.snapOpen = !root.snapOpen
+                    title: Theme.t("side.snapshots", "快照") + " (" + Backend.snapshotList.length + "/5)"; expanded: root.snapOpen; onToggle: root.snapOpen = !root.snapOpen
                     UiBtn {
-                        iconName: "file-up"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: "导入快照 (.S-FontManager)"
+                        iconName: "file-up"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: Theme.t("side.importSnapshots", "导入快照")
                         onClicked: {
-                            var src = WinHelper.pickOpenFile(root.hostWindow, "导入快照 (.S-FontManager)", "FontManager Snapshot (*.S-FontManager;*.json)", "*.S-FontManager;*.json")
+                            var src = WinHelper.pickOpenFile(root.hostWindow, Theme.t("side.importSnapshots", "导入快照"), "FontManager Snapshot (*.S-FontManager;*.json)", "*.S-FontManager;*.json")
                             if (src) Backend.importSnapshotFile(src, "none")
                         }
                     }
                     UiBtn {
-                        visible: Backend.snapshotList.length < 5; iconName: "plus"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: "新建快照"
+                        visible: Backend.snapshotList.length < 5; iconName: "plus"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: Theme.t("side.newSnapshot", "新建快照")
                         onClicked: { root.snapOpen = true; root.newSnapOpen = !root.newSnapOpen; if (root.newSnapOpen) snapAddBox.focusInput() }
                     }
                 }
                 ColumnLayout {
                     visible: root.snapOpen; Layout.fillWidth: true; spacing: Theme.dp(2)
                     InlineAddBox {
-                        id: snapAddBox; visible: root.newSnapOpen; iconName: "camera"; placeholder: "快照名回车保存..."
+                        id: snapAddBox; visible: root.newSnapOpen; iconName: "camera"; placeholder: Theme.t("side.snapshotPlaceholder", "快照名称")
                         onSubmitted: function(v) { Backend.createSnapshot(v); root.newSnapOpen = false }
                         onCanceled: root.newSnapOpen = false
                     }
@@ -184,20 +184,20 @@ Rectangle {
 
                 // Collections Section
                 SecHdr {
-                    title: "分组 (" + Backend.collectionList.length + ")"; expanded: root.colOpen; onToggle: root.colOpen = !root.colOpen
+                    title: Theme.t("side.collections", "分组") + " (" + Backend.collectionList.length + ")"; expanded: root.colOpen; onToggle: root.colOpen = !root.colOpen
                     UiBtn {
-                        iconName: "plus"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: "新建分组"
+                        iconName: "plus"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: Theme.t("side.newCollection", "新建分组")
                         onClicked: { root.colOpen = true; root.newColOpen = !root.newColOpen; if (root.newColOpen) colAddBox.focusInput() }
                     }
                 }
                 ColumnLayout {
                     visible: root.colOpen; Layout.fillWidth: true; spacing: Theme.dp(2)
                     InlineAddBox {
-                        id: colAddBox; visible: root.newColOpen; iconName: "folder-open"; placeholder: "输入分组名回车..."
+                        id: colAddBox; visible: root.newColOpen; iconName: "folder-open"; placeholder: Theme.t("side.collectionPlaceholder", "分组名称…")
                         onSubmitted: function(v) { Backend.createCollection(v, Backend.selectedFamilies); root.newColOpen = false }
                         onCanceled: root.newColOpen = false
                     }
-                    FilterBox { visible: Backend.collectionList.length > 5; placeholder: "过滤分组..."; value: root.colFilter; onEdited: function(t) { root.colFilter = t } }
+                    FilterBox { visible: Backend.collectionList.length > 5; placeholder: Theme.t("side.collectionSearch", "搜索分组…"); value: root.colFilter; onEdited: function(t) { root.colFilter = t } }
                     Repeater {
                         model: Backend.collectionList
                         delegate: Rectangle {
@@ -225,20 +225,20 @@ Rectangle {
 
                 // Tags Section
                 SecHdr {
-                    title: "标签 (" + Backend.tagList.length + ")"; expanded: root.tagOpen; onToggle: root.tagOpen = !root.tagOpen
+                    title: Theme.t("side.tags", "标签") + " (" + Backend.tagList.length + ")"; expanded: root.tagOpen; onToggle: root.tagOpen = !root.tagOpen
                     UiBtn {
-                        iconName: "plus"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: "新建标签组"
+                        iconName: "plus"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: Theme.t("tag.newGroup", "新建分组")
                         onClicked: { root.tagOpen = true; root.newTagGroupOpen = !root.newTagGroupOpen; if (root.newTagGroupOpen) tgAddBox.focusInput() }
                     }
                 }
                 ColumnLayout {
                     visible: root.tagOpen; Layout.fillWidth: true; spacing: Theme.dp(2)
                     InlineAddBox {
-                        id: tgAddBox; visible: root.newTagGroupOpen; iconName: "tag"; placeholder: "标签分组名回车..."
+                        id: tgAddBox; visible: root.newTagGroupOpen; iconName: "tag"; placeholder: Theme.t("tag.newGroupPlaceholder", "新分组名，回车建立")
                         onSubmitted: function(v) { Backend.createTagGroup(v, "blue"); root.newTagGroupOpen = false }
                         onCanceled: root.newTagGroupOpen = false
                     }
-                    FilterBox { visible: Backend.tagList.length > 6; placeholder: "过滤标签（右键改色）..."; value: root.tagFilter; onEdited: function(t) { root.tagFilter = t } }
+                    FilterBox { visible: Backend.tagList.length > 6; placeholder: Theme.t("tag.filterPlaceholder", "过滤标签…"); value: root.tagFilter; onEdited: function(t) { root.tagFilter = t } }
                     Repeater {
                         model: Backend.tagList
                         delegate: Rectangle {
@@ -271,17 +271,20 @@ Rectangle {
         Rectangle { Layout.fillWidth: true; implicitHeight: Theme.hairline(); color: Theme.border }
         ColumnLayout {
             Layout.fillWidth: true; Layout.margins: Theme.dp(8); spacing: Theme.dp(2)
-            NavItem { iconName: "globe"; label: "在线字体"; modeValue: "online" }
-            NavItem { iconName: "trash-2"; label: "回收站"; modeValue: "trash"; badgeCount: Backend.trashCount }
-            NavItem { iconName: "info"; label: "关于"; modeValue: "about" }
+            NavItem { iconName: "globe"; label: Theme.t("side.online", "在线"); modeValue: "online" }
+            NavItem { iconName: "trash-2"; label: Theme.t("side.trash", "回收站"); modeValue: "trash"; badgeCount: Backend.trashCount }
+            NavItem { iconName: "info"; label: Theme.t("side.about", "关于"); modeValue: "about" }
             RowLayout {
                 Layout.fillWidth: true; Layout.topMargin: Theme.dp(4); spacing: Theme.dp(4)
                 Repeater {
-                    model: [
-                        { act: "duplicates", ico: "layers", tip: "重复字体检测与清理 (Ctrl+Shift+D)" },
-                        { act: "shortcuts", ico: "keyboard", tip: "快捷键说明 (F1)" },
-                        { act: "settings", ico: "settings", tip: "偏好设置 (Ctrl+,)" }
-                    ]
+                    model: {
+                        var _r = Theme.localeRev
+                        return [
+                            { act: "duplicates", ico: "layers", tip: Theme.t("qt.side.dupTip", "重复字体检测与清理 (Ctrl+Shift+D)") },
+                            { act: "shortcuts", ico: "keyboard", tip: Theme.t("qt.side.scTip", "快捷键说明 (F1)") },
+                            { act: "settings", ico: "settings", tip: Theme.t("qt.tb.settings", "设置 (Ctrl+,)") }
+                        ]
+                    }
                     delegate: UiBtn {
                         required property var modelData
                         Layout.fillWidth: true; btnHeight: 28; hPad: 0; iconSize: 14

@@ -8,7 +8,7 @@ Rectangle {
     color: standalone ? "transparent" : (Theme.dark ? "#a808080a" : "#a8f4f4f6")
 
     property bool standalone: false
-    property string sampleText: "永和九年 FontManager"
+    property string sampleText: Theme.t("qt.sample.default", "永和九年 FontManager 0123")
     signal closeRequested()
     signal openDetail(string familyName)
     signal dragRequested()
@@ -42,7 +42,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true; spacing: Theme.dp(8)
                 Text {
-                    text: qbOverlay.standalone ? ("速览选字 (" + Backend.quickbarHotkey + ")") : "速览选字"
+                    text: qbOverlay.standalone ? (Theme.t("qt.qb.title", "速览选字") + " (" + Backend.quickbarHotkey + ")") : Theme.t("qt.qb.title", "速览选字")
                     color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(qbOverlay.standalone ? 13 : 14); font.weight: Font.DemiBold
                     MouseArea { visible: qbOverlay.standalone; anchors.fill: parent; onPressed: qbOverlay.dragRequested() }
                 }
@@ -57,7 +57,7 @@ Rectangle {
                         Connections { target: Backend; function onFilterChanged() { if (qbInput.text !== Backend.searchQuery) qbInput.text = Backend.searchQuery } }
                         Text {
                             visible: !qbInput.text; anchors.verticalCenter: parent.verticalCenter
-                            text: qbOverlay.standalone ? "搜索字体 · 单击复制名 · 右侧直达 PS / AI / CDR..." : "快速搜索字族，一键套用到 PS / AI / CorelDRAW 或复制名..."
+                            text: Theme.t("qt.qb.placeholder", "快速搜索字族，单击复制名或右侧一键套用到 PS / AI / CDR...")
                             color: Theme.textTertiary; font: qbInput.font
                         }
                     }
@@ -90,7 +90,7 @@ Rectangle {
                     color: qbRowMa.containsMouse ? Theme.e2 : Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
                     MouseArea {
                         id: qbRowMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: Backend.copyText(model.displayName, "已复制字族名：" + model.displayName)
+                        onClicked: Backend.copyText(model.displayName, Theme.t("toast.copied", "已复制{what}", { what: " " + model.displayName }))
                         onDoubleClicked: { qbOverlay.closeRequested(); qbOverlay.openDetail(model.familyName) }
                     }
                     RowLayout {
@@ -98,7 +98,7 @@ Rectangle {
                         ColumnLayout {
                             Layout.preferredWidth: Theme.dp(qbOverlay.standalone ? 145 : 150); spacing: 0
                             Text { text: model.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
-                            Text { text: (model.anyActive ? "● 已启用" : "○ 未启用") + " · " + model.faceCount + " 样式"; color: model.anyActive ? Theme.activeGreen : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                            Text { text: (model.anyActive ? ("● " + Theme.t("detail.active", "已启用")) : ("○ " + Theme.t("detail.inactive", "已停用"))) + " · " + Theme.t("card.stylesCount_other", "{count} 种样式", { count: model.faceCount }); color: model.anyActive ? Theme.activeGreen : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
                         }
                         FontPreview {
                             Layout.fillWidth: true; Layout.fillHeight: true; faceId: model.primaryFaceId

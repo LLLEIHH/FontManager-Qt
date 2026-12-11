@@ -131,6 +131,15 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("WinHelper"), &windowHelper);
     engine.rootContext()->setContextProperty(QStringLiteral("TrayManager"), &trayManager);
 
+    if (QObject *themeObj = engine.singletonInstance<QObject *>(QStringLiteral("FontManager"), QStringLiteral("Theme"))) {
+        auto syncThemeLocale = [themeObj, &backend]() {
+            themeObj->setProperty("localeMap", backend.localeStrings());
+            themeObj->setProperty("localeRev", backend.localeRev());
+        };
+        syncThemeLocale();
+        QObject::connect(&backend, &zfm::FontBackend::localeChanged, themeObj, syncThemeLocale);
+    }
+
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() {
         appendLogLine(QStringLiteral("[FATAL] QQmlApplicationEngine::objectCreationFailed"));
         QCoreApplication::exit(-1);

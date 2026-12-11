@@ -39,6 +39,7 @@ class FontBackend : public QObject {
     Q_PROPERTY(QString themePref READ themePref WRITE setThemePref NOTIFY themePrefChanged)
     Q_PROPERTY(QString locale READ locale WRITE setLocale NOTIFY localeChanged)
     Q_PROPERTY(int localeRev READ localeRev NOTIFY localeChanged)
+    Q_PROPERTY(QVariantMap localeStrings READ localeStrings NOTIFY localeChanged)
     Q_PROPERTY(QVariantList availableLocales READ availableLocales CONSTANT)
 
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY filterChanged)
@@ -184,6 +185,7 @@ public:
     QString themePref() const { return m_themePref; }              void setThemePref(const QString &theme);
     QString locale() const { return m_locale; }                    void setLocale(const QString &code);
     int localeRev() const { return m_localeRev; }
+    QVariantMap localeStrings() const { return m_localeStrings; }
     QVariantList availableLocales() const { return m_availableLocales; }
 
     QString searchQuery() const { return m_searchQuery; }          void setSearchQuery(const QString &q);

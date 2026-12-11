@@ -176,11 +176,11 @@ Rectangle {
                             color: Backend.updatePhase === "ready" ? Theme.activeGreen : Theme.accent
                         }
                         Text {
-                            text: Backend.updatePhase === "installing" ? "正在更新…"
-                                : Backend.updatePhase === "verifying" ? "校验更新…"
-                                : Backend.updatePhase === "downloading" ? ("下载更新 " + Backend.updateProgressPercent + "%")
-                                : Backend.updatePhase === "ready" ? ("v" + Backend.latestVersion + " 已就绪")
-                                : ("新版本 v" + Backend.latestVersion)
+                            text: Backend.updatePhase === "installing" ? Theme.t("qt.update.pillInstalling", "正在更新…")
+                                : Backend.updatePhase === "verifying" ? Theme.t("qt.update.pillVerifying", "校验更新…")
+                                : Backend.updatePhase === "downloading" ? Theme.t("qt.update.pillDownloading", "下载更新 {percent}%", { percent: Backend.updateProgressPercent })
+                                : Backend.updatePhase === "ready" ? Theme.t("qt.update.pillReady", "v{version} 已就绪", { version: Backend.latestVersion })
+                                : Theme.t("qt.update.pillAvailable", "新版本 v{version}", { version: Backend.latestVersion })
                             color: Theme.textPrimary
                             font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.Medium
                         }
@@ -195,33 +195,33 @@ Rectangle {
                     ToolTip.visible: updMa.containsMouse
                     ToolTip.delay: 350
                     ToolTip.text: Backend.updateAutoSilentPending
-                        ? ("新版本 v" + Backend.latestVersion + " 已下载就绪，点击打开更新设置或立即重启安装（退出时也会自动静默更新）")
-                        : ("点击查看 v" + Backend.latestVersion + " 更新详情")
+                        ? Theme.t("qt.update.pillTipReady", "新版本 v{version} 已下载就绪，点击打开更新设置或立即重启安装（退出时也会自动静默更新）", { version: Backend.latestVersion })
+                        : Theme.t("qt.update.pillTipInfo", "点击查看 v{version} 更新详情", { version: Backend.latestVersion })
                 }
 
                 ActionBtn {
                     iconName: "refresh-cw"
-                    tip: Backend.scanning ? "正在扫描字体库..." : "重新扫描字体库 (F5)"
+                    tip: Backend.scanning ? Theme.t("qt.tb.scanning", "正在扫描字体库...") : Theme.t("qt.tb.rescan", "重新扫描字体库 (F5)")
                     enabledBtn: !Backend.scanning
                     spinning: Backend.scanning
                     onClicked: Backend.startScan()
                 }
                 ActionBtn {
                     iconName: "import-folder"
-                    tip: "导入字体文件夹"
+                    tip: Theme.t("qt.tb.importFolder", "导入字体文件夹")
                     onClicked: {
-                        var dir = WinHelper.pickDirectory(tb.hostWindow, "选择要导入的字体文件夹")
+                        var dir = WinHelper.pickDirectory(tb.hostWindow, Theme.t("qt.tb.importFolder", "导入字体文件夹"))
                         if (dir) Backend.importDroppedUrls(["file:///" + dir.replace(/\\/g, "/")], Backend.importMode)
                     }
                 }
                 ActionBtn {
                     iconName: "panel-top"
-                    tip: "速览选字 (" + Backend.quickbarHotkey + ")"
+                    tip: Theme.t("qt.tb.quickbar", "速览选字 ({hotkey})", { hotkey: Backend.quickbarHotkey })
                     onClicked: tb.openQuickBar()
                 }
                 ActionBtn {
                     iconName: "settings"
-                    tip: "设置 (Ctrl+,)"
+                    tip: Theme.t("qt.tb.settings", "设置 (Ctrl+,)")
                     onClicked: tb.openSettings()
                 }
             }
@@ -238,20 +238,20 @@ Rectangle {
             WinCtrlBtn {
                 iconName: "minus"
                 iconSize: 13
-                tip: "最小化"
+                tip: Theme.t("titlebar.minimize", "最小化")
                 onClicked: WinHelper.minimizeWindow(tb.hostWindow)
             }
             WinCtrlBtn {
                 iconName: tb.isMaximized ? "restore" : "square"
                 iconSize: 11
-                tip: tb.isMaximized ? "还原窗口" : "最大化"
+                tip: tb.isMaximized ? Theme.t("qt.tb.restore", "还原窗口") : Theme.t("titlebar.maximize", "最大化")
                 onClicked: WinHelper.toggleMaximize(tb.hostWindow)
             }
             WinCtrlBtn {
                 iconName: "x"
                 iconSize: 13
                 isClose: true
-                tip: Backend.closeToTray ? "最小化到托盘" : "关闭"
+                tip: Backend.closeToTray ? Theme.t("qt.tb.minToTray", "最小化到托盘") : Theme.t("titlebar.close", "关闭")
                 onClicked: if (tb.hostWindow) tb.hostWindow.close()
             }
         }

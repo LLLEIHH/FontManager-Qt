@@ -7,7 +7,7 @@ Rectangle {
     id: overlay
     color: Theme.dark ? "#d908080a" : "#d9f4f4f6"
 
-    property string sampleText: "永和九年，岁在癸丑 FontManager 4K 0123"
+    property string sampleText: Theme.t("qt.sample.default", "永和九年 FontManager 0123")
     property int previewSize: 38
     signal closeRequested()
     signal openDetail(string familyName)
@@ -26,7 +26,7 @@ Rectangle {
 
             RowLayout {
                 Layout.fillWidth: true; spacing: Theme.dp(10)
-                Text { text: "多字族并排对比 (" + Backend.compareCount + "/6)"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
+                Text { text: Theme.t("qt.cmp.title", "多字族并排对比 ({count}/6)", { count: Backend.compareCount }); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
                 Rectangle {
                     Layout.fillWidth: true; height: Theme.ctlH; radius: Theme.radiusSm; color: Theme.e1
                     border.width: Theme.hairline(); border.color: cmpSample.activeFocus ? Theme.accent : Theme.border
@@ -38,13 +38,13 @@ Rectangle {
                 }
                 Text { text: overlay.previewSize + "px"; color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(36); horizontalAlignment: Text.AlignRight }
                 Slider { from: 14; to: 96; stepSize: 2; value: overlay.previewSize; implicitWidth: Theme.dp(110); onMoved: overlay.previewSize = Math.round(value) }
-                UiBtn { visible: Backend.compareCount > 0; label: "清空"; btnHeight: 26; hPad: 7; onClicked: Backend.clearCompare() }
+                UiBtn { visible: Backend.compareCount > 0; label: Theme.t("confirmDestructive.clear", "清除"); btnHeight: 26; hPad: 7; onClicked: Backend.clearCompare() }
                 UiBtn { iconName: "x"; btnHeight: 28; hPad: 0; iconSize: 13; onClicked: overlay.closeRequested() }
             }
 
             Item {
                 visible: Backend.compareCount === 0; Layout.fillWidth: true; Layout.fillHeight: true
-                Text { anchors.centerIn: parent; text: "尚未添加对比字族。在卡片或详情页点击「对比」即可加入（最多 6 个）"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13) }
+                Text { anchors.centerIn: parent; text: Theme.t("qt.cmp.empty", "尚未添加对比字族。在卡片或详情页点击「对比」即可加入（最多 6 个）"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13) }
             }
 
             ListView {
@@ -75,13 +75,13 @@ Rectangle {
                                 }
                             }
                             Item { Layout.fillWidth: true }
-                            Text { text: cmpRow.curFace ? (cmpRow.curFace.format.toUpperCase() + " · " + cmpRow.curFace.glyphCount + " 字形") : ""; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
+                            Text { text: cmpRow.curFace ? (cmpRow.curFace.format.toUpperCase() + " · " + cmpRow.curFace.glyphCount + " " + Theme.t("detail.glyphs", "字形")) : ""; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
                             Text {
-                                text: "复制名"; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
-                                MouseArea { anchors.fill: parent; anchors.margins: -Theme.dp(3); cursorShape: Qt.PointingHandCursor; onClicked: Backend.copyText(cmpRow.famName, "已复制字族名：" + cmpRow.famName) }
+                                text: Theme.t("qt.cmp.copyName", "复制名"); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
+                                MouseArea { anchors.fill: parent; anchors.margins: -Theme.dp(3); cursorShape: Qt.PointingHandCursor; onClicked: Backend.copyText(cmpRow.famName, Theme.t("toast.copied", "已复制{what}", { what: " " + cmpRow.famName })) }
                             }
                             Text {
-                                text: "移除"; color: Theme.expiryRed; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
+                                text: Theme.t("qt.cmp.remove", "移除"); color: Theme.expiryRed; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
                                 MouseArea { anchors.fill: parent; anchors.margins: -Theme.dp(3); cursorShape: Qt.PointingHandCursor; onClicked: Backend.toggleCompare(cmpRow.famName) }
                             }
                         }

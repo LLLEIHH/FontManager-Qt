@@ -13,26 +13,37 @@ Rectangle {
     property int currentIdx: 0
     property var filteredItems: []
 
-    readonly property var allCommands: [
-        { cmdId: "view:grid", title: "切换到卡片网格视图", hint: "1", category: "视图" },
-        { cmdId: "view:list", title: "切换到紧凑列表视图", hint: "2", category: "视图" },
-        { cmdId: "view:specimen", title: "切换到 4K 样张墙", hint: "3", category: "视图" },
-        { cmdId: "nav:all", title: "浏览全部本地字体", hint: "", category: "导航" },
-        { cmdId: "nav:active", title: "仅看已启用字体", hint: "", category: "导航" },
-        { cmdId: "nav:favorites", title: "查看收藏字体", hint: "", category: "导航" },
-        { cmdId: "nav:variable", title: "筛选可变字体 (Variable)", hint: "", category: "导航" },
-        { cmdId: "nav:online", title: "浏览在线字体库 (Google Fonts)", hint: "", category: "导航" },
-        { cmdId: "nav:trash", title: "打开回收站", hint: "", category: "导航" },
-        { cmdId: "open:compare", title: "打开多字族并排对比", hint: "Ctrl+Shift+C", category: "工具" },
-        { cmdId: "open:duplicates", title: "字体重复检测与清理", hint: "Ctrl+Shift+D", category: "工具" },
-        { cmdId: "open:quickbar", title: "打开速览选字浮窗 (QuickBar)", hint: "Alt+`", category: "工具" },
-        { cmdId: "open:settings", title: "打开设置与字库管理", hint: "Ctrl+,", category: "设置" },
-        { cmdId: "open:shortcuts", title: "查看快捷键说明", hint: "?", category: "帮助" },
-        { cmdId: "action:rescan", title: "重新扫描本地字体库", hint: "F5", category: "字库" },
-        { cmdId: "action:theme", title: "切换深色 / 浅色外观", hint: "", category: "外观" },
-        { cmdId: "action:openLibrary", title: "在资源管理器中打开字体库目录", hint: "", category: "字库" },
-        { cmdId: "action:clearCache", title: "清理预览缓存并释放 GPU 显存", hint: "", category: "性能" }
-    ]
+    readonly property var allCommands: {
+        var _r = Theme.localeRev
+        var cView = Theme.t("qt.pal.catView", "视图")
+        var cNav = Theme.t("qt.pal.catNav", "导航")
+        var cTools = Theme.t("qt.pal.catTools", "工具")
+        var cSet = Theme.t("settings.title", "设置")
+        var cLib = Theme.t("side.library", "字体库")
+        var cApp = Theme.t("settings.appearance", "外观")
+        var cPerf = Theme.t("qt.pal.catPerf", "性能")
+        return [
+            { cmdId: "view:grid", title: Theme.t("palette.viewGrid", "以网格视图显示"), hint: "1", category: cView },
+            { cmdId: "view:list", title: Theme.t("palette.viewList", "以列表视图显示"), hint: "2", category: cView },
+            { cmdId: "view:specimen", title: Theme.t("palette.viewSpecimen", "以样张视图显示"), hint: "3", category: cView },
+            { cmdId: "nav:all", title: Theme.t("palette.goLibrary", "前往字体库"), hint: "", category: cNav },
+            { cmdId: "nav:active", title: Theme.t("palette.goActivated", "转到已启用"), hint: "", category: cNav },
+            { cmdId: "nav:favorites", title: Theme.t("palette.goFavorites", "前往收藏"), hint: "", category: cNav },
+            { cmdId: "nav:variable", title: Theme.t("qt.side.variable", "可变字体"), hint: "", category: cNav },
+            { cmdId: "nav:online", title: Theme.t("settings.online", "在线字体浏览器"), hint: "", category: cNav },
+            { cmdId: "nav:trash", title: Theme.t("palette.goTrash", "前往回收站"), hint: "", category: cNav },
+            { cmdId: "open:compare", title: Theme.t("qt.sc.compare", "打开多字族并排对比"), hint: "Ctrl+Shift+C", category: cTools },
+            { cmdId: "open:duplicates", title: Theme.t("qt.dup.title", "字体重复检测与清理"), hint: "Ctrl+Shift+D", category: cTools },
+            { cmdId: "open:quickbar", title: Theme.t("qt.sc.quickbar", "打开速览选字浮窗 (QuickBar)"), hint: "Alt+`", category: cTools },
+            { cmdId: "open:settings", title: Theme.t("palette.settings", "打开设置"), hint: "Ctrl+,", category: cSet },
+            { cmdId: "open:shortcuts", title: Theme.t("palette.shortcuts", "键盘快捷键"), hint: "F1", category: cTools },
+            { cmdId: "action:rescan", title: Theme.t("palette.rescan", "重新扫描字体文件夹"), hint: "F5", category: cLib },
+            { cmdId: "action:theme", title: Theme.t("qt.pal.toggleTheme", "切换深色 / 浅色外观"), hint: "", category: cApp },
+            { cmdId: "action:openLibrary", title: Theme.t("qt.pal.openLibDir", "在资源管理器中打开字体库目录"), hint: "", category: cLib },
+            { cmdId: "action:clearCache", title: Theme.t("qt.pal.clearCache", "清理预览缓存并释放 GPU 显存"), hint: "", category: cPerf }
+        ]
+    }
+    onAllCommandsChanged: rebuildFiltered()
 
     function rebuildFiltered() {
         var q = query.trim().toLowerCase(), out = []
@@ -44,7 +55,7 @@ Rectangle {
         if (q.length >= 1) {
             var names = Backend.familyModel.allFilteredNames(), added = 0
             for (var j = 0; j < names.length && added < 10; ++j)
-                if (names[j].toLowerCase().indexOf(q) >= 0) { out.push({ cmdId: "family:open", title: names[j], hint: "打开详情", category: "字族", arg: names[j] }); added += 1 }
+                if (names[j].toLowerCase().indexOf(q) >= 0) { out.push({ cmdId: "family:open", title: names[j], hint: "", category: Theme.t("search.kind.family", "字体"), arg: names[j] }); added += 1 }
         }
         filteredItems = out; currentIdx = 0
     }
@@ -77,7 +88,7 @@ Rectangle {
                     Keys.onEnterPressed: palette.executeCurrent()
                     Keys.onDownPressed: if (palette.filteredItems.length > 0) palette.currentIdx = (palette.currentIdx + 1) % palette.filteredItems.length
                     Keys.onUpPressed: if (palette.filteredItems.length > 0) palette.currentIdx = (palette.currentIdx - 1 + palette.filteredItems.length) % palette.filteredItems.length
-                    Text { visible: !cmdInput.text; anchors.verticalCenter: parent.verticalCenter; text: "输入命令或字族名... (↑↓ 选择 · Enter 执行 · Esc 关闭)"; color: Theme.textTertiary; font: cmdInput.font }
+                    Text { visible: !cmdInput.text; anchors.verticalCenter: parent.verticalCenter; text: Theme.t("qt.pal.placeholder", "输入命令或字族名... (↑↓ 选择 · Enter 执行 · Esc 关闭)"); color: Theme.textTertiary; font: cmdInput.font }
                 }
                 Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.hairline(); color: Theme.border }
             }

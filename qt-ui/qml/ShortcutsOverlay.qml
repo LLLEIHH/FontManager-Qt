@@ -33,7 +33,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
-                    text: "快捷键一览"
+                    text: Theme.t("shortcuts.title", "快捷键")
                     color: Theme.textPrimary
                     font.family: Theme.fontUi
                     font.pixelSize: Theme.fs(15)
@@ -54,23 +54,25 @@ Rectangle {
             }
 
             Repeater {
-                model: ListModel {
-                    ListElement { keys: "Ctrl + K"; desc: "打开命令面板（快捷跳转 / 搜索字族）" }
-                    ListElement { keys: "Ctrl + Shift + C"; desc: "打开多字族并排对比" }
-                    ListElement { keys: "Ctrl + Shift + D"; desc: "打开字体重复检测与清理" }
-                    ListElement { keys: "Ctrl + Shift + Q"; desc: "打开速览选字浮窗 (QuickBar)" }
-                    ListElement { keys: "Alt + `"; desc: "全局跨软件呼出速览选字浮窗" }
-                    ListElement { keys: "Ctrl + ,"; desc: "打开设置与字库管理" }
-                    ListElement { keys: "Ctrl + A"; desc: "全选当前筛选结果" }
-                    ListElement { keys: "Ctrl + Click"; desc: "多选 / 取消勾选字族卡片" }
-                    ListElement { keys: "F5"; desc: "重新扫描本地字体库" }
-                    ListElement { keys: "F1"; desc: "显示 / 关闭快捷键说明" }
-                    ListElement { keys: "Esc"; desc: "关闭浮层 / 详情页 / 清空多选" }
+                model: {
+                    var _r = Theme.localeRev
+                    return [
+                        { keys: "Ctrl + K", desc: Theme.t("qt.sc.cmdPalette", "打开命令面板（快捷跳转 / 搜索字族）") },
+                        { keys: "Ctrl + Shift + C", desc: Theme.t("qt.sc.compare", "打开多字族并排对比") },
+                        { keys: "Ctrl + Shift + D", desc: Theme.t("qt.sc.duplicates", "打开字体重复检测与清理") },
+                        { keys: "Ctrl + Shift + Q", desc: Theme.t("qt.sc.quickbar", "打开速览选字浮窗 (QuickBar)") },
+                        { keys: "Alt + `", desc: Theme.t("qt.sc.globalQuickbar", "全局跨软件呼出速览选字浮窗") },
+                        { keys: "Ctrl + ,", desc: Theme.t("qt.sc.settings", "打开设置与字库管理") },
+                        { keys: "Ctrl + A", desc: Theme.t("qt.sc.selectAll", "全选当前筛选结果") },
+                        { keys: "Ctrl + Click", desc: Theme.t("qt.sc.multiSelect", "多选 / 取消勾选字族卡片") },
+                        { keys: "F5", desc: Theme.t("qt.sc.rescan", "重新扫描本地字体库") },
+                        { keys: "F1", desc: Theme.t("qt.sc.help", "显示 / 关闭快捷键说明") },
+                        { keys: "Esc", desc: Theme.t("qt.sc.esc", "关闭浮层 / 详情页 / 清空多选") }
+                    ]
                 }
                 delegate: RowLayout {
                     id: scRow
-                    required property string keys
-                    required property string desc
+                    required property var modelData
                     Layout.fillWidth: true
                     spacing: Theme.dp(10)
 
@@ -84,7 +86,7 @@ Rectangle {
                         border.color: Theme.border
                         Text {
                             anchors.centerIn: parent
-                            text: scRow.keys
+                            text: scRow.modelData.keys
                             color: Theme.textPrimary
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fs(10)
@@ -92,7 +94,7 @@ Rectangle {
                     }
 
                     Text {
-                        text: parent.desc
+                        text: scRow.modelData.desc
                         color: Theme.textSecondary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(11)

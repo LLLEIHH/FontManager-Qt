@@ -8,7 +8,7 @@ Window {
     color: "transparent"
     visible: false
 
-    property string sampleText: "永和九年 FontManager"
+    property string sampleText: Theme.t("qt.sample.default", "永和九年 FontManager 0123")
     signal closeRequested()
     signal openDetailInMain(string familyName)
 

@@ -66,12 +66,12 @@ Item {
         visible: Backend.familyModel.count === 0; anchors.centerIn: parent; spacing: Theme.dp(10)
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: Backend.scanning ? "正在扫描本地字体库..." : "当前筛选条件下没有匹配的字体"
+            text: Backend.scanning ? Theme.t("scan.finding", "正在查找你的字体…") : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
             color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); font.weight: Font.Medium
         }
         UiBtn {
             visible: !Backend.scanning && (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all")
-            anchors.horizontalCenter: parent.horizontalCenter; label: "清除全部筛选"; btnHeight: 30; accent: true
+            anchors.horizontalCenter: parent.horizontalCenter; label: Theme.t("empty.action.clearFilters", "清除筛选"); btnHeight: 30; accent: true
             onClicked: Backend.resetAllFilters()
         }
     }

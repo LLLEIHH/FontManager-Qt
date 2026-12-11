@@ -114,7 +114,7 @@ Rectangle {
                         return
                     }
                     if (fRow.showExtras) { card.copiedFaceId = fRow.faceData.id; copiedResetTimer.restart() }
-                    Backend.copyText(card.familyName + " " + fRow.faceData.style, "已复制字重名：" + card.familyName + " " + fRow.faceData.style)
+                    Backend.copyText(card.familyName + " " + fRow.faceData.style, Theme.t("toast.copied", "已复制{what}", { what: " " + card.familyName + " " + fRow.faceData.style }))
                 }
             }
             RowLayout {
@@ -126,7 +126,7 @@ Rectangle {
                     Layout.fillWidth: !fRow.showExtras; Layout.maximumWidth: fRow.showExtras ? Theme.dp(220) : 10000
                 }
                 Text {
-                    visible: fRow.showExtras; text: "已复制"; color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
+                    visible: fRow.showExtras; text: Theme.t("copy.done", "已复制"); color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
                     opacity: fRow.isCopied ? 1.0 : 0.0; Layout.alignment: Qt.AlignVCenter
                     Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
                 }
@@ -181,7 +181,7 @@ Rectangle {
                             }
                             ToolTip.visible: appMa.containsMouse
                             ToolTip.delay: 350
-                            ToolTip.text: "一键套用到 " + appBtn.modelData.name + (appBtn.isRunning ? "（运行中）" : "")
+                            ToolTip.text: Theme.t("qt.card.applyToApp", "一键套用到 {app}", { app: appBtn.modelData.name }) + (appBtn.isRunning ? Theme.t("qt.card.running", "（运行中）") : "")
                         }
                     }
                 }
@@ -197,7 +197,7 @@ Rectangle {
                             card.expandedFaces = Backend.familyFaces(card.familyName)
                         }
                     }
-                    ToolTip.visible: eyeMa.containsMouse; ToolTip.delay: 450; ToolTip.text: fRow.faceData.active ? "停用此字重" : "启用此字重"
+                    ToolTip.visible: eyeMa.containsMouse; ToolTip.delay: 450; ToolTip.text: fRow.faceData.active ? Theme.t("hint.faceToggleOn", "这个字重已启用，点击可停用") : Theme.t("hint.faceToggleOff", "这个字重未启用，点击可启用")
                 }
             }
         }
@@ -258,7 +258,7 @@ Rectangle {
             // Broken faces indicator
             Rectangle {
                 visible: card.brokenFaces > 0; implicitHeight: Theme.dp(18); implicitWidth: brkTxt.implicitWidth + Theme.dp(8); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4); color: Theme.amberBg
-                Text { id: brkTxt; anchors.centerIn: parent; text: "损坏 " + card.brokenFaces; color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                Text { id: brkTxt; anchors.centerIn: parent; text: Theme.t("qt.card.brokenCount", "损坏 {count}", { count: card.brokenFaces }); color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
             }
 
             // Expandable styles button
@@ -268,7 +268,7 @@ Rectangle {
                 RowLayout {
                     id: stRow; anchors.centerIn: parent; spacing: Theme.dp(3)
                     LucideIcon { name: "chevron-right"; size: Theme.dp(12); color: Theme.textTertiary; rotation: card.expanded ? 90 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } } }
-                    Text { text: card.partialActive ? (card.activeCount + "/" + card.faceCount + " 样式") : (card.faceCount + " 样式"); color: card.partialActive ? Theme.activeGreen : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                    Text { text: card.partialActive ? Theme.t("card.stylesPartial", "{active}/{total} 已启用", { active: card.activeCount, total: card.faceCount }) : Theme.t("card.stylesCount_other", "{count} 种样式", { count: card.faceCount }); color: card.partialActive ? Theme.activeGreen : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
                 }
                 MouseArea {
                     id: stMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -287,7 +287,7 @@ Rectangle {
                 Text { id: cpyTagTxt; anchors.centerIn: parent; text: Theme.copyrightLabel(card.copyrightClass, card.copyrightExpired); color: Theme.copyrightFg(card.copyrightClass, card.copyrightExpired); font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Medium }
             }
 
-            IconTip { visible: card.hasConflict; iconName: "alert-triangle"; iconColor: Theme.starAmber; tip: "存在同名冲突字体文件" }
+            IconTip { visible: card.hasConflict; iconName: "alert-triangle"; iconColor: Theme.starAmber; tip: Theme.t("card.conflict", "与另一个已安装字体的名称冲突") }
 
             RowLayout {
                 visible: card.rating > 0; spacing: Theme.dp(2); Layout.alignment: Qt.AlignVCenter
@@ -303,7 +303,7 @@ Rectangle {
                 color: inCmp ? Theme.accentSoft : (cmpCardMa.containsMouse ? Theme.e3 : "transparent"); border.width: inCmp ? Theme.hairline() : 0; border.color: Theme.borderHover
                 LucideIcon { anchors.centerIn: parent; name: "columns-2"; size: Theme.dp(13); color: cmpBtn.inCmp ? Theme.textPrimary : (cmpCardMa.containsMouse ? Theme.textSecondary : Theme.textTertiary) }
                 MouseArea { id: cmpCardMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleCompare(card.familyName) } }
-                ToolTip.visible: cmpCardMa.containsMouse; ToolTip.delay: 450; ToolTip.text: cmpBtn.inCmp ? "移出对比" : "加入对比"
+                ToolTip.visible: cmpCardMa.containsMouse; ToolTip.delay: 450; ToolTip.text: cmpBtn.inCmp ? Theme.t("qt.card.removeCompare", "移出对比") : Theme.t("qt.card.addCompare", "加入对比")
             }
 
             // Favorite star button
@@ -314,10 +314,10 @@ Rectangle {
                     id: starMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: function(m) { m.accepted = true; Backend.toggleFavorite(card.familyName, !card.favorite); Backend.playSound(!card.favorite ? "star-on" : "star-off") }
                 }
-                ToolTip.visible: starMouse.containsMouse; ToolTip.delay: 450; ToolTip.text: card.favorite ? "取消收藏" : "加入收藏"
+                ToolTip.visible: starMouse.containsMouse; ToolTip.delay: 450; ToolTip.text: card.favorite ? Theme.t("detail.unfavorite", "取消收藏") : Theme.t("detail.favorite", "收藏")
             }
 
-            IconTip { visible: card.source === "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); iconName: "lock"; tip: "系统内置字体（不可停用）" }
+            IconTip { visible: card.source === "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); iconName: "lock"; tip: Theme.t("card.osManaged", "由操作系统管理 — 无法停用") }
 
             // Activation pill toggle (supports blue sessionActive)
             Rectangle {

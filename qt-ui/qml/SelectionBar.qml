@@ -38,28 +38,28 @@ Rectangle {
         id: barRow
         anchors.fill: parent; anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); spacing: Theme.dp(8)
 
-        Text { text: "已选中 " + Backend.selectionCount + " 个字族"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
-        UiBtn { label: "批量启用"; btnHeight: 26; hPad: 8; customFg: Theme.activeGreen; accent: true; enabledBtn: !Backend.busy; onClicked: Backend.bulkSetSelectedActive(true) }
-        UiBtn { label: "临时启用"; btnHeight: 26; hPad: 7; customFg: Theme.blueAccent; enabledBtn: !Backend.busy; onClicked: Backend.activateSelectedSession() }
-        UiBtn { label: "批量停用"; btnHeight: 26; hPad: 8; enabledBtn: !Backend.busy; onClicked: Backend.bulkSetSelectedActive(false) }
+        Text { text: Theme.t("sel.count", "已选 {count} 个", { count: Backend.selectionCount }); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+        UiBtn { label: Theme.t("qt.sel.activate", "批量启用"); btnHeight: 26; hPad: 8; customFg: Theme.activeGreen; accent: true; enabledBtn: !Backend.busy; onClicked: Backend.bulkSetSelectedActive(true) }
+        UiBtn { label: Theme.t("qt.sel.session", "临时启用"); btnHeight: 26; hPad: 7; customFg: Theme.blueAccent; enabledBtn: !Backend.busy; onClicked: Backend.activateSelectedSession() }
+        UiBtn { label: Theme.t("qt.sel.deactivate", "批量停用"); btnHeight: 26; hPad: 8; enabledBtn: !Backend.busy; onClicked: Backend.bulkSetSelectedActive(false) }
 
-        InlinePrompt { id: bulkTagPrompt; visible: bar.tagPromptOpen; placeholder: "输入标签回车..."; onSubmitted: function(v) { Backend.addTagToSelected(v); bar.tagPromptOpen = false } }
-        UiBtn { label: "+ 标签"; btnHeight: 26; hPad: 7; active: bar.tagPromptOpen; onClicked: { bar.tagPromptOpen = !bar.tagPromptOpen; bar.colPromptOpen = false; if (bar.tagPromptOpen) bulkTagPrompt.focusIn() } }
+        InlinePrompt { id: bulkTagPrompt; visible: bar.tagPromptOpen; placeholder: Theme.t("bulk.placeholder", "标签名称…"); onSubmitted: function(v) { Backend.addTagToSelected(v); bar.tagPromptOpen = false } }
+        UiBtn { label: Theme.t("qt.sel.addTag", "+ 标签"); btnHeight: 26; hPad: 7; active: bar.tagPromptOpen; onClicked: { bar.tagPromptOpen = !bar.tagPromptOpen; bar.colPromptOpen = false; if (bar.tagPromptOpen) bulkTagPrompt.focusIn() } }
 
-        InlinePrompt { id: bulkColPrompt; visible: bar.colPromptOpen; placeholder: "分组名回车..."; onSubmitted: function(v) { Backend.addSelectedToCollection(v); bar.colPromptOpen = false } }
-        UiBtn { label: "+ 分组"; btnHeight: 26; hPad: 7; active: bar.colPromptOpen; onClicked: { bar.colPromptOpen = !bar.colPromptOpen; bar.tagPromptOpen = false; if (bar.colPromptOpen) bulkColPrompt.focusIn() } }
+        InlinePrompt { id: bulkColPrompt; visible: bar.colPromptOpen; placeholder: Theme.t("side.collectionPlaceholder", "分组名称…"); onSubmitted: function(v) { Backend.addSelectedToCollection(v); bar.colPromptOpen = false } }
+        UiBtn { label: Theme.t("qt.sel.addCol", "+ 分组"); btnHeight: 26; hPad: 7; active: bar.colPromptOpen; onClicked: { bar.colPromptOpen = !bar.colPromptOpen; bar.tagPromptOpen = false; if (bar.colPromptOpen) bulkColPrompt.focusIn() } }
 
-        UiBtn { label: "加入对比"; btnHeight: 26; hPad: 7; onClicked: Backend.addSelectedToCompare() }
+        UiBtn { label: Theme.t("qt.card.addCompare", "加入对比"); btnHeight: 26; hPad: 7; onClicked: Backend.addSelectedToCompare() }
         UiBtn {
-            label: "导出文件"; btnHeight: 26; hPad: 7
-            onClicked: { var dir = WinHelper.pickDirectory(bar.hostWindow, "选择批量导出目标文件夹"); if (dir) Backend.exportFamiliesToDir(Backend.selectedFamilies, dir) }
+            label: Theme.t("qt.sel.exportFiles", "导出文件"); btnHeight: 26; hPad: 7
+            onClicked: { var dir = WinHelper.pickDirectory(bar.hostWindow, Theme.t("menu.exportFamiliesTitle", "导出 {count} 个字体家族 —— 选择一个文件夹", { count: Backend.selectionCount })); if (dir) Backend.exportFamiliesToDir(Backend.selectedFamilies, dir) }
         }
         UiBtn {
-            label: "移入回收站"; btnHeight: 26; hPad: 7; danger: true; enabledBtn: !Backend.busy
-            onClicked: bar.requestConfirm("批量移入回收站", "确定将已选中的 " + Backend.selectionCount + " 个字族移入回收站吗？（系统字体将自动跳过）", "移入回收站", function() { Backend.trashSelected() })
+            label: Theme.t("menu.moveToTrash", "移到回收站"); btnHeight: 26; hPad: 7; danger: true; enabledBtn: !Backend.busy
+            onClicked: bar.requestConfirm(Theme.t("trashConfirm.title", "将 {count} 个字族移到回收站？", { count: Backend.selectionCount }), Theme.t("trashConfirm.note", "字体文件会挪进应用内的回收站，随时可以还原；从库里移出的族也会同时从分组里移除。"), Theme.t("trashConfirm.confirm", "移到回收站"), function() { Backend.trashSelected() })
         }
         Text {
-            text: "取消"; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+            text: Theme.t("bulk.cancel", "取消"); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
             MouseArea { anchors.fill: parent; anchors.margins: -Theme.dp(4); cursorShape: Qt.PointingHandCursor; onClicked: Backend.clearSelection() }
         }
     }

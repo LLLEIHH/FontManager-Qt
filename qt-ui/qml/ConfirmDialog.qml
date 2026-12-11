@@ -8,12 +8,12 @@ Rectangle {
 
     property string title: ""
     property string message: ""
-    property string confirmLabel: "确认"
+    property string confirmLabel: Theme.t("qt.confirm.ok", "确认")
     property bool danger: true
     property var onConfirmed: null
 
     function ask(t, msg, btnLabel, isDanger, callback) {
-        title = t || "确认操作"; message = msg || ""; confirmLabel = btnLabel || "确认"
+        title = t || Theme.t("qt.confirm.title", "确认操作"); message = msg || ""; confirmLabel = btnLabel || Theme.t("qt.confirm.ok", "确认")
         danger = isDanger !== undefined ? isDanger : true; onConfirmed = callback || null; visible = true
     }
     function dismiss() { visible = false; onConfirmed = null }
@@ -32,7 +32,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true; Layout.topMargin: Theme.dp(4); spacing: Theme.dp(8)
                 Item { Layout.fillWidth: true }
-                UiBtn { label: "取消"; btnHeight: 30; hPad: 10; onClicked: dlg.dismiss() }
+                UiBtn { label: Theme.t("bulk.cancel", "取消"); btnHeight: 30; hPad: 10; onClicked: dlg.dismiss() }
                 UiBtn {
                     label: dlg.confirmLabel; btnHeight: 30; hPad: 11; danger: dlg.danger; accent: !dlg.danger
                     onClicked: { var cb = dlg.onConfirmed; dlg.dismiss(); if (cb) cb() }

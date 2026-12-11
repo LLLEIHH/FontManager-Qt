@@ -1028,3 +1028,76 @@ fn inv_01_lock_order_no_abba_deadlock() {
     t2.join().unwrap();
     t3.join().unwrap();
 }
+
+/// I-15: Static QML i18n completeness contract — every static `Theme.t("key", ...)`
+/// (or internal `t("key", ...)` inside `Theme.qml`) referenced by any `.qml` file under
+/// `qt-ui/qml/` MUST exist and be non-empty across ALL 9 shipped locale bundles.
+#[test]
+fn inv_15_qml_i18n_keys_exist_in_all_locales() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let qml_dir = manifest_dir.join("../../qt-ui/qml");
+    let locales_dir = manifest_dir.join("locales");
+
+    let locale_codes = ["zh-CN", "zh-TW", "en", "ja", "de", "es", "fr", "pt-BR", "ru"];
+    let mut bundles: Vec<(&str, std::collections::HashMap<String, String>)> = Vec::new();
+    for code in locale_codes {
+        let path = locales_dir.join(format!("{code}.json"));
+        let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("Read {path:?}: {e}"));
+        let map: std::collections::HashMap<String, String> =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("Parse {path:?}: {e}"));
+        assert!(map.len() >= 1000, "Locale bundle {code} unexpectedly small ({})", map.len());
+        bundles.push((code, map));
+    }
+
+    let mut referenced: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for entry in fs::read_dir(&qml_dir).unwrap().filter_map(|e| e.ok()) {
+        let p = entry.path();
+        if p.extension().and_then(|s| s.to_str()) != Some("qml") {
+            continue;
+        }
+        let fname = p.file_name().unwrap().to_string_lossy().to_string();
+        let src = fs::read_to_string(&p).unwrap();
+
+        let prefixes: &[&str] = if fname == "Theme.qml" {
+            &["Theme.t(\"", " t(\"", "(t(\""]
+        } else {
+            &["Theme.t(\""]
+        };
+        for prefix in prefixes {
+            let mut rest = src.as_str();
+            while let Some(pos) = rest.find(prefix) {
+                let after = &rest[pos + prefix.len()..];
+                if let Some((key, tail)) = after.split_once('"') {
+                    if !key.is_empty() && key.contains('.') && !key.contains(' ') {
+                        referenced.entry(key.to_string()).or_insert_with(|| fname.clone());
+                    }
+                    rest = tail;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    assert!(
+        referenced.len() >= 150,
+        "Expected >= 150 static i18n keys in QML, found only {}",
+        referenced.len()
+    );
+
+    let mut missing: Vec<String> = Vec::new();
+    for (key, src_file) in &referenced {
+        for (code, map) in &bundles {
+            match map.get(key) {
+                Some(v) if !v.trim().is_empty() => {}
+                _ => missing.push(format!("{code}: `{key}` (used in {src_file})")),
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "Contract I-15 violated — {} missing i18n translations:\n{}",
+        missing.len(),
+        missing.join("\n")
+    );
+}

@@ -94,17 +94,17 @@ Popup {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(6)
                         LucideIcon { name: "rotate-ccw"; size: Theme.dp(12); color: Theme.blueAccent }
-                        Text { text: "清除全部筛选 (" + Backend.activeFilterCount + ")"; color: Theme.blueAccent; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; Layout.fillWidth: true }
+                        Text { text: Theme.t("qt.filter.clearAll", "清除全部筛选 ({count})", { count: Backend.activeFilterCount }); color: Theme.blueAccent; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; Layout.fillWidth: true }
                     }
                     MouseArea { id: rstMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Backend.resetAllFilters() }
                 }
 
-                SectionHeading { title: "评分" }
+                SectionHeading { title: Theme.t("filter.rating", "星级（至少）") }
                 Item {
                     width: menuCol.width; height: Theme.dp(30)
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: Theme.dp(6); anchors.rightMargin: Theme.dp(4); spacing: Theme.dp(2)
-                        UiBtn { label: "不限"; btnHeight: 22; hPad: 6; fontSize: 11; active: Backend.ratingFilter === 0; ghost: Backend.ratingFilter !== 0; onClicked: Backend.ratingFilter = 0 }
+                        UiBtn { label: Theme.t("filter.ratingAll", "不限"); btnHeight: 22; hPad: 6; fontSize: 11; active: Backend.ratingFilter === 0; ghost: Backend.ratingFilter !== 0; onClicked: Backend.ratingFilter = 0 }
                         Item { Layout.fillWidth: true }
                         Repeater {
                             model: 5
@@ -119,47 +119,89 @@ Popup {
                 }
 
                 MenuSep { visible: Backend.tagList.length > 0 || Backend.collectionList.length > 0 || Backend.snapshotList.length > 0 }
-                SectionHeading { visible: Backend.tagList.length > 0 || Backend.collectionList.length > 0 || Backend.snapshotList.length > 0; title: "范围" }
-                ScopeAccordion { title: "标签"; kind: "tag"; iconName: "tag"; items: Backend.tagList }
-                ScopeAccordion { title: "分组"; kind: "collection"; iconName: "folder-open"; items: Backend.collectionList }
-                ScopeAccordion { title: "快照"; kind: "snapshot"; iconName: "camera"; items: Backend.snapshotList }
+                SectionHeading { visible: Backend.tagList.length > 0 || Backend.collectionList.length > 0 || Backend.snapshotList.length > 0; title: Theme.t("filter.scope", "范围") }
+                ScopeAccordion { title: Theme.t("side.tags", "标签"); kind: "tag"; iconName: "tag"; items: Backend.tagList }
+                ScopeAccordion { title: Theme.t("side.collections", "分组"); kind: "collection"; iconName: "folder-open"; items: Backend.collectionList }
+                ScopeAccordion { title: Theme.t("side.snapshots", "快照"); kind: "snapshot"; iconName: "camera"; items: Backend.snapshotList }
 
                 MenuSep {}
-                SectionHeading { title: "显示" }
-                OptionRow { label: "全部字体"; checked: Backend.activeFilterCount === 0; onTriggered: Backend.resetAllFilters() }
-                OptionRow { label: "仅系统字体"; checked: Backend.sourceFilter === "system"; onTriggered: Backend.sourceFilter = (Backend.sourceFilter === "system" ? "" : "system") }
-                OptionRow { label: "仅用户字体"; checked: Backend.sourceFilter === "user"; onTriggered: Backend.sourceFilter = (Backend.sourceFilter === "user" ? "" : "user") }
+                SectionHeading { title: Theme.t("filter.show", "显示") }
+                OptionRow { label: Theme.t("source.all", "全部字体"); checked: Backend.activeFilterCount === 0; onTriggered: Backend.resetAllFilters() }
+                OptionRow { label: Theme.t("source.system", "系统字体"); checked: Backend.sourceFilter === "system"; onTriggered: Backend.sourceFilter = (Backend.sourceFilter === "system" ? "" : "system") }
+                OptionRow { label: Theme.t("source.user", "用户安装的字体"); checked: Backend.sourceFilter === "user"; onTriggered: Backend.sourceFilter = (Backend.sourceFilter === "user" ? "" : "user") }
 
                 MenuSep {}
-                SectionHeading { title: "版权" }
+                SectionHeading { title: Theme.t("filter.copyright", "版权") }
                 Repeater {
-                    model: [{ k: "free_commercial", l: "商用免费" }, { k: "free_personal", l: "个人免费" }, { k: "paid", l: "商业收费" }, { k: "timelimited", l: "限时 / 已购" }, { k: "unknown", l: "版权未知" }]
+                    model: {
+                        var _r = Theme.localeRev
+                        return [
+                            { k: "free_commercial", l: Theme.t("copyright.free_commercial", "商用免费") },
+                            { k: "free_personal", l: Theme.t("copyright.free_personal", "个人免费") },
+                            { k: "paid", l: Theme.t("copyright.paid", "收费") },
+                            { k: "timelimited", l: Theme.t("copyright.timelimited", "有时间限制") },
+                            { k: "unknown", l: Theme.t("copyright.unknown", "未知") }
+                        ]
+                    }
                     delegate: OptionRow { required property var modelData; label: modelData.l; checked: Backend.copyrightFilter === modelData.k; onTriggered: Backend.copyrightFilter = (Backend.copyrightFilter === modelData.k ? "" : modelData.k) }
                 }
 
                 MenuSep {}
-                SectionHeading { title: "语言 / 文字支持" }
+                SectionHeading { title: Theme.t("filter.languageSupport", "语言支持") }
                 Repeater {
-                    model: [{ k: "han", l: "中文（汉字）" }, { k: "latin", l: "拉丁字母" }, { k: "kana", l: "日文（假名）" }, { k: "korean", l: "韩文" }, { k: "cyrillic", l: "西里尔字母" }, { k: "greek", l: "希腊字母" }, { k: "arabic", l: "阿拉伯文" }, { k: "hebrew", l: "希伯来文" }, { k: "devanagari", l: "天城文" }, { k: "thai", l: "泰文" }, { k: "vietnamese", l: "越南文" }]
+                    model: {
+                        var _r = Theme.localeRev
+                        return [
+                            { k: "han", l: Theme.t("script.han", "中文") },
+                            { k: "latin", l: Theme.t("script.latin", "拉丁文") },
+                            { k: "kana", l: Theme.t("script.kana", "日文") },
+                            { k: "korean", l: Theme.t("script.korean", "韩文") },
+                            { k: "cyrillic", l: Theme.t("script.cyrillic", "西里尔文") },
+                            { k: "greek", l: Theme.t("script.greek", "希腊文") },
+                            { k: "arabic", l: Theme.t("script.arabic", "阿拉伯文") },
+                            { k: "hebrew", l: Theme.t("script.hebrew", "希伯来文") },
+                            { k: "devanagari", l: Theme.t("script.devanagari", "天城文") },
+                            { k: "thai", l: Theme.t("script.thai", "泰文") },
+                            { k: "vietnamese", l: Theme.t("script.vietnamese", "越南文") }
+                        ]
+                    }
                     delegate: OptionRow { required property var modelData; label: modelData.l; checked: Backend.scriptFilter === modelData.k; onTriggered: Backend.scriptFilter = (Backend.scriptFilter === modelData.k ? "" : modelData.k) }
                 }
 
                 MenuSep {}
-                SectionHeading { title: "文件格式" }
+                SectionHeading { title: Theme.t("filter.fileFormat", "文件格式") }
                 Repeater {
-                    model: [{ k: "otf", l: "OpenType (.otf)" }, { k: "ttf", l: "TrueType (.ttf)" }, { k: "woff", l: "WOFF (.woff)" }, { k: "woff2", l: "WOFF2 (.woff2)" }]
+                    model: {
+                        var _r = Theme.localeRev
+                        return [
+                            { k: "otf", l: Theme.t("format.otf", "OpenType (.otf)") },
+                            { k: "ttf", l: Theme.t("format.ttf", "TrueType (.ttf)") },
+                            { k: "woff", l: Theme.t("format.woff", "WOFF (.woff)") },
+                            { k: "woff2", l: Theme.t("format.woff2", "WOFF2 (.woff2)") }
+                        ]
+                    }
                     delegate: OptionRow { required property var modelData; label: modelData.l; checked: Backend.formatFilter === modelData.k; onTriggered: Backend.formatFilter = (Backend.formatFilter === modelData.k ? "" : modelData.k) }
                 }
 
                 MenuSep {}
-                SectionHeading { title: "排版特性" }
+                SectionHeading { title: Theme.t("filter.typography", "排版特性") }
                 Repeater {
-                    model: [{ k: "swsh", l: "花体装饰 (swsh)" }, { k: "salt", l: "风格替换 (salt)" }, { k: "dlig", l: "可选连字 (dlig)" }, { k: "smcp", l: "小型大写 (smcp)" }, { k: "onum", l: "旧式数字 (onum)" }, { k: "frac", l: "斜杠分数 (frac)" }]
+                    model: {
+                        var _r = Theme.localeRev
+                        return [
+                            { k: "swsh", l: Theme.t("feat.swsh", "花饰字形") + " (swsh)" },
+                            { k: "salt", l: Theme.t("feat.salt", "风格替代字形") + " (salt)" },
+                            { k: "dlig", l: Theme.t("feat.dlig", "自由连字") + " (dlig)" },
+                            { k: "smcp", l: Theme.t("feat.smcp", "小型大写字母") + " (smcp)" },
+                            { k: "onum", l: Theme.t("feat.onum", "旧式数字") + " (onum)" },
+                            { k: "frac", l: Theme.t("feat.frac", "分数") + " (frac)" }
+                        ]
+                    }
                     delegate: OptionRow { required property var modelData; label: modelData.l; checked: Backend.featureFilter === modelData.k; onTriggered: Backend.featureFilter = (Backend.featureFilter === modelData.k ? "" : modelData.k) }
                 }
 
                 MenuSep {}
-                SectionHeading { title: "包含字符" }
+                SectionHeading { title: Theme.t("filter.containsChar", "包含此字符") }
                 Item {
                     width: menuCol.width; height: Theme.dp(36)
                     RowLayout {
@@ -169,11 +211,11 @@ Popup {
                             TextInput {
                                 id: charIn; anchors.fill: parent; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); maximumLength: 2
                                 text: Backend.charFilter; onTextChanged: if (Backend.charFilter !== text) Backend.charFilter = text
-                                Text { visible: !charIn.text; anchors.centerIn: parent; text: "字"; color: Theme.textDisabled; font: charIn.font }
+                                Text { visible: !charIn.text; anchors.centerIn: parent; text: Theme.t("filter.containsCharPlaceholder", "Aa"); color: Theme.textDisabled; font: charIn.font }
                             }
                         }
                         Text {
-                            text: Backend.charFilter.length > 0 ? ("U+" + Backend.charFilter.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")) : "输入单个字符"
+                            text: Backend.charFilter.length > 0 ? ("U+" + Backend.charFilter.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")) : Theme.t("filter.containsCharHint", "输入一个字符")
                             color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.fillWidth: true
                         }
                         UiBtn { visible: Backend.charFilter.length > 0; iconName: "x"; iconSize: 12; btnHeight: 20; hPad: 2; ghost: true; onClicked: { charIn.text = ""; Backend.charFilter = "" } }
@@ -181,9 +223,9 @@ Popup {
                 }
 
                 MenuSep {}
-                OptionRow { label: "仅可变字体"; checked: Backend.variableOnly; onTriggered: Backend.variableOnly = !Backend.variableOnly }
-                OptionRow { label: "仅可启停字体"; checked: Backend.toggleableOnly; onTriggered: Backend.toggleableOnly = !Backend.toggleableOnly }
-                OptionRow { label: "仅损坏 / 不完整字体"; checked: Backend.incompleteOnly; onTriggered: Backend.incompleteOnly = !Backend.incompleteOnly }
+                OptionRow { label: Theme.t("filter.variableOnly", "仅可变字体"); checked: Backend.variableOnly; onTriggered: Backend.variableOnly = !Backend.variableOnly }
+                OptionRow { label: Theme.t("filter.toggleableOnly", "隐藏不允许停用的字体"); checked: Backend.toggleableOnly; onTriggered: Backend.toggleableOnly = !Backend.toggleableOnly }
+                OptionRow { label: Theme.t("filter.incompleteOnly", "只看无法预览 / 损坏"); checked: Backend.incompleteOnly; onTriggered: Backend.incompleteOnly = !Backend.incompleteOnly }
             }
         }
 

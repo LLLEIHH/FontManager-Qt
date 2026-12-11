@@ -88,15 +88,21 @@ Rectangle {
                 Layout.fillWidth: true; spacing: Theme.dp(12)
                 ColumnLayout {
                     spacing: Theme.dp(2); Layout.fillWidth: true
-                    Text { text: "字体重复检测与清理"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
+                    Text { text: Theme.t("qt.dup.title", "字体重复检测与清理"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
                     Text {
-                        text: "精准识别逐字节相同的冗余副本与同名同字重字体，所有清理均安全移入回收站或归置目录，支持一键还原。"
+                        text: Theme.t("qt.dup.subtitle", "精准识别逐字节相同的冗余副本与同名同字重字体，所有清理均安全移入回收站或归置目录，支持一键还原。")
                         color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideRight; Layout.fillWidth: true
                     }
                 }
                 UiSeg {
                     value: dupOverlay.activeTab; segHeight: 30
-                    options: [{ id: "library", label: "库内重复清理" }, { id: "system", label: "系统字体去重归置" }]
+                    options: {
+                        var _r = Theme.localeRev
+                        return [
+                            { id: "library", label: Theme.t("qt.dup.tabLib", "库内重复清理") },
+                            { id: "system", label: Theme.t("qt.dup.tabSys", "系统字体去重归置") }
+                        ]
+                    }
                     onPicked: function(k) { dupOverlay.activeTab = k }
                 }
                 UiBtn { iconName: "x"; btnHeight: 28; hPad: 0; iconSize: 13; onClicked: dupOverlay.closeRequested() }
@@ -111,7 +117,14 @@ Rectangle {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: Theme.dp(12); anchors.rightMargin: Theme.dp(12); spacing: Theme.dp(8)
                         Repeater {
-                            model: [{ key: "all", txt: "全部" }, { key: "exact", txt: "逐字节相同" }, { key: "same_face", txt: "同名同字重" }]
+                            model: {
+                                var _r = Theme.localeRev
+                                return [
+                                    { key: "all", txt: Theme.t("qt.settings.onlineAll", "全部") },
+                                    { key: "exact", txt: Theme.t("qt.dup.exact", "逐字节相同") },
+                                    { key: "same_face", txt: Theme.t("qt.dup.sameFace", "同名同字重") }
+                                ]
+                            }
                             delegate: UiBtn {
                                 required property var modelData
                                 label: modelData.txt; btnHeight: 26; hPad: 6; fontSize: 10; active: dupOverlay.kindFilter === modelData.key
@@ -119,14 +132,14 @@ Rectangle {
                             }
                         }
                         Text {
-                            text: Backend.duplicateScanning ? "正在哈希比对字库文件..."
-                                : ("共 " + Backend.duplicateGroupCount + " 组重复 · " + Backend.duplicateExtraFiles + " 个冗余副本 · 可释放 " + Backend.duplicateReclaimableMb.toFixed(1) + " MB")
+                            text: Backend.duplicateScanning ? Theme.t("qt.dup.scanning", "正在哈希比对字库文件...")
+                                : Theme.t("qt.dup.summary", "共 {groups} 组重复 · {extra} 个冗余副本 · 可释放 {mb} MB", { groups: Backend.duplicateGroupCount, extra: Backend.duplicateExtraFiles, mb: Backend.duplicateReclaimableMb.toFixed(1) })
                             color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); Layout.fillWidth: true; elide: Text.ElideRight
                         }
-                        UiBtn { label: "智能勾选完全重复"; btnHeight: 26; hPad: 6; fontSize: 10; accent: true; onClicked: dupOverlay.smartSelect(true) }
-                        UiBtn { label: "全选冗余"; btnHeight: 26; hPad: 6; fontSize: 10; onClicked: dupOverlay.smartSelect(false) }
+                        UiBtn { label: Theme.t("qt.dup.smartSelect", "智能勾选完全重复"); btnHeight: 26; hPad: 6; fontSize: 10; accent: true; onClicked: dupOverlay.smartSelect(true) }
+                        UiBtn { label: Theme.t("qt.dup.selectAllExtra", "全选冗余"); btnHeight: 26; hPad: 6; fontSize: 10; onClicked: dupOverlay.smartSelect(false) }
                         UiBtn {
-                            label: "重新检测"; btnHeight: 26; hPad: 6; fontSize: 10; accent: true; enabledBtn: !Backend.duplicateScanning
+                            label: Theme.t("qt.dup.rescan", "重新检测"); btnHeight: 26; hPad: 6; fontSize: 10; accent: true; enabledBtn: !Backend.duplicateScanning
                             onClicked: { dupOverlay.clearChecked(); Backend.scanDuplicates() }
                         }
                     }
@@ -148,7 +161,7 @@ Rectangle {
                                     Layout.fillWidth: true; spacing: Theme.dp(8)
                                     Pill {
                                         implicitHeight: Theme.dp(18)
-                                        text: modelData.kind === "exact" ? "逐字节完全相同" : "同名同字重"
+                                        text: modelData.kind === "exact" ? Theme.t("qt.dup.exact", "逐字节相同") : Theme.t("qt.dup.sameFace", "同名同字重")
                                         fg: modelData.kind === "exact" ? Theme.expiryRed : Theme.starAmber
                                         bg: modelData.kind === "exact" ? Theme.redBg : Theme.amberBg; bold: true
                                     }
@@ -176,14 +189,14 @@ Rectangle {
                                                 RowLayout {
                                                     spacing: Theme.dp(6)
                                                     Text { text: modelData.fileName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium }
-                                                    Pill { visible: modelData.recommendedKeep; text: "推荐保留"; fg: Theme.activeGreen; bg: Theme.greenBg; bold: true }
-                                                    Pill { visible: modelData.active; text: "已启用"; fg: Theme.activeGreen; bg: Theme.e3 }
-                                                    Text { text: modelData.inManaged ? "托管库" : "外部目录"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                                                    Pill { visible: modelData.recommendedKeep; text: Theme.t("qt.dup.keep", "推荐保留"); fg: Theme.activeGreen; bg: Theme.greenBg; bold: true }
+                                                    Pill { visible: modelData.active; text: Theme.t("detail.active", "已启用"); fg: Theme.activeGreen; bg: Theme.e3 }
+                                                    Text { text: modelData.inManaged ? Theme.t("detail.sourceManaged", "已托管") : Theme.t("detail.sourceUser", "用户"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
                                                 }
                                                 Text { text: modelData.path; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9); elide: Text.ElideMiddle; Layout.fillWidth: true }
                                             }
                                             Text { text: modelData.format.toUpperCase() + " · " + dupOverlay.formatSize(modelData.fileSize); color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
-                                            UiBtn { label: "定位"; btnHeight: 22; hPad: 6; fontSize: 9; onClicked: WinHelper.revealFileInExplorer(modelData.path) }
+                                            UiBtn { label: Theme.t("qt.detail.reveal", "定位文件"); btnHeight: 22; hPad: 6; fontSize: 9; onClicked: WinHelper.openPathInExplorer(modelData.path) }
                                         }
                                     }
                                 }
@@ -194,8 +207,8 @@ Rectangle {
                     ColumnLayout {
                         visible: !Backend.duplicateScanning && dupListView.count === 0; anchors.centerIn: parent; spacing: Theme.dp(6)
                         Text { Layout.alignment: Qt.AlignHCenter; text: "✓"; color: Theme.activeGreen; font.pixelSize: Theme.fs(26) }
-                        Text { Layout.alignment: Qt.AlignHCenter; text: "字库非常整洁，未检测到重复字体文件"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
-                        Text { Layout.alignment: Qt.AlignHCenter; text: "如需清理与 Windows 系统自带字体重复的托管文件，可切换至「系统字体去重归置」标签页。"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
+                        Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("qt.dup.cleanTitle", "字库非常整洁，未检测到重复字体文件"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("settings.dedupeSub", "系统里已经装好的字体，字体库又收了一份时，列表里会出现两个同名字族、样式数也会翻倍。"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
                     }
                 }
 
@@ -206,17 +219,17 @@ Rectangle {
                         Text {
                             property var sel: dupOverlay.selectedPathsList()
                             text: sel.length > 0
-                                ? ("已勾选 " + sel.length + " 个冗余文件 · 预计释放 " + dupOverlay.formatSize(dupOverlay.selectedBytesTotal()))
-                                : "请勾选需要清理的冗余文件（清理后移入回收站，不会直接永久删除）"
+                                ? Theme.t("qt.dup.selectedSummary", "已勾选 {count} 个冗余文件 · 预计释放 {size}", { count: sel.length, size: dupOverlay.formatSize(dupOverlay.selectedBytesTotal()) })
+                                : Theme.t("qt.dup.emptySelHint", "请勾选需要清理的冗余文件（清理后移入回收站，不会直接永久删除）")
                             color: sel.length > 0 ? Theme.textPrimary : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.fillWidth: true
                         }
-                        UiBtn { visible: dupOverlay.selectedPathsList().length > 0; label: "清空勾选"; btnHeight: 30; hPad: 8; onClicked: dupOverlay.clearChecked() }
+                        UiBtn { visible: dupOverlay.selectedPathsList().length > 0; label: Theme.t("qt.dup.clearChecked", "清空勾选"); btnHeight: 30; hPad: 8; onClicked: dupOverlay.clearChecked() }
                         Rectangle {
                             id: cleanBtn
                             property int cnt: dupOverlay.selectedPathsList().length
                             implicitHeight: Theme.ctlH; implicitWidth: cleanBtnTxt.implicitWidth + Theme.dp(20); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm
                             color: cnt > 0 ? Theme.expiryRed : Theme.e2; opacity: (cnt > 0 && !Backend.busy) ? 1.0 : 0.45
-                            Text { id: cleanBtnTxt; anchors.centerIn: parent; text: "移入回收站 (" + cleanBtn.cnt + ")"; color: cleanBtn.cnt > 0 ? "#ffffff" : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                            Text { id: cleanBtnTxt; anchors.centerIn: parent; text: Theme.t("menu.moveToTrash", "移到回收站") + " (" + cleanBtn.cnt + ")"; color: cleanBtn.cnt > 0 ? "#ffffff" : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
                             MouseArea {
                                 anchors.fill: parent; enabled: cleanBtn.cnt > 0 && !Backend.busy; cursorShape: Qt.PointingHandCursor
                                 onClicked: { var paths = dupOverlay.selectedPathsList(); dupOverlay.clearChecked(); Backend.trashDuplicatePaths(paths) }
@@ -234,20 +247,20 @@ Rectangle {
                     Layout.fillWidth: true; implicitHeight: sysExplainCol.implicitHeight + Theme.dp(24); radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
                     ColumnLayout {
                         id: sysExplainCol; anchors.fill: parent; anchors.margins: Theme.dp(14); spacing: Theme.dp(8)
-                        Text { text: "与 Windows 系统字体去重归置（严格三级防误伤）"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                        Text { text: Theme.t("settings.dedupe", "与系统重复的字体"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
                         Text {
-                            text: "• 仅当托管字体库中的文件与 C:\\Windows\\Fonts 中已安装字体满足「全部字面 PostScript 匹配 + 整包匹配 + 逐字节完全一致」三条规则时才会归置。\n• 同名但不同版本、子集或 TTC 含额外字族的文件会自动跳过保留。\n• 归置仅将文件保留目录结构挪入 <托管字库>/_重复字体/ 并写入 _归置记录.json，随时可一键原路还原。"
+                            text: Theme.t("settings.dedupeRule", "判定标准：文件里每个字重系统都有、且与系统那份逐字节完全相同，才会被挪走；同名但版本不同的会保留。") + "\n" + Theme.t("settings.dedupeWhy", "归置只挪位置、不删文件：移到「_重复字体」目录后不再扫描和显示，需要时去那个目录就能拿回来。")
                             color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); lineHeight: 1.45; wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                         RowLayout {
                             Layout.topMargin: Theme.dp(4); spacing: Theme.dp(10)
-                            UiBtn { label: Backend.systemDedupeBusy ? "执行中..." : "试算预览（不移动文件）"; btnHeight: 30; accent: true; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.runSystemDedupe(true) }
+                            UiBtn { label: Backend.systemDedupeBusy ? Theme.t("online.loadingDetail", "加载中…") : Theme.t("settings.dedupePreview", "预览"); btnHeight: 30; accent: true; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.runSystemDedupe(true) }
                             Rectangle {
                                 implicitHeight: Theme.ctlH; implicitWidth: execTxt.implicitWidth + Theme.dp(18); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm; color: Theme.accent; opacity: Backend.systemDedupeBusy ? 0.5 : 1.0
-                                Text { id: execTxt; anchors.centerIn: parent; text: "归置到 _重复字体/"; color: Theme.canvas; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                                Text { id: execTxt; anchors.centerIn: parent; text: Theme.t("settings.dedupeRun", "立即归置"); color: Theme.canvas; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
                                 MouseArea { anchors.fill: parent; enabled: !Backend.systemDedupeBusy; cursorShape: Qt.PointingHandCursor; onClicked: Backend.runSystemDedupe(false) }
                             }
-                            UiBtn { label: "一键原路还原"; btnHeight: 30; customFg: Theme.activeGreen; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.restoreSystemDeduped() }
+                            UiBtn { label: Theme.t("settings.dedupeRestore", "还原归置"); btnHeight: 30; customFg: Theme.activeGreen; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.restoreSystemDeduped() }
                         }
                     }
                 }
@@ -260,21 +273,24 @@ Rectangle {
                         RowLayout {
                             Layout.fillWidth: true
                             Text {
-                                text: (Backend.systemDedupeReport.dryRun ? "试算结果：" : "归置完成：") + (Backend.systemDedupeReport.moved || 0) + " 个文件 · " + dupOverlay.formatSize(Backend.systemDedupeReport.bytes || 0)
+                                text: (Backend.systemDedupeReport.dryRun
+                                    ? Theme.t("settings.dedupePreviewResult", "会归置 {count} 个文件", { count: Backend.systemDedupeReport.moved || 0 })
+                                    : Theme.t("settings.dedupeDone", "已归置 {count} 个重复字体", { count: Backend.systemDedupeReport.moved || 0 }))
+                                    + " · " + dupOverlay.formatSize(Backend.systemDedupeReport.bytes || 0)
                                 color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold; Layout.fillWidth: true
                             }
-                            UiBtn { visible: !!Backend.systemDedupeReport.dest; label: "打开归置目录"; btnHeight: 26; hPad: 6; fontSize: 10; accent: true; onClicked: WinHelper.openPathInExplorer(Backend.systemDedupeReport.dest) }
+                            UiBtn { visible: !!Backend.systemDedupeReport.dest; label: Theme.t("qt.update.btnOpenFolder", "打开所在目录"); btnHeight: 26; hPad: 6; fontSize: 10; accent: true; onClicked: WinHelper.openPathInExplorer(Backend.systemDedupeReport.dest) }
                         }
                         Text {
-                            text: "保留未动（版本内容不同）：" + (Backend.systemDedupeReport.skippedDifferent || 0) + " 个  ·  保留未动（部分字面或 TTC）：" + (Backend.systemDedupeReport.skippedPartial || 0) + " 个"
-                            color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                            text: Theme.t("settings.dedupeSkippedSub", "另有 {count} 个同名副本内容不同（可能是另一个版本），已保留未动。", { count: (Backend.systemDedupeReport.skippedDifferent || 0) + (Backend.systemDedupeReport.skippedPartial || 0) })
+                            color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
                         Text {
                             visible: !!(Backend.systemDedupeReport && Backend.systemDedupeReport.samples && Backend.systemDedupeReport.samples.length > 0)
-                            text: "示例文件：" + (Backend.systemDedupeReport.samples ? Backend.systemDedupeReport.samples.join("、") : "")
+                            text: Backend.systemDedupeReport.samples ? Backend.systemDedupeReport.samples.join(" · ") : ""
                             color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
-                        Text { text: "归置路径：" + (Backend.systemDedupeReport.dest || ""); color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); elide: Text.ElideMiddle; Layout.fillWidth: true }
+                        Text { text: Backend.systemDedupeReport.dest || ""; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); elide: Text.ElideMiddle; Layout.fillWidth: true }
                     }
                 }
                 Item { Layout.fillHeight: true }

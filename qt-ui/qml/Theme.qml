@@ -8,6 +8,25 @@ QtObject {
     property real uiScale: 1.0
     property real dpr: 1.0
     property bool reduceMotion: false
+    property int localeRev: 0
+    property var localeMap: ({})
+
+    // Reactive i18n lookup with optional `{placeholder}` interpolation.
+    // Reading `localeRev` and `localeMap` registers automatic QML property bindings.
+    function t(key, fallback, vars) {
+        var _ = localeRev
+        var map = localeMap
+        var raw = map ? map[key] : undefined
+        var s = (raw !== undefined && raw !== null && String(raw).length > 0)
+            ? String(raw)
+            : (fallback !== undefined ? String(fallback) : String(key))
+        if (vars) {
+            for (var k in vars) {
+                s = s.split("{" + k + "}").join(String(vars[k]))
+            }
+        }
+        return s
+    }
 
     // Scaled logical dimension helper
     function dp(value) {
@@ -110,23 +129,25 @@ QtObject {
     }
 
     function copyrightLabel(cls, expired) {
-        if (expired) return "版权已到期"
+        if (expired) return t("copyright.expired", "版权已到期")
         switch (cls) {
         case "free":
-        case "free_commercial": return "商用免费"
-        case "free_personal":   return "个人免费"
-        case "paid":            return "收费"
-        case "timelimited":     return "有时间限制"
-        default:                return "未知"
+        case "free_commercial": return t("copyright.free_commercial", "商用免费")
+        case "free_personal":   return t("copyright.free_personal", "个人免费")
+        case "paid":            return t("copyright.paid", "收费")
+        case "timelimited":     return t("copyright.timelimited", "有时间限制")
+        default:                return t("copyright.unknown", "未知")
         }
     }
 
     function copyrightBadgeLabel(cls, overrideStatus, expiry, expired) {
-        if (expired) return "版权已到期"
+        if (expired) return t("copyright.expired", "版权已到期")
         var ov = (overrideStatus || "auto")
-        if (ov === "paid") return "永久授权"
+        if (ov === "paid") return t("copyright.paidBadge", "永久授权")
         if (ov === "timelimited") {
-            return (expiry && expiry.length > 0) ? ("已购买（" + expiry + "）") : "已购买"
+            return (expiry && expiry.length > 0)
+                ? t("copyright.purchasedWithDate", "已购买（{date}）", { date: expiry })
+                : t("copyright.purchasedBadge", "已购买")
         }
         return copyrightLabel(cls, false)
     }
@@ -134,11 +155,11 @@ QtObject {
     function autoLicenseLabel(cls) {
         switch (cls) {
         case "free":
-        case "free_commercial": return "可能是开放许可"
-        case "free_personal":   return "免费，但仅限个人使用"
-        case "paid":            return "可能有使用限制"
-        case "timelimited":     return "有时间限制"
-        default:                return "许可未识别"
+        case "free_commercial": return t("license.open", "可能是开放许可")
+        case "free_personal":   return t("license.personal", "免费，但仅限个人使用")
+        case "paid":            return t("license.restrictive", "可能有使用限制")
+        case "timelimited":     return t("copyright.timelimited", "有时间限制")
+        default:                return t("license.unknown", "许可未识别")
         }
     }
 

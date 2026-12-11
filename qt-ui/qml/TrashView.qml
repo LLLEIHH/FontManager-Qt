@@ -10,8 +10,8 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "回收站 (" + Backend.trashList.length + ")"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold; Layout.fillWidth: true }
-            UiBtn { visible: Backend.trashList.length > 0; label: "清空回收站"; btnHeight: 30; danger: true; onClicked: Backend.emptyTrash() }
+            Text { text: Theme.t("side.trash", "回收站") + " (" + Backend.trashList.length + ")"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold; Layout.fillWidth: true }
+            UiBtn { visible: Backend.trashList.length > 0; label: Theme.t("trash.empty", "清空回收站"); btnHeight: 30; danger: true; onClicked: Backend.emptyTrash() }
         }
 
         ListView {
@@ -23,15 +23,15 @@ Item {
                     anchors.fill: parent; anchors.leftMargin: Theme.dp(12); anchors.rightMargin: Theme.dp(12); spacing: Theme.dp(10)
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: Theme.dp(2)
-                        Text { text: modelData.family || "未知字族"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Text { text: modelData.family || Theme.t("copyright.unknown", "未知"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
                         Text { text: modelData.originalPath; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); elide: Text.ElideMiddle; Layout.fillWidth: true }
                     }
-                    UiBtn { label: "恢复"; btnHeight: 26; hPad: 8; customFg: Theme.activeGreen; accent: true; onClicked: Backend.restoreTrashEntry(modelData.id) }
-                    UiBtn { label: "彻底删除"; btnHeight: 26; hPad: 8; danger: true; onClicked: Backend.deleteTrashEntry(modelData.id) }
+                    UiBtn { label: Theme.t("trash.restore", "恢复"); btnHeight: 26; hPad: 8; customFg: Theme.activeGreen; accent: true; onClicked: Backend.restoreTrashEntry(modelData.id) }
+                    UiBtn { label: Theme.t("trash.deletePermanently", "永久删除"); btnHeight: 26; hPad: 8; danger: true; onClicked: Backend.deleteTrashEntry(modelData.id) }
                 }
             }
         }
     }
 
-    Text { visible: Backend.trashList.length === 0; anchors.centerIn: parent; text: "回收站为空"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14) }
+    Text { visible: Backend.trashList.length === 0; anchors.centerIn: parent; text: Theme.t("trash.emptyTitle", "回收站是空的"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14) }
 }

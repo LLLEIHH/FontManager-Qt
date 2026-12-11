@@ -37,10 +37,16 @@ Rectangle {
         return Math.max(Theme.dp(8), Math.min(pt.x, Math.max(Theme.dp(8), root.width - popW - Theme.dp(12))))
     }
     function popupYFor(trigger) { return trigger ? trigger.mapToItem(root, 0, trigger.height + Theme.dp(4)).y : (root.height + Theme.dp(2)) }
-    function t(key, fallback) { var _rev = Backend.localeRev; return Backend.trKey(key, fallback) }
     function sortLabel(code) {
-        var m = { styles: "样式数", size: "体积", glyphs: "字形数", added: "入库", recent: "入库", activated: "启用" }
-        return m[code] || "名称"
+        var m = {
+            styles: Theme.t("sort.styles", "样式数"),
+            size: Theme.t("sort.size", "文件大小"),
+            glyphs: Theme.t("sort.glyphs", "字形数量"),
+            added: Theme.t("sort.added", "入库时间"),
+            recent: Theme.t("sort.added", "入库时间"),
+            activated: Theme.t("sort.activated", "按启用时间")
+        }
+        return m[code] || Theme.t("sort.name", "名称")
     }
 
     Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.hairline(); color: Theme.border }
@@ -119,13 +125,13 @@ Rectangle {
             ClearableInput {
                 Layout.fillWidth: true; Layout.preferredWidth: root.compactWrap ? Theme.dp(200) : Theme.dp(168)
                 Layout.minimumWidth: Theme.dp(88); Layout.maximumWidth: root.compactWrap ? 9999 : Theme.dp(230)
-                iconName: "search"; value: Backend.searchQuery; placeholder: root.t("top.searchPlaceholder", "搜索字族 / 标签...")
+                iconName: "search"; value: Backend.searchQuery; placeholder: Theme.t("top.searchPlaceholder", "搜索…")
                 onEdited: function(v) { Backend.searchQuery = v }
                 onCleared: Backend.searchQuery = ""
             }
             ClearableInput {
                 Layout.fillWidth: true; Layout.preferredWidth: Theme.dp(240); Layout.minimumWidth: Theme.dp(100)
-                iconName: "type"; value: root.pendingSampleText; placeholder: "输入预览文案（留空显示字体名）..."
+                iconName: "type"; value: root.pendingSampleText; placeholder: Theme.t("top.samplePlaceholder", "输入一句预览文字…")
                 onEdited: function(v) {
                     root.pendingSampleText = v
                     if (v.length === 0) { sampleDebounce.stop(); root.sampleText = "" }
@@ -168,20 +174,20 @@ Rectangle {
 
             IconActionBtn {
                 id: filterBtn; iconName: "filter"
-                tip: Backend.activeFilterCount > 0 ? ("筛选条件（已启用 " + Backend.activeFilterCount + " 项）") : "筛选条件"
+                tip: Backend.activeFilterCount > 0 ? Theme.t("qt.top.filterTipCount", "筛选条件（已启用 {count} 项）", { count: Backend.activeFilterCount }) : Theme.t("qt.top.filterTip", "筛选条件")
                 active: filterMenuPopup.visible || Backend.activeFilterCount > 0; badge: Backend.activeFilterCount
                 onClicked: filterMenuPopup.visible ? filterMenuPopup.close() : filterMenuPopup.open()
             }
 
             UiBtn {
                 id: sortBtn; iconName: "arrow-up-down"; label: root.sortLabel(Backend.sortBy); btnHeight: 30; hPad: 8; iconSize: 13
-                active: sortMenuPopup.visible; hintText: "排序方式"
+                active: sortMenuPopup.visible; hintText: Theme.t("hint.sort", "排序方式")
                 onClicked: sortMenuPopup.visible ? sortMenuPopup.close() : sortMenuPopup.open()
             }
 
             IconActionBtn {
                 iconName: "columns-2"
-                tip: Backend.compareCount > 0 ? ("字体对比（已选 " + Backend.compareCount + " 个字族 · Ctrl+Shift+C）") : "多字族对比 (Ctrl+Shift+C)"
+                tip: Backend.compareCount > 0 ? Theme.t("qt.top.compareTipCount", "字体对比（已选 {count} 个字族 · Ctrl+Shift+C）", { count: Backend.compareCount }) : Theme.t("qt.top.compareTip", "多字族对比 (Ctrl+Shift+C)")
                 active: Backend.compareCount > 0; badge: Backend.compareCount
                 onClicked: root.openCompare()
             }
@@ -193,12 +199,15 @@ Rectangle {
                 RowLayout {
                     id: viewRow; anchors.centerIn: parent; spacing: Theme.dp(2)
                     Repeater {
-                        model: [
-                            { modeKey: "card", ico: "rows-2", tip: "宽卡视图（可展开字重）" },
-                            { modeKey: "grid", ico: "layout-grid", tip: "多列网格视图" },
-                            { modeKey: "list", ico: "list", tip: "紧凑列表视图" },
-                            { modeKey: "specimen", ico: "columns-3", tip: "样张对比墙" }
-                        ]
+                        model: {
+                            var _r = Theme.localeRev
+                            return [
+                                { modeKey: "card", ico: "rows-2", tip: Theme.t("qt.top.viewCard", "宽卡视图（可展开字重）") },
+                                { modeKey: "grid", ico: "layout-grid", tip: Theme.t("qt.top.viewGrid", "多列网格视图") },
+                                { modeKey: "list", ico: "list", tip: Theme.t("qt.top.viewList", "紧凑列表视图") },
+                                { modeKey: "specimen", ico: "columns-3", tip: Theme.t("qt.top.viewSpecimen", "样张对比墙") }
+                            ]
+                        }
                         delegate: Rectangle {
                             id: vmCell; required property var modelData
                             property bool active:
@@ -233,10 +242,17 @@ Rectangle {
         contentItem: Column {
             spacing: Theme.dp(2)
             Repeater {
-                model: [
-                    { k: "name", l: "按名称" }, { k: "styles", l: "按样式数" }, { k: "size", l: "按文件体积" },
-                    { k: "glyphs", l: "按字形数量" }, { k: "added", l: "按最近入库" }, { k: "activated", l: "按启用时间" }
-                ]
+                model: {
+                    var _r = Theme.localeRev
+                    return [
+                        { k: "name", l: Theme.t("sort.name", "名称") },
+                        { k: "styles", l: Theme.t("sort.styles", "样式数") },
+                        { k: "size", l: Theme.t("sort.size", "文件大小") },
+                        { k: "glyphs", l: Theme.t("sort.glyphs", "字形数量") },
+                        { k: "added", l: Theme.t("sort.added", "入库时间") },
+                        { k: "activated", l: Theme.t("sort.activated", "按启用时间") }
+                    ]
+                }
                 delegate: Rectangle {
                     id: sRow; required property var modelData
                     property bool sel: Backend.sortBy === modelData.k || (modelData.k === "added" && Backend.sortBy === "recent")

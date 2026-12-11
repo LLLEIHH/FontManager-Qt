@@ -38,7 +38,7 @@ Item {
                     onClicked: function(m) {
                         if (m.button === Qt.RightButton) { var gp = mapToItem(null, m.x, m.y); root.contextMenuRequested(model.familyName, gp.x, gp.y) }
                         else if (m.modifiers & Qt.ControlModifier) Backend.toggleSelect(model.familyName)
-                        else { Backend.copyText(model.displayName, "已复制字族名：" + model.displayName); root.familySelected(model.familyName) }
+                        else { Backend.copyText(model.displayName, Theme.t("toast.copied", "已复制{what}", { what: " " + model.displayName })); root.familySelected(model.familyName) }
                     }
                 }
 

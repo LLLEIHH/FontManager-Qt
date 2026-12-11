@@ -41,7 +41,7 @@ ApplicationWindow {
             close.accepted = false; win.closeAllOverlays(); win.hide(); win.trimMemory()
             if (!win.trayHintShown) {
                 win.trayHintShown = true
-                TrayManager.showTrayNotice("FontManager 已最小化到托盘", "按 " + Backend.quickbarHotkey + " 可随时在任意软件中呼出速览选字。")
+                TrayManager.showTrayNotice(Theme.t("qt.tray.minTitle", "FontManager 已最小化到托盘"), Theme.t("qt.tray.minBody", "按 {hotkey} 可随时在任意软件中呼出速览选字。", { hotkey: Backend.quickbarHotkey }))
             }
         } else { win.standaloneQuickBarOpen = false; Qt.quit() }
     }
@@ -60,59 +60,59 @@ ApplicationWindow {
         var headingText = (explicitFace && lead && lead.style) ? (famName + " · " + lead.style) : famName
         ctxMenu.openAt(gx, gy, [
             { kind: "heading", label: headingText },
-            { label: anyAct ? "停用字族" : "启用字族", actionId: "fam:toggleActive", arg: { name: famName, next: !anyAct }, disabled: isSys },
-            { label: "临时启用（关闭软件自动停用）", actionId: "fam:session", arg: famName, disabled: isSys },
+            { label: anyAct ? Theme.t("menu.deactivate", "停用") : Theme.t("menu.activate", "启用"), actionId: "fam:toggleActive", arg: { name: famName, next: !anyAct }, disabled: isSys },
+            { label: Theme.t("menu.activateUntilClose", "启用至退出"), actionId: "fam:session", arg: famName, disabled: isSys },
             { kind: "separator" },
-            { label: meta.favorite ? "取消收藏" : "加入收藏", actionId: "fam:fav", arg: { name: famName, next: !meta.favorite } },
-            { label: Backend.isInCompare(famName) ? "移出对比" : "加入多字族对比", actionId: "fam:compare", arg: famName },
+            { label: meta.favorite ? Theme.t("menu.removeFromFavorites", "从收藏中移除") : Theme.t("menu.addToFavorites", "加入收藏"), actionId: "fam:fav", arg: { name: famName, next: !meta.favorite } },
+            { label: Backend.isInCompare(famName) ? Theme.t("qt.card.removeCompare", "移出对比") : Theme.t("qt.card.addCompare", "加入对比"), actionId: "fam:compare", arg: famName },
             { kind: "separator" },
-            { label: "套用到 Photoshop", actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "photoshop" }, disabled: !lead },
-            { label: "套用到 Illustrator", actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "illustrator" }, disabled: !lead },
-            { label: "套用到 CorelDRAW", actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "coreldraw" }, disabled: !lead },
+            { label: Theme.t("menu.applyInApp", "在 {app} 中应用…", { app: "Photoshop" }), actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "photoshop" }, disabled: !lead },
+            { label: Theme.t("menu.applyInApp", "在 {app} 中应用…", { app: "Illustrator" }), actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "illustrator" }, disabled: !lead },
+            { label: Theme.t("menu.applyInApp", "在 {app} 中应用…", { app: "CorelDRAW" }), actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "coreldraw" }, disabled: !lead },
             { kind: "separator" },
-            { label: "复制字族名", actionId: "fam:copyName", arg: famName },
-            { label: "复制 PostScript 名", actionId: "fam:copyPs", arg: lead ? lead.postscriptName : "", disabled: !lead || !lead.postscriptName },
-            { label: "在资源管理器中定位", actionId: "fam:reveal", arg: lead ? lead.path : "", disabled: !lead },
-            { label: "导出字体包 (ZIP)...", actionId: "fam:exportZip", arg: famName },
+            { label: Theme.t("menu.copyFamilyName", "复制字体家族名"), actionId: "fam:copyName", arg: famName },
+            { label: Theme.t("copy.postscriptName", "PostScript 名称"), actionId: "fam:copyPs", arg: lead ? lead.postscriptName : "", disabled: !lead || !lead.postscriptName },
+            { label: Theme.t("menu.showInFileManager", "在文件管理器中显示"), actionId: "fam:reveal", arg: lead ? lead.path : "", disabled: !lead },
+            { label: Theme.t("menu.exportFamily", "导出字体家族…"), actionId: "fam:exportZip", arg: famName },
             { kind: "separator" },
-            { label: "移入回收站", actionId: "fam:trash", arg: famName, danger: true, disabled: isSys }
+            { label: Theme.t("menu.moveToTrash", "移到回收站"), actionId: "fam:trash", arg: famName, danger: true, disabled: isSys }
         ])
     }
 
     function openSnapshotContextMenu(name, gx, gy) {
         ctxMenu.openAt(gx, gy, [
-            { kind: "heading", label: "快照 · " + name },
-            { label: "切换到此快照", actionId: "snap:switch", arg: name },
-            { label: "合并到当前启用", actionId: "snap:merge", arg: name },
-            { label: "+ 补入当前启用的字体", actionId: "snap:addActive", arg: name },
-            { label: "导出快照 (.S-FontManager)...", actionId: "snap:export", arg: name },
+            { kind: "heading", label: Theme.t("side.snapshots", "快照") + " · " + name },
+            { label: Theme.t("snap.applySwitch", "切换到此快照"), actionId: "snap:switch", arg: name },
+            { label: Theme.t("snap.applyMerge", "合并到当前启用"), actionId: "snap:merge", arg: name },
+            { label: "+ " + Theme.t("snap.addActive", "加入当前启用的字体"), actionId: "snap:addActive", arg: name },
+            { label: Theme.t("menu.exportSnapshot", "导出") + " (.S-FontManager)...", actionId: "snap:export", arg: name },
             { kind: "separator" },
-            { label: "清空快照", actionId: "snap:clear", arg: name, danger: true },
-            { label: "删除快照", actionId: "snap:delete", arg: name, danger: true }
+            { label: Theme.t("menu.clearSnapshot", "清除快照内所有字体"), actionId: "snap:clear", arg: name, danger: true },
+            { label: Theme.t("menu.deleteSnapshot", "删除快照"), actionId: "snap:delete", arg: name, danger: true }
         ])
     }
 
     function openCollectionContextMenu(name, gx, gy) {
         ctxMenu.openAt(gx, gy, [
-            { kind: "heading", label: "分组 · " + name },
-            { label: "切换到此分组", actionId: "col:switch", arg: name },
-            { label: "合并到当前启用", actionId: "col:merge", arg: name },
-            { label: "从分组创建快照", actionId: "col:toSnap", arg: name },
+            { kind: "heading", label: Theme.t("side.collections", "分组") + " · " + name },
+            { label: Theme.t("coll.applySwitch", "切换到此分组"), actionId: "col:switch", arg: name },
+            { label: Theme.t("menu.applyMerge", "合并到当前启用"), actionId: "col:merge", arg: name },
+            { label: Theme.t("menu.snapshotFromCollection", "用分组内容新建快照"), actionId: "col:toSnap", arg: name },
             { kind: "separator" },
-            { label: "删除分组", actionId: "col:delete", arg: name, danger: true }
+            { label: Theme.t("menu.deleteCollection", "删除分组"), actionId: "col:delete", arg: name, danger: true }
         ])
     }
 
     function openTagContextMenu(tagName, colorKey, groupName, gx, gy) {
         var palette = [
-            { k: "gray", l: "高级灰" }, { k: "red", l: "绯红" }, { k: "orange", l: "橙橘" }, { k: "amber", l: "琥珀" },
-            { k: "green", l: "翠绿" }, { k: "teal", l: "青碧" }, { k: "blue", l: "蔚蓝" }, { k: "indigo", l: "靛青" },
-            { k: "violet", l: "紫罗兰" }, { k: "pink", l: "粉玫" }
+            { k: "gray", l: "Gray" }, { k: "red", l: "Red" }, { k: "orange", l: "Orange" }, { k: "amber", l: "Amber" },
+            { k: "green", l: "Green" }, { k: "teal", l: "Teal" }, { k: "blue", l: "Blue" }, { k: "indigo", l: "Indigo" },
+            { k: "violet", l: "Violet" }, { k: "pink", l: "Pink" }
         ]
-        var items = [{ kind: "heading", label: "标签 · #" + tagName }]
+        var items = [{ kind: "heading", label: Theme.t("side.tags", "标签") + " · #" + tagName }]
         for (var i = 0; i < palette.length; ++i)
-            items.push({ label: "颜色：" + palette[i].l, dotColor: Theme.tagColorHex(palette[i].k), checked: colorKey === palette[i].k, actionId: "tag:color", arg: { tag: tagName, color: palette[i].k } })
-        items.push({ kind: "separator" }, { label: "从所有字体移除此标签", actionId: "tag:delete", arg: tagName, danger: true })
+            items.push({ label: Theme.t("tag.color", "颜色") + ": " + palette[i].l, dotColor: Theme.tagColorHex(palette[i].k), checked: colorKey === palette[i].k, actionId: "tag:color", arg: { tag: tagName, color: palette[i].k } })
+        items.push({ kind: "separator" }, { label: Theme.t("menu.removeTagEverywhere", "在所有字体上移除标签“{tag}”", { tag: tagName }), actionId: "tag:delete", arg: tagName, danger: true })
         ctxMenu.openAt(gx, gy, items)
     }
 
@@ -123,23 +123,23 @@ ApplicationWindow {
             "fam:fav":          function() { Backend.toggleFavorite(arg.name, arg.next) },
             "fam:compare":      function() { Backend.toggleCompare(arg) },
             "fam:applyApp":     function() { Backend.applyFaceToApp(arg.faceId, arg.app) },
-            "fam:copyName":     function() { Backend.copyText(arg, "已复制字族名：" + arg) },
-            "fam:copyPs":       function() { Backend.copyText(arg, "已复制 PostScript 名") },
+            "fam:copyName":     function() { Backend.copyText(arg, Theme.t("toast.copied", "已复制{what}", { what: " " + arg })) },
+            "fam:copyPs":       function() { Backend.copyText(arg, Theme.t("toast.copied", "已复制{what}", { what: " PostScript" })) },
             "fam:reveal":       function() { WinHelper.openPathInExplorer(arg) },
-            "fam:exportZip":    function() { var dst = WinHelper.pickSaveFile(win, "导出字体包", arg + ".zip", "ZIP (*.zip)", "*.zip"); if (dst) Backend.exportFamilyZip(arg, dst) },
-            "fam:trash":        function() { confirmDlg.ask("移入回收站", "确定将字族「" + arg + "」移入回收站吗？", "移入回收站", true, function() { if (win.selectedFamily === arg) win.selectedFamily = ""; Backend.trashFamilies([arg]) }) },
+            "fam:exportZip":    function() { var dst = WinHelper.pickSaveFile(win, Theme.t("menu.exportFamilyTitle", "导出 {name} —— 保存为 ZIP 文件", { name: arg }), arg + ".zip", "ZIP (*.zip)", "*.zip"); if (dst) Backend.exportFamilyZip(arg, dst) },
+            "fam:trash":        function() { confirmDlg.ask(Theme.t("menu.moveToTrash", "移到回收站"), Theme.t("trashConfirm.note", "字体文件会挪进应用内的回收站，随时可以还原；从库里移出的族也会同时从分组里移除。"), Theme.t("trashConfirm.confirm", "移到回收站"), true, function() { if (win.selectedFamily === arg) win.selectedFamily = ""; Backend.trashFamilies([arg]) }) },
             "snap:switch":      function() { Backend.applySnapshot(arg, false) },
             "snap:merge":       function() { Backend.applySnapshot(arg, true) },
             "snap:addActive":   function() { Backend.addActiveToSnapshot(arg) },
-            "snap:export":      function() { var d = WinHelper.pickSaveFile(win, "导出快照", "FontManager_" + arg + ".S-FontManager", "Snapshot (*.S-FontManager)", "*.S-FontManager"); if (d) Backend.exportSnapshotFile(arg, d) },
-            "snap:clear":       function() { confirmDlg.ask("清空快照", "确定清空快照「" + arg + "」吗？", "清空", true, function() { Backend.clearSnapshot(arg) }) },
-            "snap:delete":      function() { confirmDlg.ask("删除快照", "确定删除快照「" + arg + "」吗？", "删除", true, function() { Backend.deleteSnapshot(arg); if (Backend.navMode === "snapshot:" + arg) Backend.navMode = "all" }) },
+            "snap:export":      function() { var d = WinHelper.pickSaveFile(win, Theme.t("menu.exportSnapshotTitle", "导出快照“{name}”", { name: arg }), "FontManager_" + arg + ".S-FontManager", "Snapshot (*.S-FontManager)", "*.S-FontManager"); if (d) Backend.exportSnapshotFile(arg, d) },
+            "snap:clear":       function() { confirmDlg.ask(Theme.t("confirmDestructive.snapshotTitle", "清除快照「{name}」内的所有字体？", { name: arg }), Theme.t("hint.clearSnapshot", "清空快照里的所有字体记录（字体本身不删）"), Theme.t("confirmDestructive.clear", "清除"), true, function() { Backend.clearSnapshot(arg) }) },
+            "snap:delete":      function() { confirmDlg.ask(Theme.t("confirmDestructive.snapshotDeleteTitle", "删除快照“{name}”？", { name: arg }), Theme.t("hint.deleteSnapshot", "删除这个快照——字体本身仍留在字体库里"), Theme.t("menu.deleteSnapshot", "删除快照"), true, function() { Backend.deleteSnapshot(arg); if (Backend.navMode === "snapshot:" + arg) Backend.navMode = "all" }) },
             "col:switch":       function() { Backend.applyCollection(arg, false) },
             "col:merge":        function() { Backend.applyCollection(arg, true) },
             "col:toSnap":       function() { Backend.createSnapshotFromCollection(arg, arg) },
-            "col:delete":       function() { confirmDlg.ask("删除分组", "确定删除分组「" + arg + "」吗？字体文件本身不会被删除。", "删除", true, function() { Backend.deleteCollection(arg); if (Backend.navMode === "collection:" + arg) Backend.navMode = "all" }) },
+            "col:delete":       function() { confirmDlg.ask(Theme.t("confirmDestructive.collectionTitle", "删除分组「{name}」？", { name: arg }), Theme.t("hint.collDelete", "删除这个分组——字体本身还留在字体库里"), Theme.t("confirmDestructive.delete", "删除分组"), true, function() { Backend.deleteCollection(arg); if (Backend.navMode === "collection:" + arg) Backend.navMode = "all" }) },
             "tag:color":        function() { Backend.setTagColor(arg.tag, arg.color) },
-            "tag:delete":       function() { confirmDlg.ask("删除标签", "确定从所有字体中移除标签「#" + arg + "」吗？", "全部移除", true, function() { Backend.deleteTag(arg) }) }
+            "tag:delete":       function() { confirmDlg.ask(Theme.t("confirmDestructive.tagTitle", "删除标签“{name}”？", { name: arg }), Theme.t("menu.removeTagEverywhere", "在所有字体上移除标签“{tag}”", { tag: arg }), Theme.t("tag.delete", "删除标签"), true, function() { Backend.deleteTag(arg) }) }
         }
         if (handlers[actionId]) handlers[actionId]()
     }
@@ -371,8 +371,8 @@ ApplicationWindow {
                 anchors.centerIn: parent; width: Theme.dp(380); height: Theme.dp(136); radius: Theme.radiusLg; color: Theme.panelBg; border.width: 2; border.color: Theme.accent
                 ColumnLayout {
                     anchors.centerIn: parent; spacing: Theme.dp(8)
-                    Text { Layout.alignment: Qt.AlignHCenter; text: "松开以导入字体到字体库"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
-                    Text { Layout.alignment: Qt.AlignHCenter; text: "支持 .ttf / .otf / .ttc / .woff / .zip 与字体文件夹（模式：" + Backend.importMode + "）"; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
+                    Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("qt.drop.title", "松开以导入字体到字体库"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
+                    Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("qt.drop.sub", "支持 .ttf / .otf / .ttc / .woff / .zip 与字体文件夹（模式：{mode}）", { mode: Backend.importMode }); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
                 }
             }
         }

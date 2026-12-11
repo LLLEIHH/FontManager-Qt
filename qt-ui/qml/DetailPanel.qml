@@ -20,7 +20,7 @@ Rectangle {
     property string hoveredGlyphHex: ""
     property bool licenseExpanded: false
 
-    readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : (familyName || "永和九年 FontManager 0123")
+    readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : (familyName || Theme.t("qt.sample.default", "永和九年 FontManager 0123"))
     readonly property var activeFace: (!faces || faces.length === 0) ? null : faces[Math.max(0, Math.min(selectedFaceIndex, faces.length - 1))]
     readonly property string activeFaceId: activeFace ? activeFace.id : ""
     readonly property string ovr: meta.copyrightOverride || "auto"
@@ -73,7 +73,7 @@ Rectangle {
     UiResizeHandle {
         targetPanel: panel; hostWindow: panel.hostWindow; leftEdge: true
         minDp: 280; maxDp: 680; defaultDp: 348; maxWinRatio: 0.62
-        tipText: "拖动调整详情栏宽度（双击恢复默认）"
+        tipText: Theme.t("qt.detail.resizeTip", "拖动调整详情栏宽度（双击恢复默认）")
         onResizeStarted: panel.resizeStarted()
         onResizeChanged: function(w) { panel.resizeChanged(w) }
         onResizeCommitted: function(w) { panel.resizeCommitted(w) }
@@ -121,7 +121,7 @@ Rectangle {
                 Text {
                     text: panel.familyName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold
                     elide: Text.ElideRight; Layout.fillWidth: true
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Backend.copyText(panel.familyName, "已复制字族名：" + panel.familyName) }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Backend.copyText(panel.familyName, Theme.t("toast.copied", "已复制{what}", { what: " " + panel.familyName })) }
                 }
                 Rectangle {
                     implicitWidth: Theme.dp(26); implicitHeight: Theme.dp(26); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm
@@ -164,28 +164,28 @@ Rectangle {
                 Layout.fillWidth: true; spacing: Theme.dp(5)
                 SmallBtn {
                     property bool inCmp: { var _c = Backend.compareCount; return Backend.isInCompare(panel.familyName) }
-                    label: inCmp ? "✓ 对比中" : "+ 对比"; active: inCmp
+                    label: inCmp ? Theme.t("qt.detail.inCompare", "✓ 对比中") : ("+ " + Theme.t("compare.button", "对比")); active: inCmp
                     onClicked: { Backend.toggleCompare(panel.familyName); if (Backend.isInCompare(panel.familyName)) panel.openCompare() }
                 }
                 SmallBtn {
                     visible: !!(panel.activeFace && panel.activeFace.source !== "system")
-                    label: panel.meta.sessionActive ? "● 临时启用中" : "启用至关闭"; active: !!panel.meta.sessionActive; enabledBtn: !Backend.busy
+                    label: panel.meta.sessionActive ? Theme.t("qt.detail.sessionOn", "● 临时启用中") : Theme.t("side.activatedUntilClose", "启用至关闭"); active: !!panel.meta.sessionActive; enabledBtn: !Backend.busy
                     onClicked: Backend.activateFamiliesSession([panel.familyName])
                 }
-                SmallBtn { label: "定位文件"; onClicked: if (panel.activeFace && panel.activeFace.path) WinHelper.openPathInExplorer(panel.activeFace.path) }
+                SmallBtn { label: Theme.t("qt.detail.reveal", "定位文件"); onClicked: if (panel.activeFace && panel.activeFace.path) WinHelper.openPathInExplorer(panel.activeFace.path) }
                 SmallBtn {
-                    label: "导出 ZIP"; enabledBtn: !Backend.busy
+                    label: Theme.t("qt.detail.exportZip", "导出 ZIP"); enabledBtn: !Backend.busy
                     onClicked: {
-                        var dst = WinHelper.pickSaveFile(panel.hostWindow, "导出字体文件夹", panel.familyName + ".zip", "ZIP (*.zip)", "*.zip")
+                        var dst = WinHelper.pickSaveFile(panel.hostWindow, Theme.t("menu.exportFamilyTitle", "导出 {name} —— 保存为 ZIP 文件", { name: panel.familyName }), panel.familyName + ".zip", "ZIP (*.zip)", "*.zip")
                         if (dst) Backend.exportFamilyZip(panel.familyName, dst)
                     }
                 }
                 SmallBtn {
-                    label: "导出单字重"
+                    label: Theme.t("qt.detail.exportSingle", "导出单字重")
                     onClicked: {
                         var f = panel.activeFace; if (!f) return
                         var base = panel.fileNameOf(f.path) || (panel.familyName + "." + f.format)
-                        var dst = WinHelper.pickSaveFile(panel.hostWindow, "导出当前字重", base, "Font (*." + f.format + ")", "*." + f.format)
+                        var dst = WinHelper.pickSaveFile(panel.hostWindow, Theme.t("menu.exportFontFile", "导出字体文件"), base, "Font (*." + f.format + ")", "*." + f.format)
                         if (dst) Backend.exportSingleFace(f.id, dst)
                     }
                 }
@@ -203,7 +203,7 @@ Rectangle {
             // Snapshot Quick Toggles
             ColumnLayout {
                 visible: Backend.snapshotList.length > 0; Layout.fillWidth: true; spacing: Theme.dp(4)
-                SecTitle { text: "快照成员开关" }
+                SecTitle { text: Theme.t("qt.detail.snapSwitch", "快照成员开关") }
                 Flow {
                     Layout.fillWidth: true; spacing: Theme.dp(5)
                     Repeater {
@@ -222,10 +222,10 @@ Rectangle {
                 Layout.fillWidth: true; spacing: Theme.dp(6)
                 RowLayout {
                     Layout.fillWidth: true
-                    SecTitle { text: "字重样式 (" + panel.faces.length + ")"; Layout.fillWidth: true }
+                    SecTitle { text: Theme.t("detail.styles", "样式") + " (" + panel.faces.length + ")"; Layout.fillWidth: true }
                     SmallBtn {
                         visible: !!(panel.activeFace && panel.activeFace.source !== "system")
-                        label: (panel.activeFace && panel.activeFace.active) ? "停用当前字重" : "启用当前字重"
+                        label: (panel.activeFace && panel.activeFace.active) ? Theme.t("menu.deactivate", "停用") : Theme.t("menu.activate", "启用")
                         accentGreen: !!(panel.activeFace && panel.activeFace.active)
                         onClicked: if (panel.activeFace) Backend.setFaceActive(panel.activeFace.id, panel.familyName, !panel.activeFace.active)
                     }
@@ -262,7 +262,7 @@ Rectangle {
             // 1:1 Crisp Multi-Size Waterfall
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.dp(8)
-                SecTitle { text: "字号瀑布流 (1:1 物理像素光栅化)" }
+                SecTitle { text: Theme.t("qt.detail.waterfall", "字号瀑布流 (1:1 物理像素光栅化)") }
                 Repeater {
                     model: [24, 32, 44, 60, 80]
                     delegate: ColumnLayout {
@@ -281,7 +281,7 @@ Rectangle {
             // Variable Font Axes
             ColumnLayout {
                 visible: !!(panel.activeFace && panel.activeFace.axes && panel.activeFace.axes.length > 0); Layout.fillWidth: true; spacing: Theme.dp(6)
-                RowLayout { Layout.fillWidth: true; SecTitle { text: "可变字体轴"; Layout.fillWidth: true } LinkAction { text: "重置"; onTriggered: panel.resetAxes() } }
+                RowLayout { Layout.fillWidth: true; SecTitle { text: Theme.t("detail.variableAxes", "可变轴"); Layout.fillWidth: true } LinkAction { text: Theme.t("detail.reset", "重置"); onTriggered: panel.resetAxes() } }
                 Repeater {
                     model: (panel.activeFace && panel.activeFace.axes) ? panel.activeFace.axes : []
                     delegate: RowLayout {
@@ -305,8 +305,8 @@ Rectangle {
                 visible: !!(panel.activeFace && panel.activeFace.features && panel.activeFace.features.length > 0); Layout.fillWidth: true; spacing: Theme.dp(6)
                 RowLayout {
                     Layout.fillWidth: true
-                    SecTitle { text: "OpenType 特性（点击实时切换）"; Layout.fillWidth: true }
-                    LinkAction { visible: Object.keys(panel.featureOverrides).length > 0; text: "重置"; onTriggered: panel.featureOverrides = ({}) }
+                    SecTitle { text: Theme.t("qt.detail.featuresHint", "OpenType 特性（点击实时切换）"); Layout.fillWidth: true }
+                    LinkAction { visible: Object.keys(panel.featureOverrides).length > 0; text: Theme.t("detail.reset", "重置"); onTriggered: panel.featureOverrides = ({}) }
                 }
                 Flow {
                     Layout.fillWidth: true; spacing: Theme.dp(5)
@@ -324,14 +324,19 @@ Rectangle {
             // Manual Copyright Status Override & Expiry Date + License Card
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.dp(6)
-                SecTitle { text: "版权状态" }
+                SecTitle { text: Theme.t("detail.copyrightStatus", "版权状态") }
                 Flow {
                     Layout.fillWidth: true; spacing: Theme.dp(5)
                     Repeater {
-                        model: [
-                            { key: "auto", text: "自动识别" }, { key: "free_commercial", text: "商用免费" },
-                            { key: "free_personal", text: "个人免费" }, { key: "timelimited", text: "已购买（到期日期）" }
-                        ]
+                        model: {
+                            var _r = Theme.localeRev
+                            return [
+                                { key: "auto", text: Theme.t("copyright.auto", "自动识别") },
+                                { key: "free_commercial", text: Theme.t("copyright.free_commercial", "商用免费") },
+                                { key: "free_personal", text: Theme.t("copyright.free_personal", "个人免费") },
+                                { key: "timelimited", text: Theme.t("copyright.timelimitedChip", "已购买（到期日期）") }
+                            ]
+                        }
                         delegate: SmallBtn {
                             required property var modelData
                             label: modelData.text; active: panel.ovr === modelData.key
@@ -341,7 +346,7 @@ Rectangle {
                 }
                 RowLayout {
                     visible: panel.ovr === "timelimited"; Layout.fillWidth: true; spacing: Theme.dp(6)
-                    Text { text: "到期日期"; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                    Text { text: Theme.t("copyright.expiryDate", "到期日期"); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
                     Rectangle {
                         Layout.preferredWidth: Theme.dp(116); implicitHeight: Theme.dp(24); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm; color: Theme.e1
                         border.width: Theme.hairline(); border.color: expIn.activeFocus ? Theme.accent : (panel.cpyExpired ? Theme.expiryRed : Theme.border)
@@ -352,11 +357,11 @@ Rectangle {
                             Text { visible: !expIn.text; anchors.verticalCenter: parent.verticalCenter; text: "YYYY-MM-DD"; color: Theme.textTertiary; font: expIn.font }
                         }
                     }
-                    Text { visible: !panel.meta.copyrightExpiry; text: "留空 = 永久"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
-                    UiBtn { visible: !!panel.meta.copyrightExpiry; iconName: "x"; ghost: true; btnHeight: 20; hPad: 0; iconSize: 11; hintText: "清除到期日期"; onClicked: Backend.setCopyrightExpiry(panel.familyName, "") }
+                    Text { visible: !panel.meta.copyrightExpiry; text: Theme.t("copyright.expiryForever", "留空 = 永久"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                    UiBtn { visible: !!panel.meta.copyrightExpiry; iconName: "x"; ghost: true; btnHeight: 20; hPad: 0; iconSize: 11; hintText: Theme.t("copyright.clearExpiry", "清除到期日期"); onClicked: Backend.setCopyrightExpiry(panel.familyName, "") }
                     Item { Layout.fillWidth: true }
                 }
-                Text { visible: panel.cpyExpired; text: "版权已到期"; color: Theme.expiryRed; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
+                Text { visible: panel.cpyExpired; text: Theme.t("copyright.expired", "版权已到期"); color: Theme.expiryRed; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
 
                 Rectangle {
                     id: licCard
@@ -376,20 +381,20 @@ Rectangle {
                                 color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium
                                 Layout.fillWidth: true; elide: Text.ElideRight; Layout.alignment: Qt.AlignVCenter
                             }
-                            UiBtn { visible: !!panel.meta.licenseUrl; iconName: "external-link"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: "打开许可页面"; onClicked: WinHelper.openExternalUrl(panel.meta.licenseUrl) }
+                            UiBtn { visible: !!panel.meta.licenseUrl; iconName: "external-link"; ghost: true; btnHeight: 22; hPad: 0; iconSize: 12; hintText: Theme.t("license.openPage", "打开许可页面"); onClicked: WinHelper.openExternalUrl(panel.meta.licenseUrl) }
                         }
                         Text {
                             visible: licCard.hasManual && (licCard.rawLicText.length > 0 || !!panel.meta.licenseUrl)
-                            text: "自动识别：" + Theme.autoLicenseLabel(panel.meta.autoCopyrightClass || "unknown")
+                            text: Theme.t("copyright.autoWithText", "自动识别：{text}", { text: Theme.autoLicenseLabel(panel.meta.autoCopyrightClass || "unknown") })
                             color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.fillWidth: true
                         }
                         Text {
                             visible: licCard.rawLicText.length > 0
-                            text: (panel.licenseExpanded || licCard.rawLicText.length <= 180) ? licCard.rawLicText : (licCard.rawLicText.slice(0, 180) + "… 点击展开")
+                            text: (panel.licenseExpanded || licCard.rawLicText.length <= 180) ? licCard.rawLicText : (licCard.rawLicText.slice(0, 180) + "… " + Theme.t("license.more", "展开"))
                             color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); wrapMode: Text.Wrap; Layout.fillWidth: true
                             MouseArea { anchors.fill: parent; enabled: licCard.rawLicText.length > 180; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: panel.licenseExpanded = !panel.licenseExpanded }
                         }
-                        Text { text: "基于内嵌元数据的尽力解读，不构成法律意见"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        Text { text: Theme.t("license.disclaimer", "基于内嵌元数据的尽力解读，不构成法律意见"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); wrapMode: Text.Wrap; Layout.fillWidth: true }
                     }
                 }
             }
@@ -400,7 +405,7 @@ Rectangle {
                 Layout.fillWidth: true; implicitHeight: confCol.implicitHeight + Theme.dp(16); radius: Theme.radiusSm; color: Theme.amberBg; border.width: Theme.hairline(); border.color: Theme.starAmber
                 ColumnLayout {
                     id: confCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(8); spacing: Theme.dp(4)
-                    Text { text: "⚠ 检测到同名冲突字体文件（" + (panel.meta.conflictPaths ? panel.meta.conflictPaths.length : 0) + " 份）"; color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
+                    Text { text: "⚠ " + Theme.t("detail.conflictTitle", "名称冲突") + " (" + (panel.meta.conflictPaths ? panel.meta.conflictPaths.length : 0) + ")"; color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
                     Repeater {
                         model: panel.meta.conflictPaths || []
                         delegate: Text {
@@ -416,8 +421,8 @@ Rectangle {
                 visible: !!(panel.charset && panel.charset.length > 0); Layout.fillWidth: true; spacing: Theme.dp(6)
                 RowLayout {
                     Layout.fillWidth: true
-                    SecTitle { text: "字符集网格 (" + panel.charset.length + " 码位" + (panel.hoveredGlyphHex ? (" · " + panel.hoveredGlyphHex) : " · 点击复制") + ")"; Layout.fillWidth: true }
-                    LinkAction { visible: panel.charset.length > 96 && !panel.showAllGlyphs; text: "展开全部"; onTriggered: panel.showAllGlyphs = true }
+                    SecTitle { text: Theme.t("qt.detail.glyphMap", "字符集网格 ({count} 码位 · {suffix})", { count: panel.charset.length, suffix: panel.hoveredGlyphHex || Theme.t("detail.clickToCopy", "点击复制") }); Layout.fillWidth: true }
+                    LinkAction { visible: panel.charset.length > 96 && !panel.showAllGlyphs; text: Theme.t("glyph.showAll", "显示全部 {count} 个字形", { count: panel.charset.length }); onTriggered: panel.showAllGlyphs = true }
                 }
                 GridView {
                     id: glyphGrid
@@ -436,7 +441,7 @@ Rectangle {
                             id: gHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onEntered: panel.hoveredGlyphHex = gCell.hexCode
                             onExited: if (panel.hoveredGlyphHex === gCell.hexCode) panel.hoveredGlyphHex = ""
-                            onClicked: Backend.copyText(gCell.glyphChar, "已复制字符 " + gCell.glyphChar + " (" + gCell.hexCode + ")")
+                            onClicked: Backend.copyText(gCell.glyphChar, Theme.t("glyph.copied", "已复制“{ch}”", { ch: gCell.glyphChar }) + " (" + gCell.hexCode + ")")
                         }
                     }
                 }
@@ -445,7 +450,7 @@ Rectangle {
             // Tags editor
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.dp(6)
-                SecTitle { text: "标签" }
+                SecTitle { text: Theme.t("detail.tags", "标签") }
                 Flow {
                     Layout.fillWidth: true; spacing: Theme.dp(5)
                     Repeater {
@@ -478,7 +483,7 @@ Rectangle {
                                     Backend.setFamilyTags(panel.familyName, cur); Backend.playSound("tag-add"); text = ""
                                 }
                             }
-                            Text { visible: !addTagInput.text; anchors.verticalCenter: parent.verticalCenter; text: "+ 添加标签回车..."; color: Theme.textTertiary; font: addTagInput.font }
+                            Text { visible: !addTagInput.text; anchors.verticalCenter: parent.verticalCenter; text: Theme.t("tag.addPlaceholder", "添加标签…"); color: Theme.textTertiary; font: addTagInput.font }
                         }
                     }
                 }
@@ -487,7 +492,7 @@ Rectangle {
             // Persistent Note editor
             ColumnLayout {
                 Layout.fillWidth: true; spacing: Theme.dp(4)
-                SecTitle { text: "备注" }
+                SecTitle { text: Theme.t("detail.notes", "备注") }
                 Rectangle {
                     Layout.fillWidth: true; height: Theme.dp(58); radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: noteEdit.activeFocus ? Theme.accent : Theme.border
                     TextEdit {
@@ -503,20 +508,20 @@ Rectangle {
                 ColumnLayout {
                     id: metaCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(10); spacing: Theme.dp(5)
                     property var f: panel.activeFace
-                    SecTitle { text: "技术与版权元数据" }
+                    SecTitle { text: Theme.t("qt.detail.metaHeading", "技术与版权元数据") }
                     MetaLine {
                         text: "PostScript: " + (metaCol.f ? metaCol.f.postscriptName : "-"); elide: Text.ElideRight
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (metaCol.f && metaCol.f.postscriptName) Backend.copyText(metaCol.f.postscriptName, "已复制 PostScript 名") }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (metaCol.f && metaCol.f.postscriptName) Backend.copyText(metaCol.f.postscriptName, Theme.t("toast.copied", "已复制{what}", { what: " PostScript" })) }
                     }
                     MetaLine {
-                        text: "格式: " + (metaCol.f ? metaCol.f.format.toUpperCase() : "-") + "  ·  字形: " + (metaCol.f ? metaCol.f.glyphCount : 0) + "  ·  总计: " + Theme.formatBytes(panel.meta.totalSize || (metaCol.f ? metaCol.f.fileSize : 0))
+                        text: Theme.t("detail.format", "格式") + ": " + (metaCol.f ? metaCol.f.format.toUpperCase() : "-") + "  ·  " + Theme.t("detail.glyphs", "字形") + ": " + (metaCol.f ? metaCol.f.glyphCount : 0) + "  ·  " + Theme.t("detail.fileSize", "文件大小") + ": " + Theme.formatBytes(panel.meta.totalSize || (metaCol.f ? metaCol.f.fileSize : 0))
                     }
-                    MetaLine { visible: (panel.meta.charsetTotal || 0) > 0; text: "字符集: " + (panel.meta.charsetTotal || 0) + " 字符（含汉字 " + (panel.meta.hanCount || 0) + " 字）" }
-                    MetaLine { visible: !!panel.meta.foundry; text: "厂商: " + (panel.meta.foundry || ""); wrapMode: Text.Wrap }
-                    MetaLine { visible: !!(metaCol.f && metaCol.f.scripts && metaCol.f.scripts.length > 0); text: "支持文字: " + ((metaCol.f && metaCol.f.scripts) ? metaCol.f.scripts.join(" · ") : ""); wrapMode: Text.Wrap }
+                    MetaLine { visible: (panel.meta.charsetTotal || 0) > 0; text: Theme.t("detail.charset", "字符集") + ": " + Theme.t("detail.charsetValue", "{total} 字符 · 汉字 {han}", { total: panel.meta.charsetTotal || 0, han: panel.meta.hanCount || 0 }) }
+                    MetaLine { visible: !!panel.meta.foundry; text: Theme.t("detail.foundry", "字体厂商") + ": " + (panel.meta.foundry || ""); wrapMode: Text.Wrap }
+                    MetaLine { visible: !!(metaCol.f && metaCol.f.scripts && metaCol.f.scripts.length > 0); text: Theme.t("detail.scripts", "文字系统") + ": " + ((metaCol.f && metaCol.f.scripts) ? metaCol.f.scripts.join(" · ") : ""); wrapMode: Text.Wrap }
                     ColumnLayout {
                         visible: !!(panel.meta.infoFiles && panel.meta.infoFiles.length > 0); Layout.fillWidth: true; spacing: Theme.dp(3)
-                        Text { text: "目录内授权 / 说明文件（点击打开）:"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                        Text { text: Theme.t("qt.detail.infoFiles", "目录内授权 / 说明文件（点击打开）:"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
                         Flow {
                             Layout.fillWidth: true; spacing: Theme.dp(4)
                             Repeater { model: panel.meta.infoFiles || []; delegate: SmallBtn { label: panel.fileNameOf(modelData); onClicked: WinHelper.openLocalFile(modelData) } }
@@ -524,7 +529,7 @@ Rectangle {
                     }
                     MetaLine { visible: !!(panel.meta.licenseNote || panel.meta.license || panel.meta.copyright); text: panel.meta.licenseNote || panel.meta.license || panel.meta.copyright || ""; color: Theme.textTertiary; wrapMode: Text.Wrap }
                     MetaLine {
-                        visible: !!panel.meta.licenseUrl; text: "打开授权链接 ↗ " + (panel.meta.licenseUrl || ""); color: Theme.blueAccent; elide: Text.ElideRight
+                        visible: !!panel.meta.licenseUrl; text: Theme.t("license.openPage", "打开许可页面") + " ↗ " + (panel.meta.licenseUrl || ""); color: Theme.blueAccent; elide: Text.ElideRight
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WinHelper.openExternalUrl(panel.meta.licenseUrl) }
                     }
                     Text {
@@ -537,13 +542,13 @@ Rectangle {
             // Move to Trash (confirmed)
             UiBtn {
                 visible: !!(panel.activeFace && panel.activeFace.source !== "system")
-                Layout.fillWidth: true; btnHeight: 32; danger: true; label: "将此字族移入回收站"
+                Layout.fillWidth: true; btnHeight: 32; danger: true; label: Theme.t("qt.detail.trashBtn", "将此字族移入回收站")
                 onClicked: {
                     var target = panel.familyName
                     panel.requestConfirm(
-                        "移入回收站",
-                        "确定将字族「" + target + "」的所有字体文件移入回收站吗？随时可在回收站还原。",
-                        "移入回收站",
+                        Theme.t("menu.moveToTrash", "移到回收站"),
+                        Theme.t("trashConfirm.note", "字体文件会挪进应用内的回收站，随时可以还原；从库里移出的族也会同时从分组里移除。"),
+                        Theme.t("trashConfirm.confirm", "移到回收站"),
                         function() { panel.closeRequested(); Backend.trashFamilies([target]); Backend.playSound("trash") })
                 }
             }

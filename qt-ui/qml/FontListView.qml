@@ -60,7 +60,7 @@ Item {
                 ColumnLayout {
                     Layout.preferredWidth: Theme.dp(200); spacing: 0
                     Text { text: model.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Text { text: model.faceCount + " 样式 · " + model.format.toUpperCase() + (model.isVariable ? " · VAR" : "") + (model.hasConflict ? " · ⚠冲突" : ""); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+                    Text { text: Theme.t("card.stylesCount_other", "{count} 种样式", { count: model.faceCount }) + " · " + model.format.toUpperCase() + (model.isVariable ? " · VAR" : "") + (model.hasConflict ? (" · ⚠ " + Theme.t("detail.conflictTitle", "名称冲突")) : ""); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
                 }
                 FontPreview {
                     Layout.fillWidth: true; Layout.fillHeight: true; faceId: model.primaryFaceId
@@ -96,7 +96,7 @@ Item {
 
     Text {
         visible: Backend.familyModel.count === 0; anchors.centerIn: parent
-        text: Backend.scanning ? "正在扫描本地字体库..." : "当前筛选条件下没有匹配的字体"
+        text: Backend.scanning ? Theme.t("scan.finding", "正在查找你的字体…") : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
         color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14)
     }
 }
