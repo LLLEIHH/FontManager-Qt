@@ -17,7 +17,7 @@
 <br>
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-1.0.2-gray?style=flat-square)](../../releases)
+[![Version](https://img.shields.io/badge/Version-1.0.3-gray?style=flat-square)](../../releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-gray?style=flat-square)](#-从源码构建)
 [![Built with Qt 6 + Rust](https://img.shields.io/badge/Built%20with-Qt%206%20Quick%20%2B%20Rust-41CD52?style=flat-square)](qt-ui/README.md)
 
@@ -55,7 +55,8 @@
   - 最多 6 个字族同屏对比，支持可变字体轴与 OpenType 特性预览；
   - SHA-256 查重与系统字体去重清理。
 - **全局快捷面板与系统托盘**：支持 `Alt+\`` 全局唤起 QuickBar、自定义无边框标题栏、系统托盘驻留。
-- **在线字库与外部生态**：内置 Google Fonts / Fontsource 在线浏览与下载；提供 `127.0.0.1` 受令牌保护的本地 HTTP API、兼容原版插件生态，以及开箱即用的独立 MCP Server（[mcp/index.mjs](mcp/index.mjs)）。
+- **9 种语言实时切换与智能更新**：内置简体中文、繁體中文、English、日本語、Deutsch、Español、Français、Português (BR)、Русский 9 套地道本地化语言包，设置内即时生效无需重启；支持可选「下载安装包手动更新 / 后台自动静默更新」与官方 SHA-256 校验。
+- **在线字库与外部生态**：内置 Google Fonts / Fontsource 在线浏览与下载；提供 `127.0.0.1` 受令牌保护的本地 HTTP API，并随包附带零依赖独立 MCP Server（[mcp/index.mjs](mcp/index.mjs)）。
 
 ## 📁 仓库结构
 
@@ -107,7 +108,7 @@ cmake --build qt-ui/build
 # 1. 生成仅包含必要 Qt 运行时 DLL 的精简便携目录（dist/FontManagerQt-win-x64/）
 .\scripts\package-qt-release.ps1
 
-# 2. 构建自定义 Win32/GDI+ 自解压安装包（dist/FontManager-1.0.2-Setup-x64.exe）
+# 2. 构建自定义 Win32/GDI+ 自解压安装包（dist/FontManager-1.0.3-Setup-x64.exe）
 .\scripts\build-qt-installer.ps1
 ```
 
@@ -153,7 +154,8 @@ Zero WebView2 / Chromium overhead · Crisp 1:1 physical-pixel 4K previews · Off
 - **Native Low-Memory Shell**: Qt 6 Quick + Rust core (`fontmanager-core` / `fontmanager-ffi`), zero WebView2 or `QtWebEngine` (~`110–140 MB` active private working set depending on library size & display DPI with automatic idle font-file cache eviction, `< 40 MB` when minimized to tray with automatic cache/GPU resource release).
 - **True 4K & Multi-Monitor HiDPI**: `PassThrough` fractional scaling, per-monitor DPI awareness, and a pure Rust `swash` 1:1 physical-pixel glyph rasterizer backed by a strictly byte-bounded LRU cache.
 - **Full Font Workflow**: Instant family/face activation, session-only activation, one-click apply to Photoshop / Illustrator / CorelDRAW, multi-library management, 10-color tags, collections, `.S-FontManager` snapshots, side-by-side comparison (up to 6 families with variable axes & OpenType features), SHA-256 deduplication, global `Alt+\`` QuickBar, and Google Fonts / Fontsource browsing.
-- **Local API, Plugins & MCP**: Token-protected `127.0.0.1` HTTP API, plugin compatibility ([docs/PLUGINS.md](docs/PLUGINS.md)), and a standalone zero-dependency MCP server ([mcp/index.mjs](mcp/index.mjs)).
+- **9-Language Live Switching & Auto-Updates**: Built-in culturally idiomatic localization across 9 locales (`zh-CN`, `zh-TW`, `en`, `ja`, `de`, `es`, `fr`, `pt-BR`, `ru`) with instant runtime switching; supports SHA-256 verified updates in either manual installer or silent background auto-update mode.
+- **Local API & Bundled MCP**: Token-protected `127.0.0.1` HTTP API and a bundled zero-dependency MCP server ([mcp/index.mjs](mcp/index.mjs)).
 - **Custom Native Installer**: Win32/GDI+ self-extracting installer with Windows LZMS compression ([qt-ui/installer/](qt-ui/installer/)).
 
 ## Building from Source (Windows x64 MSVC)

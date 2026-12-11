@@ -32,7 +32,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr wchar_t kAppName[] = L"FontManager";
-constexpr wchar_t kVersion[] = L"1.0.2";
+constexpr wchar_t kVersion[] = L"1.0.3";
 constexpr wchar_t kPublisher[] = L"LLLEIHH (based on IIEOzo)";
 constexpr wchar_t kExeName[] = L"FontManagerQt.exe";
 constexpr wchar_t kUninstallRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FontManager";
@@ -644,7 +644,7 @@ struct InstallerApp {
         {
             std::ofstream marker(dataDir / L".zfm-data-root", std::ios::app);
             if (marker) {
-                marker << "v=1\nversion=1.0.2\n";
+                marker << "v=1\nversion=1.0.3\n";
             }
         }
 
@@ -861,7 +861,7 @@ struct InstallerApp {
                 fillRoundRect(g, verR, S(5.0f), pal.greenBg);
                 Gdiplus::Font verF(L"Microsoft YaHei UI", S(10.5f), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
                 Gdiplus::SolidBrush verBr(pal.accentGreen);
-                g.DrawString(L"v1.0.2", -1, &verF, verR, &csf, &verBr);
+                g.DrawString(L"v1.0.3", -1, &verF, verR, &csf, &verBr);
 
                 Gdiplus::Font tagF(L"Microsoft YaHei UI", S(11.5f), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
                 Gdiplus::SolidBrush tagBr(pal.textSecondary);

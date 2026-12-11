@@ -4,6 +4,20 @@ All notable changes to **FontManager-Qt** are documented here. The format follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.3] — 2026-12-11
+
+### 修复与优化
+
+- **关于页面布局居中对齐修复**：修复 [AboutView.qml](qt-ui/qml/AboutView.qml) 标题、特性 9 宫格卡片、技术栈标签与底部按钮未对齐的问题，窄屏下自动回退流式布局。
+- **9 种语言切换实时生效与地道本地化**：
+  - 打通 `FontBackend::localeStrings` → `Theme.localeMap` / `Theme.localeRev` 响应式多语言管线，启动首帧同步加载、运行期切换语言即时刷新全部 24 个 QML 界面文件无需重启；
+  - 为 `zh-CN`、`zh-TW`、`en`、`ja`、`de`、`es`、`fr`、`pt-BR`、`ru` 9 套语言包补全全部界面与各语言母语字体预览示例句（`qt.sample.default`），采用地道地区软件与排版术语；
+  - 新增自动化契约测试 `inv_15_qml_i18n_keys_exist_in_all_locales`，确保 QML 中每个静态 `Theme.t(...)` 键在全部 9 个语言包中完整且非空；
+  - 顺手修复查重弹窗中打开文件所在目录的方法名调用错误（`openPathInExplorer`）。
+- **文档与仓库清理**：
+  - 清理旧版 Tauri / pnpm 遗留文件（`.npmrc`、`docs/多软件共用插件库.md`）；
+  - 重写与精简 `CONTRIBUTING.md`、`docs/TRANSLATING.md`、`CHANGELOG.md`、`.gitignore`，并同步更新 `README.md`、`docs/PLUGINS.md`、`mcp/README.md` 与 `.github/workflows/release.yml` 以完全匹配 Qt 6 架构。
+
 ## [1.0.2] — 2026-12-11
 
 ### 新增功能

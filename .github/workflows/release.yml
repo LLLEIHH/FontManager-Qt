@@ -1,7 +1,7 @@
 # Automated Windows x64 Release workflow for FontManager-Qt
 #
 # Triggers:
-#   - Pushing a version tag matching `v*` (e.g. `v1.0.2`)
+#   - Pushing a version tag matching `v*` (e.g. `v1.0.3`)
 #   - Manual run via Actions -> Release (Windows x64) -> Run workflow
 #
 # Outputs attached to the GitHub Release:
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v1.0.2)"
+        description: "Release tag to build and publish (e.g. v1.0.3)"
         required: true
         type: string
 
