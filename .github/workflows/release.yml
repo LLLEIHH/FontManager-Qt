@@ -165,22 +165,24 @@ jobs:
           ) -join "`n"
           [System.IO.File]::WriteAllText((Join-Path (Resolve-Path "dist").Path "SHA256SUMS.txt"), "$sums`n", [System.Text.UTF8Encoding]::new($false))
 
-          $notes = @"
-## FontManager-Qt $($env:RELEASE_TAG)
-
-> 本项目基于 [IIEOzo/FontManager](https://github.com/706972745/FontManager)（Copyright © 2026 IIEOzo）衍生，采用 **Qt 6 Quick (QML) + Rust CXX FFI** 独立重写桌面端与安装程序（Copyright © 2026 LLLEIHH），遵循 **GNU General Public License v3.0** 开源协议。
-
-### 下载说明（Windows x64）
-- **``$($setupItem.Name)``**（$setupMb MB，推荐）：原生 Win32/GDI+ LZMS 自解压安装/升级/卸载程序，自动创建快捷方式与文件关联。
-- **``$($zipItem.Name)``**（$zipMb MB）：解压即用的绿色便携版，双击 ``FontManagerQt.exe`` 运行。
-
-> 注：安装包暂未签名，Windows SmartScreen 首次运行可能提示未知发布者，可核对下方 SHA-256 后选择「更多信息 → 仍要运行」。
-
-### SHA-256 校验值
-``````text
-$sums
-``````
-"@
+          $bt = [char]96
+          $fence = "$bt$bt$bt"
+          $notes = @(
+            "## FontManager-Qt $($env:RELEASE_TAG)"
+            ""
+            "> 本项目基于 [IIEOzo/FontManager](https://github.com/706972745/FontManager)（Copyright © 2026 IIEOzo）衍生，采用 **Qt 6 Quick (QML) + Rust CXX FFI** 独立重写桌面端与安装程序（Copyright © 2026 LLLEIHH），遵循 **GNU General Public License v3.0** 开源协议。"
+            ""
+            "### 下载说明（Windows x64）"
+            "- **$bt$($setupItem.Name)$bt**（$setupMb MB，推荐）：原生 Win32/GDI+ LZMS 自解压安装/升级/卸载程序，自动创建快捷方式与文件关联。"
+            "- **$bt$($zipItem.Name)$bt**（$zipMb MB）：解压即用的绿色便携版，双击 ${bt}FontManagerQt.exe${bt} 运行。"
+            ""
+            "> 注：安装包暂未签名，Windows SmartScreen 首次运行可能提示未知发布者，可核对下方 SHA-256 后选择「更多信息 → 仍要运行」。"
+            ""
+            "### SHA-256 校验值"
+            "${fence}text"
+            $sums
+            $fence
+          ) -join "`n"
           [System.IO.File]::WriteAllText((Join-Path (Resolve-Path "dist").Path "release-notes.md"), $notes, [System.Text.UTF8Encoding]::new($false))
           Write-Host "Release artifacts ready:"
           Write-Host $sums
