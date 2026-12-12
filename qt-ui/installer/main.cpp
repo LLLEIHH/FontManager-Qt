@@ -1,6 +1,12 @@
+#ifndef UNICODE
 #define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 
 #include <windows.h>
 #include <windowsx.h>
@@ -1489,10 +1495,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP: {
         if (app->pressed != HitId::None) {
-            ::ReleaseCapture();
-            HitId h = app->hitTest(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-            HitId was = app->pressed;
+            const HitId was = app->pressed;
             app->pressed = HitId::None;
+            ::ReleaseCapture();
+            const HitId h = app->hitTest(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             ::InvalidateRect(hwnd, nullptr, FALSE);
             if (h == was) app->handleClick(h);
         }
