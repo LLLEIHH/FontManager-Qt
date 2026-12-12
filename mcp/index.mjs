@@ -81,7 +81,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PROTOCOL_VERSION = "2024-11-05";
 
@@ -93,11 +93,11 @@ const PROTOCOL_VERSION = "2024-11-05";
  * 请求头就变成 `x-zfm-client: mcp:claude`，能分别授权 / 收回。
  * 不设这个变量 = 通用 `mcp`（勾了 `mcp` 就等于允许所有 MCP）。
  */
-const CLIENT_NAME = (() => {
+function currentClientName() {
   const raw = String(process.env.ZFM_CLIENT_NAME || "").trim().toLowerCase();
   if (!raw) return "mcp";
   return /^[a-z0-9._-]{1,40}$/.test(raw) ? `mcp:${raw}` : "mcp";
-})();
+}
 const SERVER_INFO = { name: "fontmanager", version: "1.7.0" };
 
 /** `GET /fonts` 的默认/上限页大小。 */
@@ -118,7 +118,13 @@ const ERROR_BODY_LIMIT = 800;
  * `license=free` 恒返回 `total:0`（服务端没有这个分类），`timelimited` 同样是 0。
  * 服务端对不认识的分类不报错、只回空集合，于是「空」看起来和「真的没有」一模一样。
  */
-export const LICENSE_CLASSES = ["free_commercial", "free_personal", "paid", "unknown"];
+export const LICENSE_CLASSES = [
+  "free_commercial",
+  "free_personal",
+  "paid",
+  "timelimited",
+  "unknown",
+];
 
 /** 版权人工标记可写入的状态枚举（`auto` = 清除覆盖，恢复自动识别）。 */
 export const COPYRIGHT_WRITE_STATUSES = [
@@ -230,7 +236,7 @@ export function parseInstallLocations(text) {
     const m = /^\s+(.+?)\s+REG_[A-Z_]+\s+(.+?)\s*$/.exec(rawLine);
     if (!m) continue;
     const name = m[1].trim();
-    const value = m[2].trim();
+    const value = m[2].trim().replace(/^"(.*)"$/, "$1").trim();
     if (/^DisplayName$/i.test(name)) block.displayName = value;
     else if (/^InstallLocation$/i.test(name)) block.installLocation = value;
   }
@@ -254,24 +260,46 @@ export function parseInstallLocations(text) {
 export function listRegistryInstallDirs({ execFileSync: run = execFileSync } = {}) {
   if (process.platform !== "win32") return [];
   const out = [];
+  const pushUnique = (loc) => {
+    const clean = typeof loc === "string" ? loc.trim().replace(/^"(.*)"$/, "$1").trim() : "";
+    if (clean && !out.includes(clean)) out.push(clean);
+  };
+  const regOpts = {
+    encoding: "utf8",
+    timeout: REG_TIMEOUT_MS,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  };
+  // ① 优先直查固定子键 Uninstall\FontManager（快且不受无关子键 ACL 拒绝影响）
+  for (const key of REG_UNINSTALL_KEYS) {
+    try {
+      const direct = run("reg", ["query", `${key}\\FontManager`, "/v", "InstallLocation"], regOpts) || "";
+      for (const rawLine of direct.split(/\r?\n/)) {
+        const m = /^\s+InstallLocation\s+REG_[A-Z_]+\s+(.+?)\s*$/i.exec(rawLine);
+        if (m) pushUnique(m[1]);
+      }
+    } catch {
+      // 子键不存在或权限受限是常见情况，继续递归回退
+    }
+  }
+  // ② 回退扫描 GUID 等历史子键；即使 reg.exe 因无关子键权限退出码为 1，仍解析已打印的 stdout
   for (const key of REG_UNINSTALL_KEYS) {
     let text = "";
     try {
-      text =
-        run("reg", ["query", key, "/s", "/f", "FontManager", "/d"], {
-          encoding: "utf8",
-          timeout: REG_TIMEOUT_MS,
-          windowsHide: true,
-        }) || "";
+      text = run("reg", ["query", key, "/s", "/f", "FontManager", "/d"], regOpts) || "";
     } catch (e) {
-      process.stderr.write(
-        `[fontmanager-mcp] 注册表探测跳过（${key}）：${
-          (e && e.code) || (e && e.message) || String(e)
-        }\n`
-      );
-      continue;
+      if (e && typeof e.stdout === "string" && e.stdout.trim() !== "") {
+        text = e.stdout;
+      } else {
+        process.stderr.write(
+          `[fontmanager-mcp] 注册表探测跳过（${key}）：${
+            (e && e.code) || (e && e.message) || String(e)
+          }\n`
+        );
+        continue;
+      }
     }
-    for (const loc of parseInstallLocations(text)) out.push(loc);
+    for (const loc of parseInstallLocations(text)) pushUnique(loc);
   }
   return out;
 }
@@ -726,14 +754,6 @@ export function parseLicense(raw, name = "license") {
   }
   const v = String(raw).trim().toLowerCase();
   if (LICENSES.includes(v)) return v;
-  if (v === "timelimited") {
-    throw argError(
-      `${name}「timelimited」在**服务端没有这个分类**，这个取值恒为空（` +
-        "服务端 copyrightClass 只有 free_commercial / free_personal / paid / unknown）；" +
-        `要找免费字体请用 ${name}:"${LICENSE_ALIAS}"` +
-        "（= free_commercial + free_personal 的聚合别名），或按需精确到其中一类"
-    );
-  }
   throw argError(
     `${name}「${raw}」不认识，只能是 ${all}` +
       `（free = free_commercial + free_personal 的聚合别名）`
@@ -1678,9 +1698,21 @@ export function humanizeServerError(text) {
   );
 }
 
-async function call(method, route, body) {
+const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+const LONG_HTTP_TIMEOUT_MS = 180_000;
+
+async function call(method, route, body, opts = {}) {
   const { api, path: apiPath } = resolveApi();
   const { base, token } = api;
+  const timeoutMs =
+    typeof opts.timeoutMs === "number" && opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : DEFAULT_HTTP_TIMEOUT_MS;
+  const ac = new AbortController();
+  const timer = setTimeout(() => {
+    ac.abort(new Error(`请求超时（>${Math.round(timeoutMs / 1000)}s）`));
+  }, timeoutMs);
+  if (typeof timer.unref === "function") timer.unref();
   let res;
   try {
     res = await fetch(base + route, {
@@ -1689,10 +1721,11 @@ async function call(method, route, body) {
         Authorization: `Bearer ${token}`,
         // 主程序 1.9.25 起：危险操作要「总开关 + 单独授权」两道闸，
         // MCP 靠这个头把自己和「本地 API 脚本」区分开。
-        "x-zfm-client": CLIENT_NAME,
+        "x-zfm-client": currentClientName(),
         "Content-Type": "application/json",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ac.signal,
     });
   } catch (e) {
     // 2026-11-30 QA 复核：这里原来直接放行 fetch 的原始异常，用户只看到
@@ -1708,6 +1741,8 @@ async function call(method, route, body) {
         "打开 FontManager 后重试，或删掉该文件让 MCP 重新发现",
       { cause: e }
     );
+  } finally {
+    clearTimeout(timer);
   }
   const text = await res.text();
   let data;
@@ -1729,9 +1764,22 @@ async function call(method, route, body) {
       humanized.length > ERROR_BODY_LIMIT
         ? `${humanized.slice(0, ERROR_BODY_LIMIT)}…（已截断）`
         : humanized;
-    throw new Error(`HTTP ${res.status}${clipped ? `：${clipped}` : ""}`);
+    const err = new Error(`HTTP ${res.status}${clipped ? `：${clipped}` : ""}`);
+    err.status = res.status;
+    throw err;
   }
   return data;
+}
+
+function wrapPluginUnsupported(toolName, e) {
+  if (e && e.status === 404) {
+    return new Error(
+      `当前连接的 FontManager-Qt 未提供插件运行时接口（HTTP 404），` +
+        `因此 ${toolName} 在 Qt 6 版中不可用；` +
+        "请改用字体查询、启停、快照、版权审计与整理类内置工具"
+    );
+  }
+  return e;
 }
 
 // ─────────── 1.6.0：快照 / 整理数据 / 启停 的预检与回读（D4–D8）───────────
@@ -1981,7 +2029,7 @@ async function setFamiliesActive(families, active) {
     return out;
   }
 
-  const data = await call("POST", route, { families });
+  const data = await call("POST", route, { families }, { timeoutMs: LONG_HTTP_TIMEOUT_MS });
   // `changed` 由**服务端真值**决定，不是「发过写请求」就算改过：
   // 传一组纯系统字体时服务端回 `faces:0, skippedSystem:N`（容器里改不动），
   // 如果这时还回 changed:true，Agent 会念成「已经启用了」—— 而那正是一个字体都没启用。
@@ -2106,10 +2154,9 @@ const TOOLS = [
           type: "string",
           enum: LICENSES,
           description:
-            "版权分类。free = free_commercial + free_personal 的聚合别名（最常用，" +
-            "实测 957+184=1141 个面）；也可精确到 free_commercial / free_personal / paid / unknown。" +
-            "注意：服务端没有 timelimited 这个分类（传了会报错），" +
-            "另有约 325 个面 copyrightClass 为空、任何分类都查不到",
+            "版权分类。free = free_commercial + free_personal 的聚合别名（最常用）；" +
+            "也可精确到 free_commercial / free_personal / paid / timelimited / unknown。" +
+            "另有部分未分类字面 copyrightClass 为空、任何分类都查不到",
         },
         limit: {
           type: "integer",
@@ -2295,9 +2342,9 @@ const TOOLS = [
     description:
       "按版权分类列出字族，例如免费商用筛查、paid 筛查；常与 deactivate_fonts 组合做批量治理。" +
       "取值：free（= free_commercial + free_personal 的聚合别名，两类各扫一遍、families 取并集、" +
-      "totalFaces 相加、并给 breakdown）/ free_commercial / free_personal / paid / unknown；" +
-      "服务端没有 timelimited 这个分类（传了直接报错）。自动翻页拉全量（结果里 truncated 表示是否因安全上限提前停止）。" +
-      "返回体另带 coverage{faces,classified,unclassified}：四个分类只覆盖全库的一部分，" +
+      "totalFaces 相加、并给 breakdown）/ free_commercial / free_personal / paid / timelimited / unknown。" +
+      "自动翻页拉全量（结果里 truncated 表示是否因安全上限提前停止）。" +
+      "返回体另带 coverage{faces,classified,unclassified}：五类合计只覆盖全库的一部分，" +
       "剩下的字面 copyrightClass 为空、任何分类都查不到 —— 报「未分类」数字时别把它算进任何一类。",
     inputSchema: {
       type: "object",
@@ -2604,16 +2651,19 @@ async function runTool(name, args = {}) {
       // 免得 Agent 以为这就是全部（以前 limit 被封顶 2000 时也毫无提示）。
       const total = typeof data.total === "number" ? data.total : undefined;
       const page = Array.isArray(data.faces) ? data.faces : [];
+      const base = { ...data };
+      delete base.items;
       const out = full
         ? {
-            ...data,
+            ...base,
+            faces: page,
             full: true,
             note:
               "full=true：字面字段原样返回（含 copyright/localizedNames/panose/scripts 等，" +
               "单条约 1.7KB）。只看「有什么、在不在」时用默认瘦身视图更省上下文。",
           }
         : {
-            ...data,
+            ...base,
             faces: page.map(projectFace),
             slim: true,
             note:
@@ -2781,7 +2831,8 @@ async function runTool(name, args = {}) {
         data = await call(
           "POST",
           `/snapshots/${encodeURIComponent(name)}/apply`,
-          {}
+          {},
+          { timeoutMs: LONG_HTTP_TIMEOUT_MS }
         );
       } catch (e) {
         // D4：名字打错时服务端只说「没有名为 X 的快照」，不说有哪些 —— 补上名单
@@ -2794,7 +2845,9 @@ async function runTool(name, args = {}) {
           ? data.report
           : {};
       const deactivated =
-        typeof report.deactivated === "number" ? report.deactivated : 0;
+        typeof report.deactivated === "number"
+          ? report.deactivated
+          : (typeof data?.deactivated === "number" ? data.deactivated : 0);
       if (deactivated > 0) {
         return {
           ...data,
@@ -2833,10 +2886,17 @@ async function runTool(name, args = {}) {
           `字体库里没有「${family}」这个字族；先用 list_families 或 list_fonts{query} 查准确名字`
         );
       }
-      const written = await call("PUT", "/curation/rating", { family, stars });
+      const canonical =
+        Array.isArray(probe.faces) &&
+        probe.faces[0] &&
+        typeof probe.faces[0].family === "string" &&
+        probe.faces[0].family.trim() !== ""
+          ? probe.faces[0].family.trim()
+          : family;
+      const written = await call("PUT", "/curation/rating", { family: canonical, stars });
       const out = {
         ...(written && typeof written === "object" ? written : {}),
-        family,
+        family: canonical,
         stars,
       };
       // D5：写完**回读**校验。服务端 set_rating 的返回体是它自己记下的值
@@ -2869,31 +2929,31 @@ async function runTool(name, args = {}) {
         !Array.isArray(curation.ratings)
           ? curation.ratings
           : {};
-      const has = Object.prototype.hasOwnProperty.call(ratings, family);
-      const actual = has ? ratings[family] : undefined;
+      const has = Object.prototype.hasOwnProperty.call(ratings, canonical);
+      const actual = has ? ratings[canonical] : undefined;
       if (stars >= 1) {
         if (actual === stars) {
           out.verified = true;
           out.note =
-            `回读一致：GET /curation 的 ratings["${family}"] = ${actual}。` +
+            `回读一致：GET /curation 的 ratings["${canonical}"] = ${actual}。` +
             "（打分时会自动收进 favorites，可用 list_curation 看）";
         } else {
           out.verified = false;
           out.warning =
-            `回读不一致：刚写了 ${stars} 星，但 GET /curation 里 ratings["${family}"] = ` +
+            `回读不一致：刚写了 ${stars} 星，但 GET /curation 里 ratings["${canonical}"] = ` +
             `${has ? JSON.stringify(actual) : "不存在"}（期望 ${stars}）—— ` +
             "可能是写入没落盘或被别的进程覆盖；用 list_curation 再看一次，仍不一致就重写一遍";
         }
       } else if (!has) {
         out.verified = true;
         out.note =
-          `回读一致：GET /curation 里已经没有 ratings["${family}"]（评分已清除）。` +
+          `回读一致：GET /curation 里已经没有 ratings["${canonical}"]（评分已清除）。` +
           "注意「清除评分」不会取消收藏（服务端行为），收藏还在 favorites 里";
       } else {
         out.verified = false;
         out.warning =
           `回读不一致：传的是 stars:0（清除评分），但 GET /curation 里 ` +
-          `ratings["${family}"] 还是 ${JSON.stringify(actual)}（期望这个键不存在）—— ` +
+          `ratings["${canonical}"] 还是 ${JSON.stringify(actual)}（期望这个键不存在）—— ` +
           "用 list_curation 再看一次，仍不一致就重传 stars:0";
       }
       return out;
@@ -2967,7 +3027,12 @@ async function runTool(name, args = {}) {
       return call("GET", "/health");
     case "list_plugins": {
       // 服务端没有 query 参数，也没有「瘦身」开关 —— 两件事都在 MCP 层做。
-      const data = await call("GET", "/plugins");
+      let data;
+      try {
+        data = await call("GET", "/plugins");
+      } catch (e) {
+        throw wrapPluginUnsupported("list_plugins", e);
+      }
       const all = Array.isArray(data.plugins) ? data.plugins : [];
       const total = typeof data.total === "number" ? data.total : all.length;
       const hit = filterPlugins(all, args.query);
@@ -3004,7 +3069,12 @@ async function runTool(name, args = {}) {
       //   ① 服务端 enable 对未知 id 报的是「没找到插件「x」；目录：…」，把内部目录糊到用户脸上；
       //   ② 服务端 disable 走的是 `let _ = disable(id)`（故意吞错），**未知 id 也会回 ok:true** ——
       //      「停用了一个不存在的插件」会被当成成功。这是 MCP 层唯一能拦住的地方。
-      const data = await call("GET", "/plugins");
+      let data;
+      try {
+        data = await call("GET", "/plugins");
+      } catch (e) {
+        throw wrapPluginUnsupported("set_plugin_enabled", e);
+      }
       const all = Array.isArray(data.plugins) ? data.plugins : [];
       const target = all.find((p) => p && String(p.id) === id);
       if (!target) {
@@ -3058,7 +3128,12 @@ async function runTool(name, args = {}) {
             `只是想去掉这个插件请用 set_plugin_enabled{id,enabled:false} —— 那只是停用，目录留着`
         );
       }
-      const data = await call("GET", "/plugins");
+      let data;
+      try {
+        data = await call("GET", "/plugins");
+      } catch (e) {
+        throw wrapPluginUnsupported("uninstall_plugin", e);
+      }
       const all = Array.isArray(data.plugins) ? data.plugins : [];
       const target = all.find((p) => p && String(p.id) === id);
       if (!target) {
@@ -3138,6 +3213,7 @@ async function runTool(name, args = {}) {
       try {
         data = await call("POST", "/plugins/install", { path: zip });
       } catch (e) {
+        if (e && e.status === 404) throw wrapPluginUnsupported("install_plugin", e);
         const first = (e && e.message) || String(e);
         // 只有「文件被占用」这一类才值得自动修复：先停用插件、等进程退出、再重试一次。
         // 其它失败（包坏了 / 没权限）原样抛出，别拿停用当万能药。
@@ -3150,7 +3226,12 @@ async function runTool(name, args = {}) {
     }
     case "list_runtimes": {
       // 运行时列表本身不大（两个条目约 0.6KB），直接透传，只补一个明确的 total。
-      const data = await call("GET", "/runtimes");
+      let data;
+      try {
+        data = await call("GET", "/runtimes");
+      } catch (e) {
+        throw wrapPluginUnsupported("list_runtimes", e);
+      }
       const list = Array.isArray(data.runtimes) ? data.runtimes : [];
       return {
         total: typeof data.total === "number" ? data.total : list.length,
@@ -3202,7 +3283,14 @@ async function runTool(name, args = {}) {
           `字体库里没有「${family}」这个字族；先用 list_families 或 inspect_fonts{query} 查准确名字`
         );
       }
-      const payload = { family, status };
+      const canonical =
+        Array.isArray(probe.faces) &&
+        probe.faces[0] &&
+        typeof probe.faces[0].family === "string" &&
+        probe.faces[0].family.trim() !== ""
+          ? probe.faces[0].family.trim()
+          : family;
+      const payload = { family: canonical, status };
       if (expiry !== undefined) payload.expiry = expiry;
       return await call("PUT", "/curation/copyright", payload);
     }
@@ -3222,12 +3310,19 @@ async function runTool(name, args = {}) {
           `字体库里没有「${family}」这个字族；先用 list_families 或 inspect_fonts{query} 查准确名字`
         );
       }
+      const canonical =
+        Array.isArray(probe.faces) &&
+        probe.faces[0] &&
+        typeof probe.faces[0].family === "string" &&
+        probe.faces[0].family.trim() !== ""
+          ? probe.faces[0].family.trim()
+          : family;
       if (mode === "replace") {
-        return await call("PUT", "/curation/tags", { family, tags });
+        return await call("PUT", "/curation/tags", { family: canonical, tags });
       }
       return await call("POST", "/curation/batch", {
         dryRun: false,
-        items: [{ family, tags, tagsMode: mode }],
+        items: [{ family: canonical, tags, tagsMode: mode }],
       });
     }
     case "manage_collection": {
@@ -3262,7 +3357,14 @@ async function runTool(name, args = {}) {
           `字体库里没有「${family}」这个字族；先用 list_families 或 inspect_fonts{query} 查准确名字`
         );
       }
-      return await call("PUT", "/curation/note", { family, note: args.note });
+      const canonical =
+        Array.isArray(probe.faces) &&
+        probe.faces[0] &&
+        typeof probe.faces[0].family === "string" &&
+        probe.faces[0].family.trim() !== ""
+          ? probe.faces[0].family.trim()
+          : family;
+      return await call("PUT", "/curation/note", { family: canonical, note: args.note });
     }
     case "batch_curate": {
       const dryRun = parseBool(args.dryRun, "dryRun", false);
@@ -3383,6 +3485,7 @@ function start() {
     } catch {
       return;
     }
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) return;
     const { id, method, params } = msg;
 
     try {
@@ -3434,9 +3537,16 @@ function start() {
 }
 
 // ── 只有「直接执行」才起服务：`node tests/xxx.test.ts` import 本文件时保持安静 ──
-const invokedDirectly =
-  typeof process.argv[1] === "string" &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+const invokedDirectly = (() => {
+  if (typeof process.argv[1] !== "string" || process.argv[1] === "") return false;
+  try {
+    const selfPath = fs.realpathSync(fileURLToPath(import.meta.url));
+    const entryPath = fs.realpathSync(process.argv[1]);
+    return selfPath === entryPath;
+  } catch {
+    return import.meta.url === pathToFileURL(process.argv[1]).href;
+  }
+})();
 if (invokedDirectly) start();
 
 export { TOOLS, runTool, call };

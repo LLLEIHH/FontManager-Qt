@@ -23,7 +23,7 @@ on:
         type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -47,8 +47,9 @@ jobs:
         shell: pwsh
         env:
           TAG_INPUT: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = if ($env:TAG_INPUT) { $env:TAG_INPUT.Trim() } else { "${{ github.ref_name }}" }
+          $tag = if ($env:TAG_INPUT) { $env:TAG_INPUT.Trim() } else { $env:REF_NAME }
           if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') {
             throw "Release tag must match vX.Y.Z, got: $tag"
           }
@@ -126,7 +127,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hdrDst = "target\cxxbridge-include\fontmanager-ffi\src\lib.rs.h"
           $cxxDst = "target\cxxbridge-include\rust\cxx.h"
-          $hdrValid = (Test-Path $hdrDst -PathType Leaf) -and ((Get-Item $hdrDst).Length -gt 0)
+          $hdrValid = (Test-Path $hdrDst -PathType Leaf) -and ((Get-Item $hdrDst).Length -gt 0) -and (Test-Path $cxxDst -PathType Leaf) -and ((Get-Item $cxxDst).Length -gt 0)
           if (-not $hdrValid) {
             $genH = Get-ChildItem "target\release\build" -Filter "lib.rs.h" -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             $genCxx = Get-ChildItem "target\release\build" -Filter "cxx.h" -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -165,6 +166,16 @@ jobs:
           $staging = "dist\release-staging\FontManagerQt-win-x64"
 
           .\scripts\package-qt-release.ps1 -QtBinDir $qtBin -OutDir $staging
+
+          foreach ($req in @("FontManagerQt.exe", "Qt6Core.dll", "vcruntime140.dll", "msvcp140.dll")) {
+            if (-not (Test-Path (Join-Path $staging $req))) {
+              throw "Missing required packaged runtime file: $req"
+            }
+          }
+          $prodVer = (Get-Item (Join-Path $staging "FontManagerQt.exe")).VersionInfo.ProductVersion
+          if ($prodVer -ne $ver) {
+            throw "FontManagerQt.exe ProductVersion mismatch: expected $ver, got '$prodVer'"
+          }
 
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zipPath = Join-Path (Resolve-Path "dist").Path "FontManager-$ver-Portable-x64.zip"

@@ -186,16 +186,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("建目录失败 {}：{e}", parent.display()))?;
     }
-    if path.exists() {
+    if let Ok(old_bytes) = fs::read(path) {
         let bak = path.with_extension("json.bak");
-        let _ = fs::copy(path, &bak);
+        let _ = crate::store::write_bytes_atomic(&bak, &old_bytes);
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, bytes).map_err(|e| format!("写临时文件失败 {}：{e}", tmp.display()))?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("替换失败 {}：{e}", path.display())
-    })
+    crate::store::write_bytes_atomic(path, bytes)
+        .map_err(|e| format!("原子写入失败 {}：{e}", path.display()))
 }
 
 /// 把当前内存状态写回库。

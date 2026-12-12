@@ -300,10 +300,14 @@ fn parse_subtable(data: &[u8], sub: &Subtable) -> Vec<(u32, u16)> {
             }
         }
         12 | 13 => {
+            const MAX_CMAP_PAIRS: usize = 200_000;
             let Some(groups) = u32_at(data, off + 12) else {
                 return out;
             };
             for g in 0..groups.min(100_000) as usize {
+                if out.len() >= MAX_CMAP_PAIRS {
+                    break;
+                }
                 let p = off + 16 + g * 12;
                 let (Some(start), Some(end), Some(gid)) =
                     (u32_at(data, p), u32_at(data, p + 4), u32_at(data, p + 8))
@@ -314,13 +318,18 @@ fn parse_subtable(data: &[u8], sub: &Subtable) -> Vec<(u32, u16)> {
                     continue;
                 }
                 for code in start..=end {
-                    let g = if sub.format == 12 {
-                        gid + (code - start)
+                    if out.len() >= MAX_CMAP_PAIRS {
+                        break;
+                    }
+                    let Some(g_id) = (if sub.format == 12 {
+                        gid.checked_add(code - start)
                     } else {
-                        gid
+                        Some(gid)
+                    }) else {
+                        break;
                     };
-                    if g != 0 && g <= 0xFFFF {
-                        out.push((code, g as u16));
+                    if g_id != 0 && g_id <= 0xFFFF {
+                        out.push((code, g_id as u16));
                     }
                 }
             }
@@ -448,20 +457,22 @@ fn build_format4(pairs: &[(u32, u16)]) -> Vec<u8> {
         }
     }
 
-    let mut out = Vec::with_capacity(head_len + glyph_ids.len() * 2);
-    let length = (head_len + glyph_ids.len() * 2) as u16;
-    let mut entry_selector = 0u16;
-    while (1u16 << (entry_selector + 1)) <= seg_count as u16 {
-        entry_selector += 1;
+    let total_len = head_len.saturating_add(glyph_ids.len().saturating_mul(2));
+    if seg_count == 0 || seg_count > 32767 || total_len > u16::MAX as usize {
+        return Vec::new();
     }
-    let search_range = (1u16 << entry_selector) * 2;
+    let mut out = Vec::with_capacity(total_len);
+    let length = total_len as u16;
+    let entry_selector = (seg_count as u32).ilog2() as u16;
+    let search_range = ((1u32 << entry_selector) * 2) as u16;
+    let seg_count_x2 = (seg_count * 2) as u16;
     push_u16(&mut out, 4);
     push_u16(&mut out, length);
     push_u16(&mut out, 0);
-    push_u16(&mut out, (seg_count * 2) as u16);
+    push_u16(&mut out, seg_count_x2);
     push_u16(&mut out, search_range);
     push_u16(&mut out, entry_selector);
-    push_u16(&mut out, (seg_count * 2) as u16 - search_range);
+    push_u16(&mut out, seg_count_x2.saturating_sub(search_range));
 
     for (_, end, _, _) in &deltas {
         push_u16(&mut out, *end);
@@ -522,7 +533,7 @@ fn build_cmap(pairs: &[(u32, u16)]) -> Vec<u8> {
     let f4 = build_format4(pairs);
     // format 4 的长度字段只有 16 位；字多到放不下就只留 (3,10) format 12，
     // 硬塞会被 OTS 判「bad glyph id offset」整份拒掉
-    let has4 = f4.len() <= 0xFFFF;
+    let has4 = !f4.is_empty() && f4.len() <= 0xFFFF;
     let slots = if has4 { 2u16 } else { 1 };
     let mut out = Vec::with_capacity(4 + slots as usize * 8 + f4.len() + 64);
     push_u16(&mut out, 0); // version
@@ -754,11 +765,11 @@ fn rebuild(
     items.sort_by(|a, b| a.0.cmp(&b.0));
 
     let count = items.len();
-    let mut entry_selector = 0u16;
-    while (1u16 << (entry_selector + 1)) <= count as u16 {
-        entry_selector += 1;
+    if count == 0 || count > 4095 {
+        return None;
     }
-    let search_range = (1u16 << entry_selector) * 16;
+    let entry_selector = (count as u32).ilog2() as u16;
+    let search_range = ((1u32 << entry_selector) * 16) as u16;
 
     let mut dir: Vec<([u8; 4], u32, u32, u32)> = Vec::with_capacity(count);
     let mut body: Vec<u8> = Vec::with_capacity(data.len().min(64 * 1024 * 1024));
@@ -1059,8 +1070,10 @@ pub fn ensure_preview_font(path: &Path, face_index: u32, level: u8) -> Option<Pa
     let cmap = build_cmap(&pairs);
     let rebuilt = rebuild(&data, sfnt, &tables, Some(&cmap), level >= 2, None)?;
 
+    static PREVIEW_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = PREVIEW_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // 先写临时文件再改名，避免并发下读到半个文件
-    let tmp = dir.join(format!(".{CACHE_TAG}-{key:016x}.{}.tmp", std::process::id()));
+    let tmp = dir.join(format!(".{CACHE_TAG}-{key:016x}.{}.{seq}.tmp", std::process::id()));
     fs::write(&tmp, &rebuilt).ok()?;
     if fs::rename(&tmp, &target).is_err() {
         let _ = fs::remove_file(&tmp);
@@ -1584,7 +1597,9 @@ fn search_params(n: usize, entry_size: usize) -> (u16, u16, u16) {
 }
 
 fn store_subset(dir: &Path, target: &Path, key: u64, out: &[u8]) -> Option<(PathBuf, u64)> {
-    let tmp = dir.join(format!(".{CACHE_TAG}-{key:016x}.{}.tmp", std::process::id()));
+    static SUBSET_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SUBSET_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".{CACHE_TAG}-{key:016x}.{}.{seq}.tmp", std::process::id()));
     fs::write(&tmp, out).ok()?;
     if fs::rename(&tmp, target).is_err() {
         let _ = fs::remove_file(&tmp);
@@ -2388,5 +2403,16 @@ mod tests {
         assert_eq!(raw.len(), (4 + 1) * 2);
         let last = u16::from_be_bytes([raw[raw.len() - 2], raw[raw.len() - 1]]);
         assert_eq!(last, 15, "最后一项 15 表示字节偏移 30，补齐应沿用 15");
+    }
+
+    #[test]
+    fn build_format4_returns_empty_on_u16_overflow_and_cmap_falls_back() {
+        // 9000 disjoint BMP segments require > 9000 * 8 = 72000 bytes, exceeding format 4's u16 length.
+        let pairs: Vec<(u32, u16)> = (0..9000u32).map(|i| (0x0100 + i * 2, (i + 1) as u16)).collect();
+        let f4 = build_format4(&pairs);
+        assert!(f4.is_empty(), "format 4 exceeding 65535 bytes must return empty instead of truncating");
+        let cmap = build_cmap(&pairs);
+        assert!(!cmap.is_empty(), "build_cmap must fall back cleanly to format 12");
+        assert_eq!(u16_at(&cmap, 2), Some(1), "only format 12 subtable should be emitted");
     }
 }

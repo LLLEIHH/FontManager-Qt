@@ -216,7 +216,7 @@ impl FontCache {
             }
             match serde_json::to_vec(&file) {
                 Ok(bytes) => {
-                    let _ = std::fs::write(&path, bytes);
+                    let _ = crate::store::write_bytes_atomic(&path, &bytes);
                 }
                 Err(e) => eprintln!("[cache] 序列化字体缓存失败: {e}"),
             }

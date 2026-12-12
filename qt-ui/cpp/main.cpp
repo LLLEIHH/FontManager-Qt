@@ -14,6 +14,9 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <shellapi.h>
+#include <cstdio>
+#include <cstring>
 #endif
 
 #include "FontBackend.h"
@@ -41,21 +44,84 @@ void qtLogHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &
 }
 
 #ifdef Q_OS_WIN
-QString formatAddr(void *addr) {
-    HMODULE hMod = nullptr;
-    if (::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(addr), &hMod) && hMod) {
-        char modPath[MAX_PATH]{}; ::GetModuleFileNameA(hMod, modPath, MAX_PATH);
-        return QStringLiteral("%1+0x%2").arg(QString::fromLocal8Bit(modPath).section('\\', -1)).arg(reinterpret_cast<quintptr>(addr) - reinterpret_cast<quintptr>(hMod), 0, 16);
-    }
-    return QStringLiteral("0x%1").arg(reinterpret_cast<quintptr>(addr), 16, 16, QChar('0'));
+wchar_t g_crashLogPathW[MAX_PATH * 4]{};
+
+struct WinMutexGuard {
+    HANDLE h = nullptr;
+    ~WinMutexGuard() { if (h) ::CloseHandle(h); }
+};
+
+void writeCrashBytes(HANDLE hFile, const char *s) {
+    if (hFile == INVALID_HANDLE_VALUE || !s) return;
+    DWORD written = 0;
+    ::WriteFile(hFile, s, static_cast<DWORD>(std::strlen(s)), &written, nullptr);
 }
 
+void writeCrashAddr(HANDLE hFile, void *addr) {
+    char buf[MAX_PATH + 64]{};
+    HMODULE hMod = nullptr;
+    if (::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(addr), &hMod) && hMod) {
+        char modPath[MAX_PATH]{};
+        ::GetModuleFileNameA(hMod, modPath, MAX_PATH);
+        const char *base = std::strrchr(modPath, '\\');
+        const char *name = base ? (base + 1) : modPath;
+        const unsigned long long off = static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(addr) - reinterpret_cast<uintptr_t>(hMod));
+        std::snprintf(buf, sizeof(buf), "%s+0x%llx", name, off);
+    } else {
+        std::snprintf(buf, sizeof(buf), "0x%016llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(addr)));
+    }
+    writeCrashBytes(hFile, buf);
+}
+
+// Strictly heap-free and lock-free SEH crash handler so corrupted heap or g_logMutex never deadlocks.
 LONG WINAPI unhandledExceptionFilter(EXCEPTION_POINTERS *ep) {
-    appendLogLine(QStringLiteral("[CRASH] Exception 0x%1 at %2").arg(static_cast<qulonglong>(ep->ExceptionRecord->ExceptionCode), 8, 16, QChar('0')).arg(formatAddr(ep->ExceptionRecord->ExceptionAddress)));
-    void *frames[32];
-    const USHORT n = ::CaptureStackBackTrace(0, 32, frames, nullptr);
-    for (USHORT i = 0; i < n; ++i) appendLogLine(QStringLiteral("  #%1 %2").arg(i).arg(formatAddr(frames[i])));
+    if (g_crashLogPathW[0] != L'\0' && ep && ep->ExceptionRecord) {
+        HANDLE hFile = ::CreateFileW(g_crashLogPathW, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                     nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hFile != INVALID_HANDLE_VALUE) {
+            char hdr[128]{};
+            std::snprintf(hdr, sizeof(hdr), "[CRASH] Exception 0x%08lx at ", ep->ExceptionRecord->ExceptionCode);
+            writeCrashBytes(hFile, hdr);
+            writeCrashAddr(hFile, ep->ExceptionRecord->ExceptionAddress);
+            writeCrashBytes(hFile, "\r\n");
+            void *frames[32]{};
+            const USHORT n = ::CaptureStackBackTrace(0, 32, frames, nullptr);
+            for (USHORT i = 0; i < n; ++i) {
+                char idx[24]{};
+                std::snprintf(idx, sizeof(idx), "  #%u ", static_cast<unsigned>(i));
+                writeCrashBytes(hFile, idx);
+                writeCrashAddr(hFile, frames[i]);
+                writeCrashBytes(hFile, "\r\n");
+            }
+            ::CloseHandle(hFile);
+        }
+    }
     return EXCEPTION_EXECUTE_HANDLER;
+}
+
+void wakeExistingInstance() {
+    constexpr ULONG_PTR kWakeMagic = 0x5A464D31u;
+    std::wstring cliArg;
+    int wargc = 0;
+    if (LPWSTR *wargv = ::CommandLineToArgvW(::GetCommandLineW(), &wargc)) {
+        if (wargc > 1 && wargv[1] && wargv[1][0] != L'\0') cliArg = wargv[1];
+        ::LocalFree(wargv);
+    }
+    if (HWND tray = ::FindWindowW(L"FontManagerQtTrayHostWnd", nullptr)) {
+        COPYDATASTRUCT cds{};
+        cds.dwData = kWakeMagic;
+        if (!cliArg.empty()) {
+            cds.lpData = const_cast<wchar_t *>(cliArg.c_str());
+            cds.cbData = static_cast<DWORD>((cliArg.size() + 1) * sizeof(wchar_t));
+        }
+        ::SendMessageTimeoutW(tray, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds), SMTO_ABORTIFHUNG, 2000, nullptr);
+        return;
+    }
+    if (HWND ex = ::FindWindowW(nullptr, L"FontManager")) {
+        if (::IsIconic(ex)) ::ShowWindow(ex, SW_RESTORE);
+        else ::ShowWindow(ex, SW_SHOW);
+        ::SetForegroundWindow(ex);
+    }
 }
 
 void ensureMicrosoftYaHeiInFreeType() {
@@ -72,10 +138,9 @@ void ensureMicrosoftYaHeiInFreeType() {
 
 int main(int argc, char *argv[]) {
 #ifdef Q_OS_WIN
-    HANDLE singleMutex = ::CreateMutexW(nullptr, TRUE, L"Local\\FontManagerQt_SingleInstance_v2");
-    if (singleMutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND ex = ::FindWindowW(nullptr, L"FontManager")) { ::ShowWindow(ex, SW_RESTORE); ::SetForegroundWindow(ex); }
-        ::CloseHandle(singleMutex);
+    WinMutexGuard singleMutex{::CreateMutexW(nullptr, TRUE, L"Local\\FontManagerQt_SingleInstance_v2")};
+    if (singleMutex.h && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+        wakeExistingInstance();
         return 0;
     }
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", QByteArrayLiteral("windows:fontengine=freetype"));
@@ -102,6 +167,12 @@ int main(int argc, char *argv[]) {
     QFont::insertSubstitutions(QStringLiteral("Microsoft YaHei"), {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI Symbol")});
 
     g_logPath = QDir::temp().filePath(QStringLiteral("FontManagerQt-crash.log"));
+#ifdef Q_OS_WIN
+    {
+        const std::wstring lp = QDir::toNativeSeparators(g_logPath).toStdWString();
+        ::wcsncpy_s(g_crashLogPathW, lp.c_str(), _TRUNCATE);
+    }
+#endif
     qInstallMessageHandler(qtLogHandler);
 #ifdef Q_OS_WIN
     ::SetUnhandledExceptionFilter(unhandledExceptionFilter);
@@ -120,10 +191,27 @@ int main(int argc, char *argv[]) {
     zfm::FontPreviewItem::setCore(backend.corePtr());
     qmlRegisterType<zfm::FontPreviewItem>("FontManager", 2, 9, "FontPreview");
 
+    auto syncTrayLocale = [&]() {
+        trayManager.updateTrayStrings(
+            backend.trKey(QStringLiteral("qt.tray.tip"), QStringLiteral("FontManager ({hotkey} 速览选字)")),
+            backend.trKey(QStringLiteral("qt.tray.show"), QStringLiteral("显示主窗口 FontManager")),
+            backend.trKey(QStringLiteral("qt.tray.quickbar"), QStringLiteral("速览选字浮窗 ({hotkey})")),
+            backend.trKey(QStringLiteral("qt.tray.rescan"), QStringLiteral("重新扫描字体库")),
+            backend.trKey(QStringLiteral("qt.tray.trim"), QStringLiteral("释放缓存与显存")),
+            backend.trKey(QStringLiteral("qt.tray.quit"), QStringLiteral("退出 FontManager")));
+    };
+    syncTrayLocale();
+    QObject::connect(&backend, &zfm::FontBackend::localeChanged, &trayManager, syncTrayLocale);
+
     trayManager.setHotkey(backend.quickbarHotkey());
     QObject::connect(&backend, &zfm::FontBackend::settingsChanged, &trayManager, [&]() {
-        if (trayManager.hotkeyLabel() != backend.quickbarHotkey()) trayManager.setHotkey(backend.quickbarHotkey());
+        const QString want = backend.quickbarHotkey();
+        if (trayManager.hotkeyLabel() != want) {
+            const bool ok = trayManager.setHotkey(want);
+            backend.notifyHotkeyResult(want, ok, trayManager.hotkeyLabel());
+        }
     });
+    QObject::connect(&trayManager, &zfm::TrayAndHotkeyManager::openCliFileRequested, &backend, &zfm::FontBackend::openCliFile);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("lucide"), new zfm::IconImageProvider());
@@ -133,6 +221,7 @@ int main(int argc, char *argv[]) {
 
     if (QObject *themeObj = engine.singletonInstance<QObject *>(QStringLiteral("FontManager"), QStringLiteral("Theme"))) {
         auto syncThemeLocale = [themeObj, &backend]() {
+            themeObj->setProperty("localeCode", backend.locale());
             themeObj->setProperty("localeMap", backend.localeStrings());
             themeObj->setProperty("localeRev", backend.localeRev());
         };
@@ -149,9 +238,6 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty()) {
         appendLogLine(QStringLiteral("[FATAL] engine.rootObjects() is empty"));
         zfm::FontPreviewItem::shutdownPool();
-#ifdef Q_OS_WIN
-        if (singleMutex) ::CloseHandle(singleMutex);
-#endif
         return -1;
     }
 
@@ -165,8 +251,5 @@ int main(int argc, char *argv[]) {
     const int rc = app.exec();
     zfm::FontPreviewItem::shutdownPool();
     zfm::FontPreviewItem::setCore(nullptr);
-#ifdef Q_OS_WIN
-    if (singleMutex) ::CloseHandle(singleMutex);
-#endif
     return rc;
 }

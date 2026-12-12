@@ -148,8 +148,9 @@ Rectangle {
                 visible: root.viewMode !== "list"; spacing: Theme.dp(5); Layout.alignment: Qt.AlignVCenter
                 Slider {
                     id: sizeSlider
-                    from: root.viewMode === "specimen" ? 8 : 14; to: 96; stepSize: 2; value: root.previewSize
+                    from: root.viewMode === "specimen" ? 8 : 14; to: 96; stepSize: 2
                     implicitWidth: root.ultraNarrow ? Theme.dp(50) : (root.compactWrap ? Theme.dp(68) : Theme.dp(82)); implicitHeight: Theme.dp(20); Layout.alignment: Qt.AlignVCenter
+                    Binding { target: sizeSlider; property: "value"; value: root.previewSize; when: !sizeSlider.pressed; restoreMode: Binding.RestoreNone }
                     onMoved: { root.pendingPreviewSize = Math.round(value); if (!sizeThrottle.running) sizeThrottle.start() }
                     onPressedChanged: if (!pressed && sizeThrottle.running) { sizeThrottle.stop(); root.previewSize = Math.round(value) }
                     background: Rectangle {
@@ -236,7 +237,7 @@ Rectangle {
 
     Popup {
         id: sortMenuPopup
-        width: Theme.dp(156); padding: Theme.dp(4); closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        width: Theme.dp(188); padding: Theme.dp(4); closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onAboutToShow: { x = root.popupXFor(sortBtn, width); y = root.popupYFor(sortBtn) }
         background: Rectangle { radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover }
         contentItem: Column {
@@ -259,7 +260,7 @@ Rectangle {
                     width: sortMenuPopup.availableWidth; height: Theme.dp(30); radius: Theme.dp(4); color: sMa.containsMouse ? Theme.e2 : "transparent"
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(8)
-                        Text { text: sRow.modelData.l; color: sRow.sel ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: sRow.sel ? Font.Medium : Font.Normal; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
+                        Text { text: sRow.modelData.l; color: sRow.sel ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: sRow.sel ? Font.Medium : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
                         LucideIcon { visible: sRow.sel; name: "check"; size: Theme.dp(13); strokeWidth: 2.0; color: Theme.accent; Layout.alignment: Qt.AlignVCenter }
                     }
                     MouseArea { id: sMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Backend.sortBy = sRow.modelData.k; sortMenuPopup.close() } }

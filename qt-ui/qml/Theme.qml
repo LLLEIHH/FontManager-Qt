@@ -9,6 +9,7 @@ QtObject {
     property real dpr: 1.0
     property bool reduceMotion: false
     property int localeRev: 0
+    property string localeCode: "zh-CN"
     property var localeMap: ({})
 
     // Reactive i18n lookup with optional `{placeholder}` interpolation.
@@ -26,6 +27,38 @@ QtObject {
             }
         }
         return s
+    }
+
+    // CLDR cardinal plural category for the 9 shipped locales, with automatic fallback to `_other`.
+    function pluralSuffix(n) {
+        var c = Math.abs(Math.floor(Number(n) || 0))
+        var loc = (localeCode || "").toLowerCase()
+        if (loc.indexOf("zh") === 0 || loc.indexOf("ja") === 0 || loc.indexOf("ko") === 0) return "other"
+        if (loc.indexOf("ru") === 0) {
+            var m10 = c % 10, m100 = c % 100
+            if (m10 === 1 && m100 !== 11) return "one"
+            if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "few"
+            return "many"
+        }
+        if (loc.indexOf("fr") === 0) return (c === 0 || c === 1) ? "one" : "other"
+        return c === 1 ? "one" : "other"
+    }
+
+    function tp(baseKey, count, fallback, vars) {
+        var _ = localeRev
+        var map = localeMap
+        var cat = pluralSuffix(count)
+        var picked = baseKey + "_" + cat
+        if (!map || !map[picked]) {
+            if (cat === "many" && map && map[baseKey + "_other"]) picked = baseKey + "_other"
+            else if (map && map[baseKey + "_other"]) picked = baseKey + "_other"
+            else if (map && map[baseKey]) picked = baseKey
+        }
+        var merged = { count: count }
+        if (vars) {
+            for (var k in vars) merged[k] = vars[k]
+        }
+        return t(picked, fallback, merged)
     }
 
     // Scaled logical dimension helper

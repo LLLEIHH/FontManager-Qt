@@ -39,7 +39,7 @@ console.log(JSON.stringify({ docs: out }));"#;
 #[serde(rename_all = "camelCase")]
 pub struct AffinityFontNeed {
     pub name: String,
-    #[serde(default)]
+    #[serde(default, alias = "isInstalled")]
     pub installed: bool,
 }
 
@@ -78,15 +78,22 @@ struct AffinityEvent {
     message: Option<String>,
 }
 
+const MAX_SSE_BUF_BYTES: usize = 4 * 1024 * 1024;
+
 fn drain_frames(buf: &mut Vec<u8>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     loop {
-        let end = buf
-            .windows(2)
-            .position(|w| w == b"\n\n")
-            .or_else(|| buf.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 2));
-        let Some(end) = end else { break };
-        let raw: Vec<u8> = buf.drain(..end + 2).collect();
+        let lf = buf.windows(2).position(|w| w == b"\n\n").map(|p| (p, 2usize));
+        let crlf = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|p| (p, 4usize));
+        let Some((pos, sep_len)) = (match (lf, crlf) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }) else {
+            break;
+        };
+        let raw: Vec<u8> = buf.drain(..pos + sep_len).collect();
         let text = String::from_utf8_lossy(&raw);
         let mut event = "message".to_string();
         let mut data_lines = Vec::new();
@@ -115,7 +122,10 @@ struct Session {
 
 impl Session {
     async fn open(url: &str) -> Result<(Self, Option<String>), String> {
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .map_err(|e| e.to_string())?;
         let mut stream = client
             .get(url)
             .header("Accept", "text/event-stream")
@@ -130,10 +140,13 @@ impl Session {
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| "MCP stream closed before the endpoint arrived".to_string())?;
+                if buf.len().saturating_add(chunk.len()) > MAX_SSE_BUF_BYTES {
+                    return Err("Affinity SSE stream exceeded maximum buffer limit".to_string());
+                }
                 buf.extend_from_slice(&chunk);
                 for (event, data) in drain_frames(&mut buf) {
                     if event == "endpoint" {
-                        return Ok::<String, String>(join_endpoint(url, &data));
+                        return join_endpoint(url, &data);
                     }
                 }
             }
@@ -223,6 +236,9 @@ impl Session {
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| "MCP stream closed while waiting for a response".to_string())?;
+                if self.buf.len().saturating_add(chunk.len()) > MAX_SSE_BUF_BYTES {
+                    return Err("Affinity SSE stream exceeded maximum buffer limit".to_string());
+                }
                 self.buf.extend_from_slice(&chunk);
                 for (event, data) in drain_frames(&mut self.buf) {
                     if event != "message" {
@@ -248,23 +264,22 @@ impl Session {
     }
 }
 
-fn join_endpoint(sse_url: &str, endpoint: &str) -> String {
-    if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
-        return endpoint.to_string();
+fn join_endpoint(sse_url: &str, endpoint: &str) -> Result<String, String> {
+    let base = reqwest::Url::parse(sse_url).map_err(|e| format!("invalid SSE URL: {e}"))?;
+    let resolved = base
+        .join(endpoint.trim())
+        .map_err(|e| format!("invalid Affinity endpoint URL: {e}"))?;
+    let is_loopback = matches!(
+        resolved.host_str(),
+        Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+    );
+    if !is_loopback
+        || resolved.scheme() != base.scheme()
+        || resolved.port_or_known_default() != base.port_or_known_default()
+    {
+        return Err(format!("rejected non-local Affinity endpoint redirect: {resolved}"));
     }
-    match sse_url.find("://") {
-        Some(scheme_end) => {
-            let after_scheme = &sse_url[scheme_end + 3..];
-            let host_end = after_scheme.find('/').unwrap_or(after_scheme.len());
-            let origin = &sse_url[..scheme_end + 3 + host_end];
-            if let Some(path) = endpoint.strip_prefix('/') {
-                format!("{origin}/{path}")
-            } else {
-                format!("{origin}/{endpoint}")
-            }
-        }
-        None => endpoint.to_string(),
-    }
+    Ok(resolved.into())
 }
 
 fn connect_error(detail: &str) -> String {
@@ -341,6 +356,9 @@ fn result_text(result: &serde_json::Value) -> String {
 fn extract_json(text: &str) -> Result<serde_json::Value, String> {
     let start = text.find('{').ok_or_else(|| "no JSON in the script result".to_string())?;
     let end = text.rfind('}').ok_or_else(|| "no JSON in the script result".to_string())?;
+    if start > end {
+        return Err("no JSON in the script result".to_string());
+    }
     serde_json::from_str(&text[start..=end]).map_err(|e| e.to_string())
 }
 

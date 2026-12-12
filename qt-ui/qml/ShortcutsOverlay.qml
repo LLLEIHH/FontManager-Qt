@@ -10,6 +10,8 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
+        hoverEnabled: true; acceptedButtons: Qt.AllButtons
+        onWheel: function(w) { w.accepted = true }
         onClicked: scOverlay.closeRequested()
     }
 
@@ -22,7 +24,7 @@ Rectangle {
         border.width: Theme.hairline()
         border.color: Theme.borderHover
 
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
 
         ColumnLayout {
             id: scCol
@@ -61,7 +63,7 @@ Rectangle {
                         { keys: "Ctrl + Shift + C", desc: Theme.t("qt.sc.compare", "打开多字族并排对比") },
                         { keys: "Ctrl + Shift + D", desc: Theme.t("qt.sc.duplicates", "打开字体重复检测与清理") },
                         { keys: "Ctrl + Shift + Q", desc: Theme.t("qt.sc.quickbar", "打开速览选字浮窗 (QuickBar)") },
-                        { keys: "Alt + `", desc: Theme.t("qt.sc.globalQuickbar", "全局跨软件呼出速览选字浮窗") },
+                        { keys: Backend.quickbarHotkey, desc: Theme.t("qt.sc.globalQuickbar", "全局跨软件呼出速览选字浮窗") },
                         { keys: "Ctrl + ,", desc: Theme.t("qt.sc.settings", "打开设置与字库管理") },
                         { keys: "Ctrl + A", desc: Theme.t("qt.sc.selectAll", "全选当前筛选结果") },
                         { keys: "Ctrl + Click", desc: Theme.t("qt.sc.multiSelect", "多选 / 取消勾选字族卡片") },
@@ -78,13 +80,14 @@ Rectangle {
 
                     Rectangle {
                         implicitHeight: Theme.dp(22)
-                        implicitWidth: Theme.dp(116)
+                        implicitWidth: Math.max(Theme.dp(116), keyTxt.implicitWidth + Theme.dp(16))
                         Layout.alignment: Qt.AlignVCenter
                         radius: Theme.dp(4)
                         color: Theme.e2
                         border.width: Theme.hairline()
                         border.color: Theme.border
                         Text {
+                            id: keyTxt
                             anchors.centerIn: parent
                             text: scRow.modelData.keys
                             color: Theme.textPrimary
@@ -98,6 +101,7 @@ Rectangle {
                         color: Theme.textSecondary
                         font.family: Theme.fontUi
                         font.pixelSize: Theme.fs(11)
+                        wrapMode: Text.Wrap
                         Layout.fillWidth: true
                     }
                 }

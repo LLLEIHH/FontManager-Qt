@@ -98,7 +98,7 @@ Rectangle {
                         ColumnLayout {
                             Layout.preferredWidth: Theme.dp(qbOverlay.standalone ? 145 : 150); spacing: 0
                             Text { text: model.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
-                            Text { text: (model.anyActive ? ("● " + Theme.t("detail.active", "已启用")) : ("○ " + Theme.t("detail.inactive", "已停用"))) + " · " + Theme.t("card.stylesCount_other", "{count} 种样式", { count: model.faceCount }); color: model.anyActive ? Theme.activeGreen : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                            Text { text: (model.anyActive ? ("● " + Theme.t("detail.active", "已启用")) : ("○ " + Theme.t("detail.inactive", "已停用"))) + " · " + Theme.tp("card.stylesCount", model.faceCount, "{count} 种样式"); color: model.anyActive ? Theme.activeGreen : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); elide: Text.ElideRight; Layout.fillWidth: true }
                         }
                         FontPreview {
                             Layout.fillWidth: true; Layout.fillHeight: true; faceId: model.primaryFaceId

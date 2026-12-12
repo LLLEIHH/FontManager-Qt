@@ -20,6 +20,11 @@ int FontFamilyModel::rowCount(const QModelIndex &parent) const {
 }
 
 const FamilyRowDto *FontFamilyModel::cachedRow(int row) const {
+    const uint64_t liveGen = index_generation(*m_core);
+    if (liveGen != m_cachedGen) {
+        m_rowCache.clear();
+        m_cachedGen = liveGen;
+    }
     auto it = m_rowCache.find(row);
     if (it != m_rowCache.end()) {
         return &it->second;
@@ -34,13 +39,20 @@ const FamilyRowDto *FontFamilyModel::cachedRow(int row) const {
             m_rowCache.clear();
         }
     }
+    const int liveCount = qMin(m_cachedCount, static_cast<int>(filtered_family_count(*m_core)));
     const int chunkStart = (row / 32) * 32;
-    const int chunkCount = qMin(32, m_cachedCount - chunkStart);
+    const int chunkCount = qMin(32, liveCount - chunkStart);
     if (chunkCount <= 0) {
         return nullptr;
     }
     auto batch = get_family_rows_range(
         *m_core, static_cast<uint32_t>(chunkStart), static_cast<uint32_t>(chunkCount));
+    const uint64_t afterGen = index_generation(*m_core);
+    if (afterGen != liveGen) {
+        m_rowCache.clear();
+        m_cachedGen = afterGen;
+        return nullptr;
+    }
     for (size_t i = 0; i < batch.size(); ++i) {
         m_rowCache.insert_or_assign(chunkStart + static_cast<int>(i), std::move(batch[i]));
     }
@@ -151,7 +163,13 @@ QHash<int, QByteArray> FontFamilyModel::roleNames() const {
 void FontFamilyModel::reload() {
     beginResetModel();
     m_rowCache.clear();
-    m_cachedCount = m_core ? static_cast<int>(filtered_family_count(*m_core)) : 0;
+    if (m_core) {
+        m_cachedGen = index_generation(*m_core);
+        m_cachedCount = static_cast<int>(filtered_family_count(*m_core));
+    } else {
+        m_cachedGen = 0;
+        m_cachedCount = 0;
+    }
     endResetModel();
     emit countChanged();
 }

@@ -28,7 +28,7 @@ pub fn create(store: &Store, name: &str, families: Option<&[String]>) -> Result<
     if clean.is_empty() {
         return Err("快照名不能为空".into());
     }
-    let faces = super::fonts::snapshot_faces();
+    let faces = super::fonts::snapshot_faces_shared();
     if faces.is_empty() {
         return Err("还没有扫描结果：先让软件完成一次扫描（或调用 POST /api/v1/fonts/scan）".into());
     }
@@ -46,7 +46,7 @@ pub fn create(store: &Store, name: &str, families: Option<&[String]>) -> Result<
         .collect();
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
-    for f in &faces {
+    for f in faces.iter() {
         let hit = match &want_families {
             Some(want) => want.contains(&f.family.to_lowercase()),
             None => active_paths.contains(&f.path),
@@ -234,7 +234,7 @@ fn run_apply(
     label: &str,
     mode: ApplyMode,
 ) -> Result<ApplyReport, String> {
-    let faces = super::fonts::snapshot_faces();
+    let faces = super::fonts::snapshot_faces_shared();
     if faces.is_empty() {
         return Err("还没有扫描结果，无法应用快照：先让软件扫一次".into());
     }
@@ -311,14 +311,14 @@ pub fn apply_collection(store: &Store, name: &str, mode: ApplyMode) -> Result<Ap
             .unwrap_or_default();
         (fams, faces_at)
     };
-    let faces = super::fonts::snapshot_faces();
+    let faces = super::fonts::snapshot_faces_shared();
     if faces.is_empty() {
         return Err("还没有扫描结果，无法应用分组：先让软件扫一次".into());
     }
     let fam_set: HashSet<&str> = families.iter().map(|s| s.as_str()).collect();
     let mut keys: HashSet<String> = HashSet::new();
     let mut system_keys: HashSet<String> = HashSet::new();
-    for f in &faces {
+    for f in faces.iter() {
         let key = super::fonts::face_key(f);
         if fam_set.contains(f.family.as_str()) || face_keys.contains(&key) {
             if matches!(f.source, crate::font_types::FontSource::System) {

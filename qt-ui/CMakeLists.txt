@@ -30,14 +30,14 @@ endif()
 find_program(CARGO_EXECUTABLE cargo REQUIRED)
 
 set(ZFM_WORKSPACE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
-set(ZFM_CARGO_TARGET_DIR "${ZFM_WORKSPACE_ROOT}/target")
-if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-    set(ZFM_CARGO_PROFILE_FLAG "--release")
-    set(ZFM_CARGO_PROFILE_DIR "release")
+if(DEFINED ENV{CARGO_TARGET_DIR} AND NOT "$ENV{CARGO_TARGET_DIR}" STREQUAL "")
+    file(TO_CMAKE_PATH "$ENV{CARGO_TARGET_DIR}" ZFM_CARGO_TARGET_DIR)
 else()
-    set(ZFM_CARGO_PROFILE_FLAG "")
-    set(ZFM_CARGO_PROFILE_DIR "debug")
+    set(ZFM_CARGO_TARGET_DIR "${ZFM_WORKSPACE_ROOT}/target")
 endif()
+
+set(ZFM_CARGO_PROFILE_NAME "$<IF:$<CONFIG:Debug>,dev,release>")
+set(ZFM_CARGO_PROFILE_DIR "$<IF:$<CONFIG:Debug>,debug,release>")
 
 if(WIN32)
     set(ZFM_FFI_LIB "${ZFM_CARGO_TARGET_DIR}/${ZFM_CARGO_PROFILE_DIR}/fontmanager_ffi.lib")
@@ -51,7 +51,7 @@ set(ZFM_CXX_BRIDGE_H "${ZFM_CXX_GEN_DIR}/fontmanager-ffi/src/lib.rs.h")
 # Always invoke Cargo so edits in fontmanager-core / fontmanager-ffi are never stale
 # (Cargo itself handles sub-second incremental no-op checks).
 add_custom_target(fontmanager_ffi_build ALL
-    COMMAND "${CARGO_EXECUTABLE}" build -p fontmanager-ffi ${ZFM_CARGO_PROFILE_FLAG}
+    COMMAND "${CARGO_EXECUTABLE}" build -p fontmanager-ffi --profile ${ZFM_CARGO_PROFILE_NAME}
     BYPRODUCTS "${ZFM_FFI_LIB}" "${ZFM_CXX_BRIDGE_H}"
     WORKING_DIRECTORY "${ZFM_WORKSPACE_ROOT}"
     COMMENT "Building Rust fontmanager-ffi staticlib and cxx bridge..."
@@ -60,8 +60,14 @@ add_custom_target(fontmanager_ffi_build ALL
 
 set(ZFM_PLATFORM_SOURCES "")
 if(WIN32)
-    list(APPEND ZFM_PLATFORM_SOURCES resources/app.rc)
-    set_source_files_properties(resources/app.rc PROPERTIES
+    set(ZFM_APP_RC "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.rc.in"
+        "${ZFM_APP_RC}"
+        @ONLY
+    )
+    list(APPEND ZFM_PLATFORM_SOURCES "${ZFM_APP_RC}")
+    set_source_files_properties("${ZFM_APP_RC}" PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.ico"
     )
 endif()
@@ -132,6 +138,7 @@ qt_add_qml_module(FontManagerQt
 
 target_include_directories(FontManagerQt PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources"
     "${ZFM_CXX_GEN_DIR}"
 )
 
@@ -178,6 +185,7 @@ if(WIN32)
     if(WINDEPLOYQT_EXECUTABLE)
         add_custom_command(TARGET FontManagerQt POST_BUILD
             COMMAND "${WINDEPLOYQT_EXECUTABLE}"
+                $<IF:$<CONFIG:Debug>,--debug,--release>
                 --qmldir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
                 --no-translations
                 --no-compiler-runtime

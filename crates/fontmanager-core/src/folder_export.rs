@@ -88,12 +88,33 @@ fn looks_like_library(dir: &Path) -> bool {
 /// 库里那两个隐藏元数据（`.zfm-folder.ico` / `desktop.ini`）**不进 zip**：它们是本机
 /// 这个库的显示配置，发给别人没用，解压到别人机器上还会指向不存在的路径。
 /// 跳过数要如实回给用户（`FolderExportReport.skipped`），2.2.5 之前这里恒为 0。
-fn walk(dir: &Path, base: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<u32, String> {
+fn same_norm_path(a: &Path, b: &Path) -> bool {
+    let na = a.to_string_lossy().replace('/', "\\").to_lowercase();
+    let nb = b.to_string_lossy().replace('/', "\\").to_lowercase();
+    na == nb
+}
+
+fn walk(
+    dir: &Path,
+    base: &Path,
+    skip_paths: &[&Path],
+    out: &mut Vec<(PathBuf, String)>,
+) -> Result<u32, String> {
     let mut skipped = 0;
     let entries = fs::read_dir(dir).map_err(|e| format!("读不到 {}：{e}", dir.display()))?;
-    let mut items: Vec<PathBuf> = Vec::new();
-    for p in entries.flatten().map(|e| e.path()) {
-        if !p.is_dir()
+    let mut items: Vec<(PathBuf, bool)> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let Ok(ft) = entry.file_type() else { continue };
+        if ft.is_symlink() {
+            skipped += 1;
+            continue;
+        }
+        if skip_paths.iter().any(|sp| same_norm_path(&p, sp)) {
+            skipped += 1;
+            continue;
+        }
+        if !ft.is_dir()
             && p.file_name()
                 .map(|n| crate::library_marker::is_marker_file(&n.to_string_lossy()))
                 .unwrap_or(false)
@@ -101,12 +122,12 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<u32
             skipped += 1;
             continue;
         }
-        items.push(p);
+        items.push((p, ft.is_dir()));
     }
-    items.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
-    for p in items {
-        if p.is_dir() {
-            skipped += walk(&p, base, out)?;
+    items.sort_by(|a, b| a.0.file_name().cmp(&b.0.file_name()));
+    for (p, is_dir) in items {
+        if is_dir {
+            skipped += walk(&p, base, skip_paths, out)?;
             continue;
         }
         let rel = p
@@ -193,6 +214,12 @@ pub fn export_folder(
         }
     }
 
+    static EXPORT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = EXPORT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut tmp_name = dest.as_os_str().to_owned();
+    tmp_name.push(format!(".{}.{seq}.writing", std::process::id()));
+    let tmp_path = PathBuf::from(tmp_name);
+
     // 三种情况：
     // - 系统字体目录 → 只打包本字族（`single`，zip 里不再套一层文件夹）
     // - 字体库根目录 → 同上（`family`），绝不把整个库压进去
@@ -205,7 +232,7 @@ pub fn export_folder(
         (scope, files, 0u32)
     } else {
         let mut files = Vec::new();
-        let skipped = walk(dir, dir, &mut files)?;
+        let skipped = walk(dir, dir, &[dest, tmp_path.as_path()], &mut files)?;
         ("folder", files, skipped)
     };
     if files.is_empty() {
@@ -230,9 +257,6 @@ pub fn export_folder(
         ));
     }
 
-    let mut tmp_name = dest.as_os_str().to_owned();
-    tmp_name.push(".writing");
-    let tmp_path = PathBuf::from(tmp_name);
     let (zip_bytes, unreadable) = match write_zip(&tmp_path, prefix.as_deref(), &files) {
         Ok(n) => n,
         Err(e) => {
@@ -240,9 +264,6 @@ pub fn export_folder(
             return Err(e);
         }
     };
-    if dest.exists() {
-        let _ = fs::remove_file(dest);
-    }
     fs::rename(&tmp_path, dest).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
         format!("写出 {} 失败：{e}", dest.display())

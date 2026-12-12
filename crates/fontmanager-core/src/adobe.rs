@@ -35,7 +35,10 @@ pub fn available() -> bool {
 }
 
 fn js_string(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
+    serde_json::to_string(s)
+        .unwrap_or_else(|_| "\"\"".to_string())
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
 }
 
 /**
@@ -80,10 +83,9 @@ fn js_array(items: &[String]) -> String {
     let body: Vec<String> = items
         .iter()
         .map(|s| {
-            format!(
-                "\"{}\"",
-                s.replace('\\', "\\\\").replace('"', "\\\"")
-            )
+            js_string(s)
+                .replace('\u{2028}', "\\u2028")
+                .replace('\u{2029}', "\\u2029")
         })
         .collect();
     format!("[{}]", body.join(", "))
@@ -322,10 +324,38 @@ fn script_for(
     }
 }
 
-/// PowerShell 单引号字符串字面量
+/// Minimal RFC 4648 Base64 encoder for passing arbitrary UTF-8 safely into PowerShell 5.1.
+#[cfg(target_os = "windows")]
+fn ps_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3F) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 0x3F) as usize] as char } else { '=' });
+    }
+    out
+}
+
+/// PowerShell 单引号字符串字面量。
+/// PowerShell 5.1 会把 Unicode 弯引号（U+2018..=U+201B）也识别为单引号定界符；
+/// 若输入包含弯引号或换行/空字符，改用 Base64 解码表达式彻底隔绝注入。
 #[cfg(target_os = "windows")]
 fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let needs_b64 = s.chars().any(|c| matches!(c, '\u{2018}'..='\u{201B}' | '\0' | '\r' | '\n'));
+    if needs_b64 {
+        format!(
+            "([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{}')))",
+            ps_base64(s.as_bytes())
+        )
+    } else {
+        format!("'{}'", s.replace('\'', "''"))
+    }
 }
 
 /**
@@ -543,9 +573,36 @@ fn coreldraw_script(family_name: &str, postscript: &str, label: &str, aliases: &
         .map(|n| ps_quote(n))
         .collect::<Vec<_>>()
         .join(",");
-    CORELDRAW_TEMPLATE
-        .replace("{FONTS}", &fonts)
-        .replace("{LABEL}", &ps_quote(label))
+    let quoted_label = ps_quote(label);
+    // Single-pass template substitution so `{LABEL}` inside substituted font names is never re-expanded.
+    let mut out = String::with_capacity(CORELDRAW_TEMPLATE.len() + fonts.len() + quoted_label.len());
+    let mut rest = CORELDRAW_TEMPLATE;
+    while !rest.is_empty() {
+        let next_f = rest.find("{FONTS}");
+        let next_l = rest.find("{LABEL}");
+        match (next_f, next_l) {
+            (Some(fi), Some(li)) if fi <= li => {
+                out.push_str(&rest[..fi]);
+                out.push_str(&fonts);
+                rest = &rest[fi + "{FONTS}".len()..];
+            }
+            (Some(fi), None) => {
+                out.push_str(&rest[..fi]);
+                out.push_str(&fonts);
+                rest = &rest[fi + "{FONTS}".len()..];
+            }
+            (_, Some(li)) => {
+                out.push_str(&rest[..li]);
+                out.push_str(&quoted_label);
+                rest = &rest[li + "{LABEL}".len()..];
+            }
+            (None, None) => {
+                out.push_str(rest);
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// 候选字体名：**带字重的名字一律排在族名前面**（CorelDRAW 认哪个用哪个）。
@@ -652,8 +709,10 @@ pub fn apply(
             Target::Illustrator => "Illustrator.Application",
             Target::CorelDraw => unreachable!(),
         };
+        static JSX_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = JSX_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir()
-            .join(format!("fontmanager-apply-{}.jsx", std::process::id()));
+            .join(format!("fontmanager-apply-{}-{seq}.jsx", std::process::id()));
         /*
          * 落盘必须是 **UTF-8 with BOM**。
          *
@@ -928,6 +987,7 @@ pub fn apply(
     postscript: &str,
     label: &str,
     family_name: &str,
+    aliases: &[String],
 ) -> Result<String, String> {
     let bundle = match target {
         Target::Photoshop => "com.adobe.Photoshop",
@@ -957,7 +1017,7 @@ pub fn apply(
             &format!(r#"tell application id "{bundle}" to do javascript (item 1 of argv)"#),
             "-e",
             "end run",
-            &script_for(target, postscript, label, family_name),
+            &script_for(target, postscript, label, family_name, aliases),
         ])
         .output()
         .map_err(|e| e.to_string())?;
@@ -970,6 +1030,7 @@ pub fn apply(
     _postscript: &str,
     _label: &str,
     _family_name: &str,
+    _aliases: &[String],
 ) -> Result<String, String> {
     Err("Photoshop and Illustrator integration is only available on Windows and macOS".into())
 }
@@ -1219,5 +1280,32 @@ mod tests {
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn ps_quote_uses_base64_for_smart_quotes_and_controls() {
+        let smart = ps_quote("Font\u{2018}Test\u{2019}");
+        assert!(smart.contains("FromBase64String"), "smart quotes must use Base64: {smart}");
+        let nl = ps_quote("Line1\nLine2");
+        assert!(nl.contains("FromBase64String"), "newlines must use Base64: {nl}");
+        assert_eq!(ps_quote("Arial"), "'Arial'");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn coreldraw_script_single_pass_prevents_template_injection() {
+        let s = coreldraw_script("Inter-Regular", "My {FONTS} Label", "Inter", &[]);
+        // Single-pass template replacement must NOT expand {FONTS} inside the label value.
+        assert!(s.contains("'My {FONTS} Label'"), "literal placeholder in label should remain intact");
+        assert!(!s.contains("{LABEL}"), "template token {{LABEL}} must be replaced");
+    }
+
+    #[test]
+    fn js_string_escapes_unicode_line_separators() {
+        let escaped = js_string("a\u{2028}b\u{2029}c");
+        assert!(escaped.contains("\\u2028"), "U+2028 must be escaped: {escaped}");
+        assert!(escaped.contains("\\u2029"), "U+2029 must be escaped: {escaped}");
+        assert!(!escaped.contains('\u{2028}') && !escaped.contains('\u{2029}'));
     }
 }

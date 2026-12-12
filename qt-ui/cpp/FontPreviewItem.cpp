@@ -1,5 +1,6 @@
 #include "FontPreviewItem.h"
 
+#include <QCoreApplication>
 #include <QMetaObject>
 #include <QPointer>
 #include <QQuickWindow>
@@ -59,10 +60,12 @@ public:
         if (!m_deliver || m_job.liveGen->load(std::memory_order_acquire) != m_job.gen) return;
         QImage img = dtoToImage(dto);
         const int baselineY = img.isNull() ? 0 : static_cast<int>(dto.baseline_y);
+        QCoreApplication *app = QCoreApplication::instance();
+        if (!app) return;
+        // Post via QCoreApplication (which outlives previewPool()) and inspect QPointer strictly on the GUI thread.
         QPointer<FontPreviewItem> tgt = m_target;
-        if (!tgt) return;
         QMetaObject::invokeMethod(
-            tgt.data(),
+            app,
             [tgt, deliver = std::move(m_deliver), gen = m_job.gen, img = std::move(img), dpr = static_cast<qreal>(m_job.dpr), baselineY]() mutable {
                 if (tgt) deliver(gen, std::move(img), dpr, baselineY);
             },
@@ -102,6 +105,7 @@ FontPreviewItem::~FontPreviewItem() {
     if (m_gen) m_gen->fetch_add(1, std::memory_order_acq_rel);
     if (m_prefetchGen) m_prefetchGen->fetch_add(1, std::memory_order_acq_rel);
     if (m_screenConn) QObject::disconnect(m_screenConn);
+    if (m_visibleConn) QObject::disconnect(m_visibleConn);
 }
 
 void FontPreviewItem::setFaceId(const QString &id) {
@@ -134,9 +138,24 @@ void FontPreviewItem::itemChange(ItemChange change, const ItemChangeData &value)
     if (m_destroying) return;
     if (change == ItemSceneChange) {
         if (m_screenConn) { QObject::disconnect(m_screenConn); m_screenConn = {}; }
+        if (m_visibleConn) { QObject::disconnect(m_visibleConn); m_visibleConn = {}; }
         if (value.window) {
             m_screenConn = QObject::connect(value.window, &QQuickWindow::screenChanged, this, [this]() { scheduleRender(); });
+            m_visibleConn = QObject::connect(value.window, &QWindow::visibleChanged, this, [this](bool vis) {
+                if (m_destroying) return;
+                if (vis) {
+                    if (!m_faceId.isEmpty() && (!m_ready || m_imageDirty)) scheduleRender();
+                } else {
+                    m_gen->fetch_add(1, std::memory_order_acq_rel);
+                    m_image = QImage();
+                    if (m_loading) { m_loading = false; emit statusChanged(); }
+                }
+            });
             scheduleRender();
+        } else {
+            m_gen->fetch_add(1, std::memory_order_acq_rel);
+            m_image = QImage();
+            m_loading = false;
         }
     } else if (change == ItemVisibleHasChanged && value.boolValue && !m_ready && !m_faceId.isEmpty()) {
         scheduleRender();
@@ -207,6 +226,14 @@ void FontPreviewItem::dispatchRender() {
         }
         return;
     }
+    if (!window()->isVisible()) {
+        // Hidden to tray: skip raster work & avoid retaining un-uploaded 4K CPU bitmaps.
+        m_gen->fetch_add(1, std::memory_order_acq_rel);
+        m_image = QImage();
+        m_imageDirty = true;
+        if (m_loading) { m_loading = false; emit statusChanged(); }
+        return;
+    }
     if (tryApplyCachedSync()) return;
 
     const qreal dpr = qBound(1.0, window()->effectiveDevicePixelRatio(), 4.0);
@@ -224,11 +251,15 @@ void FontPreviewItem::dispatchRender() {
 void FontPreviewItem::applyRendered(uint64_t gen, QImage img, qreal dpr, int baselineY) {
     if (m_destroying || !window() || !m_gen || m_gen->load(std::memory_order_acquire) != gen) return;
     m_loading = false;
-    if (!img.isNull()) {
+    if (!img.isNull() && window()->isVisible()) {
         m_ready = true; m_imageW = img.width(); m_imageH = img.height();
         m_image = std::move(img); m_imageDpr = dpr > 0.0 ? dpr : 1.0; m_baselineY = baselineY; m_imageDirty = true;
         m_contentWidth = static_cast<qreal>(m_imageW) / m_imageDpr;
         m_contentHeight = static_cast<qreal>(m_imageH) / m_imageDpr;
+    } else if (img.isNull()) {
+        // Clear any stale texture from a previously displayed (recycled) font face.
+        m_ready = false; m_image = QImage(); m_imageW = 0; m_imageH = 0;
+        m_baselineY = 0; m_imageDirty = true; m_contentWidth = 0.0; m_contentHeight = 0.0;
     }
     emit statusChanged(); update();
 }

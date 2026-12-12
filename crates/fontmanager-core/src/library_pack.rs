@@ -336,7 +336,7 @@ fn walk_fonts(library: &Path, skip: Option<&Path>, sys: &HashSet<String>) -> (Ve
             }
             if ft.is_dir() {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if !name.starts_with('.') {
+                if !name.starts_with('.') && name != crate::scanner::DUPLICATE_DIR {
                     stack.push(path);
                 }
                 continue;
@@ -398,11 +398,15 @@ fn now_unix() -> u64 {
 
 /// 读某一卷的 manifest（不是本程序的包就返回 None）。
 fn read_manifest(path: &Path) -> Option<PackManifest> {
+    const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
     let file = File::open(path).ok()?;
     let mut archive = zip::ZipArchive::new(file).ok()?;
-    let mut entry = archive.by_name(MANIFEST).ok()?;
+    let entry = archive.by_name(MANIFEST).ok()?;
     let mut buf = String::new();
-    entry.read_to_string(&mut buf).ok()?;
+    entry.take(MAX_MANIFEST_BYTES + 1).read_to_string(&mut buf).ok()?;
+    if buf.len() as u64 > MAX_MANIFEST_BYTES {
+        return None;
+    }
     serde_json::from_str(&buf).ok()
 }
 
@@ -511,6 +515,7 @@ pub fn export_pack_with_limit(
             current: String::new(),
         });
 
+        let mut buf = vec![0u8; 1 << 20];
         for file in files.iter().skip(cursor).take(*count) {
             // 每个文件开头查一次取消：5500 个文件 × 几十~几百 KB，响应是毫秒级的，
             // 不必再进到读块循环里查（那样反而要处理借用）
@@ -523,7 +528,6 @@ pub fn export_pack_with_limit(
                 .map_err(|e| format!("读取 {} 失败：{e}", file.abs.display()))?;
             zw.start_file(format!("{FONT_DIR}/{}", file.rel), opts)
                 .map_err(|e| e.to_string())?;
-            let mut buf = vec![0u8; 1 << 20];
             loop {
                 let n = src.read(&mut buf).map_err(|e| e.to_string())?;
                 if n == 0 {
@@ -651,12 +655,14 @@ pub fn import_pack(
     let mut done = 0u64;
     // 已见条目声明的解压总字节（跨分卷累加），闸门见 MAX_IMPORT_BYTES
     let mut declared_total: u64 = 0;
+    let mut actual_total: u64 = 0;
+    const MAX_CURATION_BYTES: u64 = 32 * 1024 * 1024;
 
     for (part_no, path) in &parts {
         let file = File::open(path).map_err(|e| e.to_string())?;
         let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
         for i in 0..archive.len() {
-            let mut entry = match archive.by_index(i) {
+            let entry = match archive.by_index(i) {
                 Ok(e) => e,
                 Err(_) => {
                     failed += 1;
@@ -666,7 +672,10 @@ pub fn import_pack(
             let name = entry.name().to_string();
             if name == CURATION || name.eq_ignore_ascii_case(&legacy_curation) {
                 let mut buf = String::new();
-                if entry.read_to_string(&mut buf).is_ok() && !buf.trim().is_empty() {
+                if entry.take(MAX_CURATION_BYTES + 1).read_to_string(&mut buf).is_ok()
+                    && (buf.len() as u64) <= MAX_CURATION_BYTES
+                    && !buf.trim().is_empty()
+                {
                     curation = Some(buf);
                 }
                 continue;
@@ -716,14 +725,36 @@ pub fn import_pack(
                 // 直接写目标路径的话，解压中途失败/断电会在字体库里留下一个
                 // **半截字体文件** —— 下次扫描读它出来是坏面，用户还会以为字体本身坏了。
                 let tmp = target.with_file_name(format!(".{fname}{PART_SUFFIX}"));
+                let remaining = MAX_IMPORT_BYTES.saturating_sub(actual_total);
+                let mut exceeded = false;
+                let mut written_bytes = 0u64;
                 let written = ok
-                    && File::create(&tmp)
-                        .and_then(|mut out| std::io::copy(&mut entry, &mut out).map(|_| ()))
-                        .and_then(|_| fs::rename(&tmp, &target))
-                        .is_ok();
+                    && match File::create(&tmp).and_then(|mut out| {
+                        let mut limited = entry.take(remaining.saturating_add(1));
+                        std::io::copy(&mut limited, &mut out)
+                    }) {
+                        Ok(n) if n > remaining => {
+                            exceeded = true;
+                            false
+                        }
+                        Ok(n) => {
+                            written_bytes = n;
+                            fs::rename(&tmp, &target).is_ok()
+                        }
+                        Err(_) => false,
+                    };
+                if exceeded {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!(
+                        "整包实际解压超过 {} GB，已停止导入（可能是压缩炸弹）。已导入的文件保留在库里：{}",
+                        MAX_IMPORT_BYTES / 1024 / 1024 / 1024,
+                        path.display()
+                    ));
+                }
                 if written {
                     added += 1;
-                    index.entry(fname).or_default().push(size);
+                    actual_total = actual_total.saturating_add(written_bytes);
+                    index.entry(fname).or_default().push(written_bytes);
                 } else {
                     let _ = fs::remove_file(&tmp);
                     failed += 1;

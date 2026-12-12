@@ -60,7 +60,7 @@ Item {
                 ColumnLayout {
                     Layout.preferredWidth: Theme.dp(200); spacing: 0
                     Text { text: model.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Text { text: Theme.t("card.stylesCount_other", "{count} 种样式", { count: model.faceCount }) + " · " + model.format.toUpperCase() + (model.isVariable ? " · VAR" : "") + (model.hasConflict ? (" · ⚠ " + Theme.t("detail.conflictTitle", "名称冲突")) : ""); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+                    Text { text: Theme.tp("card.stylesCount", model.faceCount, "{count} 种样式") + " · " + model.format.toUpperCase() + (model.isVariable ? " · VAR" : "") + (model.hasConflict ? (" · ⚠ " + Theme.t("detail.conflictTitle", "名称冲突")) : ""); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.fillWidth: true }
                 }
                 FontPreview {
                     Layout.fillWidth: true; Layout.fillHeight: true; faceId: model.primaryFaceId

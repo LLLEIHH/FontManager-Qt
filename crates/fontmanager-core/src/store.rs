@@ -603,13 +603,25 @@ fn write_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), 
     write_bytes_atomic(path, &json)
 }
 
-fn write_bytes_atomic(path: &Path, json: &[u8]) -> Result<(), String> {
+static ATOMIC_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 原子写任意字节：同目录写唯一临时文件再 `rename`，避免并发写互相覆盖或断电半写。
+pub fn write_bytes_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut tmp_name = path.as_os_str().to_owned();
+    tmp_name.push(format!(".{}.{seq}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp_name);
+    if let Err(e) = fs::write(&tmp, data) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 /// 读主文件的三种结局。**「读不出来」和「没有文件」必须分开**：
@@ -704,8 +716,10 @@ fn backup_before_overwrite(path: &Path, min_gap: std::time::Duration) -> Option<
             return None;
         }
     }
-    match fs::copy(path, &bak) {
-        Ok(_) => Some(bak),
+    match fs::read(path).and_then(|bytes| {
+        write_bytes_atomic(&bak, &bytes).map_err(std::io::Error::other)
+    }) {
+        Ok(()) => Some(bak),
         Err(e) => {
             crate::diag::log(&format!("store: 滚动备份失败（继续保存）：{e}"));
             None

@@ -31,8 +31,14 @@ namespace fs = std::filesystem;
 
 namespace {
 
+#ifndef ZFM_VERSION_STR
+#define ZFM_VERSION_STR "1.0.3"
+#endif
+#define ZFM_WIDEN2(x) L##x
+#define ZFM_WIDEN(x) ZFM_WIDEN2(x)
+
 constexpr wchar_t kAppName[] = L"FontManager";
-constexpr wchar_t kVersion[] = L"1.0.3";
+constexpr wchar_t kVersion[] = ZFM_WIDEN(ZFM_VERSION_STR);
 constexpr wchar_t kPublisher[] = L"LLLEIHH (based on IIEOzo)";
 constexpr wchar_t kExeName[] = L"FontManagerQt.exe";
 constexpr wchar_t kUninstallRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FontManager";
@@ -157,12 +163,48 @@ bool isSystemDark() {
     return false;
 }
 
-std::wstring fromUtf8(const std::string &s) {
-    if (s.empty()) return {};
-    int n = ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
+bool fromUtf8Strict(const std::string &s, std::wstring &out) {
+    out.clear();
+    if (s.empty() || s.find('\0') != std::string::npos) return false;
+    int n = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return false;
+    out.resize(static_cast<size_t>(n));
+    int written = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), out.data(), n);
+    return written == n;
+}
+
+bool safeExists(const fs::path &p) {
+    std::error_code ec;
+    return fs::exists(p, ec);
+}
+
+std::wstring normPathKey(const fs::path &p) {
+    std::wstring s = p.lexically_normal().wstring();
+    std::replace(s.begin(), s.end(), L'/', L'\\');
+    while (s.size() > 3 && s.back() == L'\\') s.pop_back();
+    std::transform(s.begin(), s.end(), s.begin(), ::towlower);
+    return s;
+}
+
+bool resolveSafeExtractPath(const fs::path &destDir, const std::string &relUtf8, std::wstring &relWOut, fs::path &outFile) {
+    if (!fromUtf8Strict(relUtf8, relWOut)) return false;
+    if (relWOut.find(L':') != std::wstring::npos) return false;
+    const fs::path rel(relWOut);
+    if (rel.empty() || rel.is_absolute() || rel.has_root_name() || rel.has_root_directory()) return false;
+    for (const auto &part : rel) {
+        const std::wstring seg = part.wstring();
+        if (seg.empty() || seg == L"." || seg == L"..") return false;
+    }
+    const fs::path baseNorm = destDir.lexically_normal();
+    const fs::path candidate = (baseNorm / rel).lexically_normal();
+    const std::wstring baseKey = normPathKey(baseNorm);
+    const std::wstring candKey = normPathKey(candidate);
+    if (baseKey.empty() || candKey.size() <= baseKey.size()) return false;
+    if (candKey.compare(0, baseKey.size(), baseKey) != 0) return false;
+    const wchar_t sep = candKey[baseKey.size()];
+    if (sep != L'\\' && baseKey.back() != L'\\') return false;
+    outFile = candidate;
+    return true;
 }
 
 std::wstring currentExePath() {
@@ -190,7 +232,7 @@ std::wstring readRegString(HKEY root, const wchar_t *subKey, const wchar_t *valN
 
 std::wstring defaultInstallDir(bool &isUpgradeOut) {
     std::wstring existing = readRegString(HKEY_CURRENT_USER, kUninstallRegKey, L"InstallLocation");
-    if (!existing.empty() && fs::exists(fs::path(existing) / kExeName)) {
+    if (!existing.empty() && safeExists(fs::path(existing) / kExeName)) {
         isUpgradeOut = true;
         return existing;
     }
@@ -204,33 +246,65 @@ std::wstring defaultInstallDir(bool &isUpgradeOut) {
     return L"C:\\FontManager";
 }
 
-bool isAppRunning() {
+std::vector<DWORD> findRunningAppPids(const fs::path &targetDir) {
+    std::vector<DWORD> pids;
+    const std::wstring dirKey = targetDir.empty() ? std::wstring() : normPathKey(targetDir);
     HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return false;
+    if (snap == INVALID_HANDLE_VALUE) return pids;
     PROCESSENTRY32W pe{};
     pe.dwSize = sizeof(pe);
-    bool found = false;
     if (::Process32FirstW(snap, &pe)) {
         do {
-            if (_wcsicmp(pe.szExeFile, kExeName) == 0) { found = true; break; }
+            if (_wcsicmp(pe.szExeFile, kExeName) != 0) continue;
+            if (!dirKey.empty()) {
+                if (HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID)) {
+                    wchar_t imgBuf[MAX_PATH * 4]{};
+                    DWORD sz = static_cast<DWORD>(std::size(imgBuf));
+                    const bool gotPath = (::QueryFullProcessImageNameW(h, 0, imgBuf, &sz) != FALSE);
+                    ::CloseHandle(h);
+                    if (gotPath) {
+                        const std::wstring procDirKey = normPathKey(fs::path(imgBuf).parent_path());
+                        if (procDirKey != dirKey) continue;
+                    }
+                }
+            }
+            pids.push_back(pe.th32ProcessID);
         } while (::Process32NextW(snap, &pe));
     }
     ::CloseHandle(snap);
-    return found;
+    return pids;
 }
 
-void closeRunningApp() {
-    HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    std::vector<DWORD> pids;
-    if (::Process32FirstW(snap, &pe)) {
-        do {
-            if (_wcsicmp(pe.szExeFile, kExeName) == 0) pids.push_back(pe.th32ProcessID);
-        } while (::Process32NextW(snap, &pe));
+bool isAppRunning(const fs::path &targetDir = {}) {
+    return !findRunningAppPids(targetDir).empty();
+}
+
+bool closeRunningApp(const fs::path &targetDir = {}) {
+    std::vector<DWORD> pids = findRunningAppPids(targetDir);
+    if (pids.empty()) return true;
+
+    // 1. Ask matching top-level windows to close gracefully so state/preferences flush cleanly.
+    struct EnumCtx { const std::vector<DWORD> *pids; };
+    EnumCtx ctx{&pids};
+    ::EnumWindows([](HWND hw, LPARAM lp) -> BOOL {
+        auto *c = reinterpret_cast<EnumCtx *>(lp);
+        DWORD wpid = 0;
+        ::GetWindowThreadProcessId(hw, &wpid);
+        if (std::find(c->pids->begin(), c->pids->end(), wpid) != c->pids->end()) {
+            ::PostMessageW(hw, WM_CLOSE, 0, 0);
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&ctx));
+
+    // Wait up to 5 seconds for graceful shutdown.
+    const ULONGLONG deadline = ::GetTickCount64() + 5000;
+    while (::GetTickCount64() < deadline) {
+        if (findRunningAppPids(targetDir).empty()) return true;
+        ::Sleep(120);
     }
-    ::CloseHandle(snap);
+
+    // 2. Fallback: force-terminate remaining processes in targetDir.
+    pids = findRunningAppPids(targetDir);
     for (DWORD pid : pids) {
         if (HANDLE h = ::OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid)) {
             ::TerminateProcess(h, 0);
@@ -239,6 +313,7 @@ void closeRunningApp() {
         }
     }
     ::Sleep(250);
+    return findRunningAppPids(targetDir).empty();
 }
 
 std::wstring pickFolder(HWND owner, const std::wstring &initial) {
@@ -250,7 +325,7 @@ std::wstring pickFolder(HWND owner, const std::wstring &initial) {
         dlg->SetTitle(L"选择 FontManager 安装目录");
         if (!initial.empty()) {
             fs::path p(initial);
-            if (!fs::exists(p)) p = p.parent_path();
+            if (!safeExists(p)) p = p.parent_path();
             IShellItem *psi = nullptr;
             if (SUCCEEDED(::SHCreateItemFromParsingName(p.c_str(), nullptr, IID_PPV_ARGS(&psi))) && psi) {
                 dlg->SetFolder(psi);
@@ -275,7 +350,7 @@ std::wstring pickFolder(HWND owner, const std::wstring &initial) {
         std::wstring leaf = p.filename().wstring();
         std::wstring lo = leaf;
         std::transform(lo.begin(), lo.end(), lo.begin(), ::towlower);
-        if (lo != L"fontmanager" && !fs::exists(p / kExeName)) {
+        if (lo != L"fontmanager" && !safeExists(p / kExeName)) {
             p /= kAppName;
         }
         return p.wstring();
@@ -325,6 +400,24 @@ fs::path knownFolder(REFKNOWNFOLDERID id) {
         return out;
     }
     return {};
+}
+
+bool isUnsafeUninstallDir(const fs::path &dir) {
+    if (dir.empty()) return true;
+    const std::wstring key = normPathKey(dir);
+    if (key.size() <= 3) return true; // drive root like "c:\"
+    if (normPathKey(dir.root_path()) == key) return true;
+    static const KNOWNFOLDERID kProtected[] = {
+        FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_Documents, FOLDERID_Profile,
+        FOLDERID_Windows, FOLDERID_System, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
+        FOLDERID_LocalAppData, FOLDERID_RoamingAppData, FOLDERID_ProgramData,
+    };
+    for (const auto &fid : kProtected) {
+        const fs::path kf = knownFolder(fid);
+        if (!kf.empty() && normPathKey(kf) == key) return true;
+    }
+    if (!safeExists(dir / kExeName) && !safeExists(dir / L"Uninstall.exe")) return true;
+    return false;
 }
 
 void writeRegSz(HKEY hKey, const wchar_t *name, const std::wstring &val) {
@@ -434,6 +527,7 @@ struct InstallerApp {
     bool chkAutostart = false;
     bool chkLaunch = true;
     bool chkPurgeData = false;
+    bool selfDeleteScheduled = false;
     uint64_t payloadRawBytes = 85ull * 1024ull * 1024ull;
 
     std::mutex progressMu;
@@ -493,13 +587,14 @@ struct InstallerApp {
 
     void startInstall() {
         if (working.load()) return;
-        if (isAppRunning()) {
+        if (isAppRunning(fs::path(installDir))) {
             runningWarning = true;
             ::InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
         runningWarning = false;
         page = Page::Working;
+        hits.clear(); hovered = HitId::None; pressed = HitId::None;
         working.store(true);
         postProgress(0.02f, 0, L"正在校验目标目录…", L"");
         if (worker.joinable()) worker.join();
@@ -512,7 +607,14 @@ struct InstallerApp {
 
         worker = std::thread([this, destDir, mkDesktop, mkStartMenu, mkAutostart, selfPath]() {
             ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            auto res = runInstallWork(destDir, mkDesktop, mkStartMenu, mkAutostart, selfPath);
+            std::wstring res;
+            try {
+                res = runInstallWork(destDir, mkDesktop, mkStartMenu, mkAutostart, selfPath);
+            } catch (const std::exception &) {
+                res = L"安装过程中发生未预期异常（可能安装包损坏或系统内存不足）。";
+            } catch (...) {
+                res = L"安装过程中发生未知异常。";
+            }
             ::CoUninitialize();
             postDone(res.empty(), res);
         });
@@ -552,7 +654,7 @@ struct InstallerApp {
             return L"安装包头部格式损坏。";
         }
 
-        zfm_sfx::BlockStreamReader reader(hSelf, tr.payloadOffset, ph.blockCount);
+        zfm_sfx::BlockStreamReader reader(hSelf, tr.payloadOffset, tr.payloadSize, ph.blockCount);
         if (!reader.valid()) {
             ::CloseHandle(hSelf);
             return L"系统解压组件 (LZMS) 初始化失败。";
@@ -579,12 +681,12 @@ struct InstallerApp {
                 ::CloseHandle(hSelf);
                 return L"安装包流解析失败（读取文件大小失败）。";
             }
-            if (relUtf8.find("..") != std::string::npos) {
+            std::wstring relW;
+            fs::path outFile;
+            if (!resolveSafeExtractPath(destDir, relUtf8, relW, outFile)) {
                 ::CloseHandle(hSelf);
                 return L"安全拦截：安装包内包含非法路径。";
             }
-            const std::wstring relW = fromUtf8(relUtf8);
-            const fs::path outFile = destDir / fs::path(relW);
             fs::create_directories(outFile.parent_path(), ec);
 
             std::ofstream fout;
@@ -625,26 +727,53 @@ struct InstallerApp {
         postProgress(0.92f, 2, L"正在生成卸载程序与数据目录…", L"Uninstall.exe");
         {
             LARGE_INTEGER zero{};
-            ::SetFilePointerEx(hSelf, zero, nullptr, FILE_BEGIN);
-            std::ofstream uout(destDir / L"Uninstall.exe", std::ios::binary | std::ios::trunc);
+            if (!::SetFilePointerEx(hSelf, zero, nullptr, FILE_BEGIN)) {
+                ::CloseHandle(hSelf);
+                return L"生成卸载程序失败（无法定位安装包头部）。";
+            }
+            const fs::path uninstOutPath = destDir / L"Uninstall.exe";
+            std::ofstream uout;
+            for (int attempt = 0; attempt < 12; ++attempt) {
+                uout.open(uninstOutPath, std::ios::binary | std::ios::trunc);
+                if (uout) break;
+                ::Sleep(150);
+            }
+            if (!uout) {
+                ::CloseHandle(hSelf);
+                return L"写入 Uninstall.exe 失败（文件可能被占用或无权限）。";
+            }
             uint64_t left = tr.payloadOffset;
-            while (left > 0 && uout) {
+            while (left > 0) {
                 const DWORD want = static_cast<DWORD>(left < buf.size() ? left : buf.size());
                 DWORD rd = 0;
-                if (!::ReadFile(hSelf, buf.data(), want, &rd, nullptr) || rd == 0) break;
+                if (!::ReadFile(hSelf, buf.data(), want, &rd, nullptr) || rd == 0) {
+                    uout.close();
+                    ::CloseHandle(hSelf);
+                    return L"读取安装包主体失败，Uninstall.exe 写入不完整。";
+                }
                 uout.write(reinterpret_cast<const char *>(buf.data()), rd);
+                if (!uout) {
+                    uout.close();
+                    ::CloseHandle(hSelf);
+                    return L"写入 Uninstall.exe 失败（可能磁盘空间不足）。";
+                }
                 left -= rd;
+            }
+            uout.flush();
+            if (!uout) {
+                ::CloseHandle(hSelf);
+                return L"保存 Uninstall.exe 失败。";
             }
         }
         ::CloseHandle(hSelf);
 
-        // Ensure data dir + marker (append-safe, never clobbers existing data)
+        // Ensure data dir + marker (overwrite marker cleanly without duplicating lines on upgrade)
         const fs::path dataDir = destDir / L"data";
         fs::create_directories(dataDir, ec);
         {
-            std::ofstream marker(dataDir / L".zfm-data-root", std::ios::app);
+            std::ofstream marker(dataDir / L".zfm-data-root", std::ios::trunc);
             if (marker) {
-                marker << "v=1\nversion=1.0.3\n";
+                marker << "v=1\nversion=" ZFM_VERSION_STR "\n";
             }
         }
 
@@ -673,13 +802,14 @@ struct InstallerApp {
 
     void startUninstall() {
         if (working.load()) return;
-        if (isAppRunning()) {
+        if (isAppRunning(fs::path(installDir))) {
             runningWarning = true;
             ::InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
         runningWarning = false;
         page = Page::Working;
+        hits.clear(); hovered = HitId::None; pressed = HitId::None;
         working.store(true);
         postProgress(0.1f, 0, L"正在清理快捷方式与注册表项…", L"");
         if (worker.joinable()) worker.join();
@@ -688,24 +818,39 @@ struct InstallerApp {
         const bool purge = chkPurgeData;
         worker = std::thread([this, dir, purge]() {
             ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            auto res = runUninstallWork(dir, purge);
+            std::wstring res;
+            try {
+                res = runUninstallWork(dir, purge);
+            } catch (const std::exception &) {
+                res = L"卸载过程中发生未预期异常。";
+            } catch (...) {
+                res = L"卸载过程中发生未知异常。";
+            }
             ::CoUninitialize();
             postDone(res.empty(), res);
         });
     }
 
     std::wstring runUninstallWork(const fs::path &dir, bool purge) {
+        if (isUnsafeUninstallDir(dir)) {
+            return L"安全拦截：未检测到有效的 FontManager 安装目录，已中止卸载以避免误删其他文件。";
+        }
         std::error_code ec;
-        // 1. Shortcuts & Registry
-        const fs::path desk = knownFolder(FOLDERID_Desktop);
-        if (!desk.empty()) fs::remove(desk / L"FontManager.lnk", ec);
-        const fs::path progs = knownFolder(FOLDERID_Programs);
-        if (!progs.empty()) fs::remove_all(progs / kAppName, ec);
-        setAutostartReg(dir / kExeName, false);
-        ::RegDeleteKeyW(HKEY_CURRENT_USER, kUninstallRegKey);
+        // 1. Remove core app files first so a locked FontManagerQt.exe aborts before deleting Uninstall registry entry.
+        postProgress(0.25f, 1, L"正在移除程序文件与运行时…", kExeName);
+        const fs::path exePath = dir / kExeName;
+        if (safeExists(exePath)) {
+            bool removed = false;
+            for (int attempt = 0; attempt < 8; ++attempt) {
+                ec.clear();
+                if (fs::remove(exePath, ec) || !safeExists(exePath)) { removed = true; break; }
+                ::Sleep(150);
+            }
+            if (!removed) {
+                return L"无法删除 FontManagerQt.exe（程序可能仍在运行或被其他进程占用），已保留卸载入口，请关闭程序后重试。";
+            }
+        }
 
-        postProgress(0.45f, 1, L"正在移除程序文件与运行时…", kExeName);
-        // 2. Whitelisted program files & dirs (never blindly rm -rf unknown user files)
         const std::vector<std::wstring> subDirs = {
             L"qml", L"platforms", L"imageformats", L"iconengines",
             L"tls", L"generic", L"networkinformation", L"mcp", L"translations", L"styles"
@@ -715,17 +860,28 @@ struct InstallerApp {
         }
         if (fs::is_directory(dir, ec)) {
             for (const auto &entry : fs::directory_iterator(dir, ec)) {
-                if (!entry.is_regular_file()) continue;
+                std::error_code fec;
+                if (!entry.is_regular_file(fec) || fec) continue;
                 std::wstring fn = entry.path().filename().wstring();
                 std::wstring lo = fn;
                 std::transform(lo.begin(), lo.end(), lo.begin(), ::towlower);
-                if (lo == L"fontmanagerqt.exe" || lo.ends_with(L".dll") || lo.ends_with(L".ico")) {
+                if (lo == L"fontmanagerqt.exe" || lo == L"qt.conf" || lo == L"license" || lo == L"license.txt" || lo.ends_with(L".dll") || lo.ends_with(L".ico")) {
                     fs::remove(entry.path(), ec);
                 }
             }
         }
+
+        // 2. Shortcuts & Registry (removed only after core binaries are gone)
+        postProgress(0.65f, 1, L"正在清理快捷方式与注册表项…", L"");
+        const fs::path desk = knownFolder(FOLDERID_Desktop);
+        if (!desk.empty()) fs::remove(desk / L"FontManager.lnk", ec);
+        const fs::path progs = knownFolder(FOLDERID_Programs);
+        if (!progs.empty()) fs::remove_all(progs / kAppName, ec);
+        setAutostartReg(exePath, false);
+        ::RegDeleteKeyW(HKEY_CURRENT_USER, kUninstallRegKey);
+
         if (purge) {
-            postProgress(0.8f, 2, L"正在清理个人数据与默认字体库…", L"data / 字体库");
+            postProgress(0.85f, 2, L"正在清理个人数据与默认字体库…", L"data / 字体库");
             fs::remove_all(dir / L"data", ec);
             fs::remove_all(dir / L"字体库", ec);
             fs::remove_all(dir / L"plugins", ec);
@@ -737,10 +893,28 @@ struct InstallerApp {
         return {};
     }
 
+    static std::wstring escapeCmdPercent(const std::wstring &s) {
+        std::wstring out;
+        out.reserve(s.size() + 8);
+        for (wchar_t ch : s) {
+            out.push_back(ch);
+            if (ch == L'%') out.push_back(L'%');
+        }
+        return out;
+    }
+
     void scheduleSelfDelete() {
+        if (selfDeleteScheduled) return;
         const fs::path self(currentExePath());
+        std::wstring selfName = self.filename().wstring();
+        std::transform(selfName.begin(), selfName.end(), selfName.begin(), ::towlower);
         const fs::path dir = self.parent_path();
-        std::wstring cmd = L"/c ping 127.0.0.1 -n 2 >nul & del /f /q \"" + self.wstring() + L"\" & rmdir \"" + dir.wstring() + L"\" 2>nul";
+        if (selfName != L"uninstall.exe" || normPathKey(dir) != normPathKey(fs::path(installDir))) {
+            return; // Only self-delete installed Uninstall.exe, never a downloaded Setup.exe
+        }
+        selfDeleteScheduled = true;
+        std::wstring cmd = L"/c ping 127.0.0.1 -n 2 >nul & del /f /q \"" + escapeCmdPercent(self.wstring())
+            + L"\" & rmdir \"" + escapeCmdPercent(dir.wstring()) + L"\" 2>nul";
         ::ShellExecuteW(nullptr, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_HIDE);
     }
 
@@ -801,6 +975,7 @@ struct InstallerApp {
 
     void paint(HDC hdc, int width, int height) {
         hits.clear();
+        if (width <= 0 || height <= 0) return;
 
         HDC memDC = ::CreateCompatibleDC(hdc);
         HBITMAP bmp = ::CreateCompatibleBitmap(hdc, width, height);
@@ -861,7 +1036,7 @@ struct InstallerApp {
                 fillRoundRect(g, verR, S(5.0f), pal.greenBg);
                 Gdiplus::Font verF(L"Microsoft YaHei UI", S(10.5f), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
                 Gdiplus::SolidBrush verBr(pal.accentGreen);
-                g.DrawString(L"v1.0.3", -1, &verF, verR, &csf, &verBr);
+                g.DrawString(L"v" ZFM_WIDEN(ZFM_VERSION_STR), -1, &verF, verR, &csf, &verBr);
 
                 Gdiplus::Font tagF(L"Microsoft YaHei UI", S(11.5f), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
                 Gdiplus::SolidBrush tagBr(pal.textSecondary);
@@ -1158,6 +1333,7 @@ struct InstallerApp {
     }
 
     void handleClick(HitId id) {
+        if (working.load() && id != HitId::MinBtn) return;
         switch (id) {
         case HitId::MinBtn:
             ::ShowWindow(hwnd, SW_MINIMIZE);
@@ -1166,17 +1342,20 @@ struct InstallerApp {
             if (!working.load()) ::DestroyWindow(hwnd);
             break;
         case HitId::BrowseBtn: {
+            if (page != Page::Config || mode != Mode::Install) break;
             std::wstring picked = pickFolder(hwnd, installDir);
             if (!picked.empty()) {
                 installDir = picked;
-                isUpgrade = fs::exists(fs::path(installDir) / kExeName);
+                isUpgrade = safeExists(fs::path(installDir) / kExeName);
+                runningWarning = isAppRunning(fs::path(installDir));
                 ::InvalidateRect(hwnd, nullptr, FALSE);
             }
             break;
         }
         case HitId::KillBtn:
-            closeRunningApp();
-            runningWarning = isAppRunning();
+            if (page != Page::Config) break;
+            closeRunningApp(fs::path(installDir));
+            runningWarning = isAppRunning(fs::path(installDir));
             ::InvalidateRect(hwnd, nullptr, FALSE);
             if (!runningWarning) {
                 if (mode == Mode::Install) startInstall();
@@ -1184,28 +1363,24 @@ struct InstallerApp {
             }
             break;
         case HitId::ChkDesktop:
-            chkDesktop = !chkDesktop;
-            ::InvalidateRect(hwnd, nullptr, FALSE);
+            if (page == Page::Config) { chkDesktop = !chkDesktop; ::InvalidateRect(hwnd, nullptr, FALSE); }
             break;
         case HitId::ChkStartMenu:
-            chkStartMenu = !chkStartMenu;
-            ::InvalidateRect(hwnd, nullptr, FALSE);
+            if (page == Page::Config) { chkStartMenu = !chkStartMenu; ::InvalidateRect(hwnd, nullptr, FALSE); }
             break;
         case HitId::ChkAutostart:
-            chkAutostart = !chkAutostart;
-            ::InvalidateRect(hwnd, nullptr, FALSE);
+            if (page == Page::Config) { chkAutostart = !chkAutostart; ::InvalidateRect(hwnd, nullptr, FALSE); }
             break;
         case HitId::ChkLaunch:
-            chkLaunch = !chkLaunch;
-            ::InvalidateRect(hwnd, nullptr, FALSE);
+            if (page == Page::Done) { chkLaunch = !chkLaunch; ::InvalidateRect(hwnd, nullptr, FALSE); }
             break;
         case HitId::ChkPurgeData:
-            chkPurgeData = !chkPurgeData;
-            ::InvalidateRect(hwnd, nullptr, FALSE);
+            if (page == Page::Config) { chkPurgeData = !chkPurgeData; ::InvalidateRect(hwnd, nullptr, FALSE); }
             break;
         case HitId::SecondaryBtn:
             if (page == Page::Error) {
                 page = Page::Config;
+                hits.clear(); hovered = HitId::None; pressed = HitId::None;
                 ::InvalidateRect(hwnd, nullptr, FALSE);
             } else if (!working.load()) {
                 ::DestroyWindow(hwnd);
@@ -1323,8 +1498,15 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_CAPTURECHANGED:
+        if (app->pressed != HitId::None) {
+            app->pressed = HitId::None;
+            ::InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
     case WM_DPICHANGED: {
-        app->dpi = HIWORD(wp);
+        const UINT nextDpi = HIWORD(wp);
+        if (nextDpi > 0) app->dpi = nextDpi;
         auto *suggested = reinterpret_cast<RECT *>(lp);
         ::SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
                        suggested->right - suggested->left, suggested->bottom - suggested->top,
@@ -1337,6 +1519,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_APP_DONE:
         app->page = (wp == 1) ? Page::Done : Page::Error;
+        app->hits.clear(); app->hovered = HitId::None; app->pressed = HitId::None;
         ::InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     case WM_CLOSE:
@@ -1345,6 +1528,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_DESTROY:
         if (app->worker.joinable()) app->worker.join();
+        if (app->mode == Mode::Uninstall && app->page == Page::Done) app->scheduleSelfDelete();
         ::PostQuitMessage(0);
         return 0;
     default:
@@ -1358,9 +1542,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    // Parse command line (/S, --uninstall, /D=...)
+    // Parse command line (/S, --uninstall, /D=... supporting both quoted & NSIS-style unquoted paths with spaces)
+    const std::wstring rawCmd(::GetCommandLineW());
     int argc = 0;
-    LPWSTR *argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+    LPWSTR *argv = ::CommandLineToArgvW(rawCmd.c_str(), &argc);
     bool silent = false;
     bool uninstallArg = false;
     std::wstring customDir;
@@ -1377,6 +1562,20 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         }
     }
     if (argv) ::LocalFree(argv);
+    // Support NSIS-style trailing unquoted `/D=C:\Path With Spaces`
+    {
+        std::wstring rawLo = rawCmd;
+        std::transform(rawLo.begin(), rawLo.end(), rawLo.begin(), ::towlower);
+        size_t pos = rawLo.find(L" /d=");
+        if (pos == std::wstring::npos) pos = rawLo.find(L"\t/d=");
+        if (pos != std::wstring::npos) {
+            std::wstring tail = rawCmd.substr(pos + 4);
+            while (!tail.empty() && (tail.back() == L' ' || tail.back() == L'\t')) tail.pop_back();
+            if (!tail.empty() && tail.front() != L'"' && tail.front() != L'\'' && tail.find(L' ') != std::wstring::npos) {
+                customDir = tail;
+            }
+        }
+    }
 
     const fs::path selfPath(currentExePath());
     std::wstring selfName = selfPath.filename().wstring();
@@ -1385,29 +1584,44 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     InstallerApp app;
     app.mode = (uninstallArg || selfName == L"uninstall.exe") ? Mode::Uninstall : Mode::Install;
     if (app.mode == Mode::Uninstall) {
-        app.installDir = selfPath.parent_path().wstring();
+        const fs::path selfDir = selfPath.parent_path();
+        if (selfName == L"uninstall.exe" && !isUnsafeUninstallDir(selfDir)) {
+            app.installDir = selfDir.wstring();
+        } else {
+            const std::wstring regDir = readRegString(HKEY_CURRENT_USER, kUninstallRegKey, L"InstallLocation");
+            if (!regDir.empty() && !isUnsafeUninstallDir(fs::path(regDir))) {
+                app.installDir = regDir;
+            } else if (!isUnsafeUninstallDir(selfDir)) {
+                app.installDir = selfDir.wstring();
+            } else {
+                app.installDir.clear();
+            }
+        }
     } else {
         app.probePayloadSize();
         if (!customDir.empty()) {
             app.installDir = customDir;
-            app.isUpgrade = fs::exists(fs::path(customDir) / kExeName);
+            app.isUpgrade = safeExists(fs::path(customDir) / kExeName);
         } else {
             app.installDir = defaultInstallDir(app.isUpgrade);
         }
     }
 
+    if (app.mode == Mode::Install && app.isUpgrade) {
+        app.chkAutostart = !readRegString(HKEY_CURRENT_USER, kRunRegKey, kRunValueName).empty();
+        const fs::path desk = knownFolder(FOLDERID_Desktop);
+        if (!desk.empty()) app.chkDesktop = safeExists(desk / L"FontManager.lnk");
+    }
+
     if (silent) {
-        if (isAppRunning()) closeRunningApp();
-        bool keepAutostart = false;
-        bool mkDesktop = true;
-        if (app.mode == Mode::Install && app.isUpgrade) {
-            keepAutostart = !readRegString(HKEY_CURRENT_USER, kRunRegKey, kRunValueName).empty();
-            const fs::path desk = knownFolder(FOLDERID_Desktop);
-            if (!desk.empty()) mkDesktop = fs::exists(desk / L"FontManager.lnk");
+        const fs::path targetDir(app.installDir);
+        if (isAppRunning(targetDir) && !closeRunningApp(targetDir)) {
+            ::CoUninitialize();
+            return 1;
         }
         std::wstring err = (app.mode == Mode::Install)
-            ? app.runInstallWork(fs::path(app.installDir), mkDesktop, true, keepAutostart, selfPath.wstring())
-            : app.runUninstallWork(fs::path(app.installDir), false);
+            ? app.runInstallWork(targetDir, app.chkDesktop, true, app.chkAutostart, selfPath.wstring())
+            : app.runUninstallWork(targetDir, false);
         if (app.mode == Mode::Uninstall && err.empty()) app.scheduleSelfDelete();
         ::CoUninitialize();
         return err.empty() ? 0 : 1;
@@ -1419,7 +1633,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     app.pal = makePalette(isSystemDark());
     app.appIcon = loadPngResource(201);
-    app.runningWarning = isAppRunning();
+    app.runningWarning = isAppRunning(fs::path(app.installDir));
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -1439,8 +1653,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     mi.cbSize = sizeof(mi);
     ::GetMonitorInfoW(hMon, &mi);
     HDC screenDC = ::GetDC(nullptr);
-    app.dpi = static_cast<UINT>(::GetDeviceCaps(screenDC, LOGPIXELSX));
-    ::ReleaseDC(nullptr, screenDC);
+    app.dpi = screenDC ? static_cast<UINT>(::GetDeviceCaps(screenDC, LOGPIXELSX)) : 96;
+    if (screenDC) ::ReleaseDC(nullptr, screenDC);
+    if (app.dpi == 0) app.dpi = 96;
 
     const int winW = static_cast<int>(std::round(app.S(static_cast<float>(kWinDipW))));
     const int winH = static_cast<int>(std::round(app.S(static_cast<float>(kWinDipH))));

@@ -122,13 +122,26 @@ pub fn sync(state: &mut AppState, path: &str, active: bool, record: bool) -> Res
  * 新调用点编译不过，改的时候必须想一遍）。台账在循环外一次性落：逐条 retain 是 O(n·m)，
  * 5000 条能把一次批量从毫秒级推到秒级。
  */
+pub struct BatchSyncOutcome {
+    pub succeeded: Vec<String>,
+    pub failed: Vec<String>,
+}
+
 pub fn sync_batch(state: &mut AppState, paths: &[String], active: bool, record: bool) -> Vec<String> {
+    sync_batch_detailed(state, paths, active, record).failed
+}
+
+pub fn sync_batch_detailed(
+    state: &mut AppState,
+    paths: &[String],
+    active: bool,
+    record: bool,
+) -> BatchSyncOutcome {
     let mut failed = Vec::new();
+    let mut succeeded = Vec::new();
     if paths.is_empty() {
-        return failed;
+        return BatchSyncOutcome { succeeded, failed };
     }
-    // 本轮真正改成功的路径（只借 paths，不借 state，循环外统一记账不会冲突）
-    let mut done: Vec<&str> = Vec::with_capacity(paths.len());
     // Windows：索引只建一次；其他平台每写一个字体都要重写 fontconfig，索引无意义
     #[cfg(target_os = "windows")]
     let mut cache = crate::registry::RegCache::load();
@@ -156,7 +169,7 @@ pub fn sync_batch(state: &mut AppState, paths: &[String], active: bool, record: 
         let result = apply(state, path, active);
         crate::diag::activation(path, active, &result);
         match result {
-            Ok(()) => done.push(path),
+            Ok(()) => succeeded.push(path.clone()),
             Err(e) => {
                 if was_deactivated {
                     state.deactivated.insert(path.clone());
@@ -168,13 +181,13 @@ pub fn sync_batch(state: &mut AppState, paths: &[String], active: bool, record: 
         }
     }
     if record {
-        for path in done {
+        for path in &succeeded {
             state.record_activated(path, active);
         }
     }
     #[cfg(target_os = "windows")]
     crate::registry::broadcast_font_change();
-    failed
+    BatchSyncOutcome { succeeded, failed }
 }
 
 pub fn batch_error(failed: &[String], total: usize) -> Result<(), String> {

@@ -25,7 +25,7 @@ use fontmanager_core::{
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 #[cfg(not(windows))]
 use sysinfo::{Pid, ProcessesToUpdate, System};
@@ -107,6 +107,7 @@ impl Default for IndexState {
 pub struct FontManagerCore {
     pub(crate) store: Store,
     pub(crate) index: RwLock<IndexState>,
+    index_gen: AtomicU64,
     cache: Mutex<PreviewCache>,
     trash_count: AtomicU32,
     watcher_handle: watcher::WatchHandle,
@@ -140,6 +141,7 @@ impl FontManagerCore {
     fn with_parts(store: Store, watcher_dirty: Arc<AtomicBool>, http_api: LocalHttpApi) -> Self {
         Self {
             store, index: RwLock::new(IndexState::default()),
+            index_gen: AtomicU64::new(0),
             cache: Mutex::new(PreviewCache::new(DEFAULT_CACHE_LIMIT_BYTES)),
             trash_count: AtomicU32::new(0), watcher_handle: watcher::WatchHandle(Mutex::new(None)),
             watcher_dirty, http_api,
@@ -439,7 +441,12 @@ impl FontManagerCore {
         let len = out.len() as u32;
         idx.filtered_family_indices = out;
         idx.filtered_pos_by_name.clear();
+        self.index_gen.fetch_add(1, Ordering::Release);
         len
+    }
+
+    pub fn index_generation(&self) -> u64 {
+        self.index_gen.load(Ordering::Acquire)
     }
 
     pub fn filtered_family_count(&self) -> u32 {
@@ -644,33 +651,32 @@ impl FontManagerCore {
                 .map(|f| f.path.clone()).collect()
         };
         if paths.is_empty() { return Ok(0); }
-        let failed = {
+        let outcome = {
             let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
-            let f = activation::sync_batch(&mut st, &paths, active, true);
+            let out = activation::sync_batch_detailed(&mut st, &paths, active, true);
             self.save_state(&st)?;
-            f
+            out
         };
-        let failed_set: HashSet<&str> = failed.iter().map(|s| s.as_str()).collect();
-        let path_set: HashSet<&str> = paths.iter().map(|s| s.as_str()).collect();
+        let succeeded_set: HashSet<&str> = outcome.succeeded.iter().map(|s| s.as_str()).collect();
         {
             let mut idx = self.index.write().unwrap_or_else(|e| e.into_inner());
             let any_change = idx.faces.iter().any(|f| {
-                path_set.contains(f.path.as_str()) && !failed_set.contains(f.path.as_str()) && f.active != active
+                succeeded_set.contains(f.path.as_str()) && f.active != active
             });
             if any_change {
                 for f in Arc::make_mut(&mut idx.faces) {
-                    if path_set.contains(f.path.as_str()) && !failed_set.contains(f.path.as_str()) { f.active = active; }
+                    if succeeded_set.contains(f.path.as_str()) { f.active = active; }
                 }
                 services::fonts::publish_shared(Arc::clone(&idx.faces));
             }
         }
-        if active {
+        if active && !outcome.succeeded.is_empty() {
             let now = now_unix_ms();
             if let Ok(mut act) = self.activated_at.write() { for f in families { act.insert(f.clone(), now); } }
         }
         if let Ok(mut sess) = self.session_families.write() { for f in families { sess.remove(f); } }
-        activation::batch_error(&failed, paths.len())?;
-        Ok(paths.len().saturating_sub(failed.len()) as u32)
+        activation::batch_error(&outcome.failed, paths.len())?;
+        Ok(outcome.succeeded.len() as u32)
     }
 
     pub fn set_face_active(&self, face_id: &str, active: bool) -> Result<bool, String> {
@@ -761,7 +767,11 @@ impl FontManagerCore {
         self.store.0.lock().unwrap_or_else(|e| e.into_inner()).snapshots.iter()
             .map(|s| SnapshotSummaryDto { name: s.name.clone(), created_at: s.created_at, entry_count: s.entries.len() as u32 }).collect()
     }
-    pub fn create_snapshot(&self, name: &str) -> Result<u32, String> { Ok(services::snapshot::create(&self.store, name, None)?.len() as u32) }
+    pub fn create_snapshot(&self, name: &str) -> Result<u32, String> {
+        let clean = name.trim();
+        let snaps = services::snapshot::create(&self.store, clean, None)?;
+        Ok(snaps.iter().find(|s| s.name == clean).map(|s| s.entries.len() as u32).unwrap_or(0))
+    }
     pub fn delete_snapshot(&self, name: &str) -> Result<(), String> { services::snapshot::remove(&self.store, name) }
     pub fn apply_snapshot(&self, name: &str, merge: bool) -> Result<ApplyReportDto, String> {
         let rep = services::snapshot::apply_with(&self.store, name, if merge { ApplyMode::Merge } else { ApplyMode::Switch })?;
@@ -805,15 +815,32 @@ impl FontManagerCore {
         };
         if targets.is_empty() { return Ok(0); }
         let (mut moved, mut first_err) = (HashSet::new(), None);
-        for (path, family) in &targets {
+        let all_paths: Vec<String> = targets.iter().map(|(p, _)| p.clone()).collect();
+        let linked_snapshot: HashSet<String> = {
             let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
-            let _ = activation::sync(&mut st, path, false, true);
-            let res = if st.linked.remove(path) { installer::unlink_quiet(path, family) } else { installer::uninstall_quiet(path, family) };
-            match res { Ok(_) => { moved.insert(path.clone()); } Err(e) => if first_err.is_none() { first_err = Some(e); } }
+            let _ = activation::sync_batch(&mut st, &all_paths, false, true);
+            st.linked.clone()
+        };
+        let mut unlinked_ok: Vec<String> = Vec::new();
+        for (path, family) in &targets {
+            let was_linked = linked_snapshot.contains(path);
+            let res = if was_linked { installer::unlink_quiet(path, family) } else { installer::uninstall_quiet(path, family) };
+            match res {
+                Ok(_) => {
+                    moved.insert(path.clone());
+                    if was_linked { unlinked_ok.push(path.clone()); }
+                }
+                Err(e) => if first_err.is_none() { first_err = Some(e); },
+            }
+        }
+        {
+            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+            for p in &unlinked_ok { st.linked.remove(p); }
             let _ = self.save_state(&st);
         }
         if !moved.is_empty() {
             installer::refresh_system_font_cache();
+            self.trash_count.store(installer::list_trash().len() as u32, Ordering::Relaxed);
             let remaining = Arc::new(
                 self.index.read().unwrap_or_else(|e| e.into_inner())
                     .faces.iter().filter(|f| !moved.contains(&f.path)).cloned().collect::<Vec<_>>()
@@ -1006,7 +1033,9 @@ impl FontManagerCore {
         let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
         if !st.prefs.is_object() { st.prefs = serde_json::Value::Object(serde_json::Map::new()); }
         if let Some(map) = st.prefs.as_object_mut() { map.insert(key.to_string(), val); }
-        self.save_state(&st)
+        #[cfg(test)]
+        if self.skip_disk_save { return Ok(()); }
+        store::save_prefs(&st)
     }
 
     fn block_on_rt<F: std::future::Future>(fut: F) -> Result<F::Output, String> {
@@ -1211,17 +1240,30 @@ impl FontManagerCore {
     }
 
     pub fn export_library_pack(&self, dest_path: &str) -> Result<String, String> {
-        let curation = {
-            let st = self.store.0.lock().map_err(|e| e.to_string())?;
-            serde_json::to_string_pretty(&serde_json::json!({ "favorites": st.favorites, "tags": st.tags, "collections": st.collections, "notes": st.notes, "snapshots": st.snapshots })).map_err(|e| e.to_string())?
-        };
+        let (curation, _, _, _) = self.build_curation_json()?;
         let rep = services::pack::export(&self.store, Path::new(dest_path), &curation, &services::now_secs().to_string(), &|_| {})?;
         Ok(format!("字库整包导出完成：{} 个文件，{} 个分卷，总大小 {:.1} MB", rep.files, rep.parts, rep.bytes as f64 / (1024.0 * 1024.0)))
     }
 
     pub fn import_library_pack(&self, src_path: &str) -> Result<String, String> {
         let rep = services::pack::import(&self.store, Path::new(src_path), &|_| {})?;
-        Ok(format!("字库整包导入完成：新增 {} 个文件，跳过 {} 个重复", rep.added, rep.skipped))
+        let mut curation_note = "";
+        if let Some(ref raw_cur) = rep.curation {
+            if !raw_cur.trim().is_empty() {
+                self.merge_curation_json_str(raw_cur)?;
+                curation_note = "，已合并整理数据";
+            }
+        }
+        let mut extras = Vec::new();
+        if !rep.missing_parts.is_empty() {
+            let list: Vec<String> = rep.missing_parts.iter().map(|n| format!("part{n}")).collect();
+            extras.push(format!("缺少分卷：{}", list.join(", ")));
+        }
+        if rep.failed > 0 {
+            extras.push(format!("{} 个文件失败", rep.failed));
+        }
+        let suffix = if extras.is_empty() { String::new() } else { format!("（{}）", extras.join("；")) };
+        Ok(format!("字库整包导入完成：新增 {} 个文件，跳过 {} 个重复{curation_note}{suffix}", rep.added, rep.skipped))
     }
 
     pub fn running_design_apps() -> RunningAppsDto {
@@ -1263,13 +1305,57 @@ impl FontManagerCore {
     }
 
     pub fn install_online_family(&self, id: &str) -> Result<String, String> {
-        let client = net::client(&*self.store.0.lock().map_err(|e| e.to_string())?)?;
+        let (client, library, auto_activate) = {
+            let st = self.store.0.lock().map_err(|e| e.to_string())?;
+            (net::client(&st)?, scanner::effective_managed_dir(st.active_library_dir()), st.auto_activate_imports)
+        };
         let dl = Self::block_on_rt(online::github::download(&NullEventSink, &client, id, None, true))??;
-        let mut import_paths = dl.paths.clone();
-        if let Some(lic) = dl.license_path { import_paths.push(lic); }
-        let rep = self.import_font_paths(&import_paths, "copy")?;
+        let (existing, license_dirs): (HashSet<String>, Vec<String>) = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            let ex: HashSet<String> = idx.faces.iter().map(|f| f.id.clone()).collect();
+            let mut dirs: Vec<String> = idx.faces.iter()
+                .filter(|f| f.source != FontSource::System && f.family.eq_ignore_ascii_case(&dl.family))
+                .filter_map(|f| Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()))
+                .collect();
+            dirs.sort(); dirs.dedup();
+            (ex, dirs)
+        };
+        let res = installer::install_online(
+            &NullEventSink,
+            dl.paths.clone(),
+            &existing,
+            &dl.family,
+            dl.license_path.as_deref(),
+            "google-fonts",
+            &library,
+            &license_dirs,
+        );
         online::github::clear_staging(id);
-        Ok(format!("已下载并导入「{}」（{}）", dl.family, rep.summary))
+        if !res.installed.is_empty() {
+            let now = services::now_secs();
+            if let Ok(mut st) = self.store.0.lock() {
+                for face in &res.installed { st.added.insert(face.path.clone(), now); }
+                if auto_activate && res.installed.len() <= 64 {
+                    let paths: Vec<String> = res.installed.iter().map(|f| f.path.clone()).collect();
+                    let _ = activation::sync_batch(&mut st, &paths, true, true);
+                }
+                let _ = self.save_state(&st);
+            }
+            if let Ok(mut li) = self.last_imported_families.write() {
+                li.clear();
+                li.insert(dl.family.clone());
+            }
+        }
+        let skipped = res.duplicates.len() + res.system_duplicates;
+        if res.installed.is_empty() && skipped == 0 && !res.errors.is_empty() {
+            return Err(format!("安装「{}」失败：{}", dl.family, res.errors.join("；")));
+        }
+        let summary = if res.errors.is_empty() {
+            format!("安装 {} 个文件，跳过 {} 个重复", res.installed.len(), skipped)
+        } else {
+            format!("安装 {} 个文件，跳过 {} 个，{} 个错误", res.installed.len(), skipped, res.errors.len())
+        };
+        Ok(format!("已下载并导入「{}」（{summary}）", dl.family))
     }
 
     // ── Local HTTP API & Duplicate Detection ────────────────────────────────
@@ -1343,21 +1429,52 @@ impl FontManagerCore {
 
     pub fn trash_duplicate_files(&self, paths: &[String]) -> Result<u32, String> {
         let mut seen = HashSet::new();
-        let unique: Vec<String> = paths.iter().map(|p| p.trim()).filter(|p| !p.is_empty() && seen.insert(p.to_ascii_lowercase())).map(str::to_string).collect();
+        let (path_to_meta, unique): (HashMap<String, (String, bool)>, Vec<String>) = {
+            let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
+            let map: HashMap<String, (String, bool)> = idx.faces.iter()
+                .map(|f| (activation::norm_path(&f.path), (f.family.clone(), f.source == FontSource::System)))
+                .collect();
+            let list: Vec<String> = paths.iter().map(|p| p.trim()).filter(|p| {
+                if p.is_empty() || activation::is_system_font(p) { return false; }
+                let norm = activation::norm_path(p);
+                if map.get(&norm).is_some_and(|(_, is_sys)| *is_sys) { return false; }
+                seen.insert(norm)
+            }).map(str::to_string).collect();
+            (map, list)
+        };
         if unique.is_empty() { return Ok(0); }
-        let path_to_fam: HashMap<String, String> = self.index.read().unwrap_or_else(|e| e.into_inner()).faces.iter().map(|f| (f.path.to_ascii_lowercase(), f.family.clone())).collect();
-        let mut moved = 0u32;
+        let linked_snapshot: HashSet<String> = {
+            let mut st = self.store.0.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = activation::sync_batch(&mut st, &unique, false, true);
+            st.linked.clone()
+        };
+        let mut moved_norms: HashSet<String> = HashSet::new();
+        let mut unlinked_ok: Vec<String> = Vec::new();
         for path in &unique {
-            let fam = path_to_fam.get(&path.to_ascii_lowercase()).cloned().unwrap_or_else(|| "Duplicate".into());
-            { let mut st = self.store.0.lock().unwrap_or_else(|e| e.into_inner()); let _ = activation::sync(&mut st, path, false, true); }
-            if installer::uninstall_quiet(path, &fam).is_ok() { moved += 1; }
+            let norm = activation::norm_path(path);
+            let fam = path_to_meta.get(&norm).map(|(f, _)| f.clone()).unwrap_or_else(|| "Duplicate".into());
+            let was_linked = linked_snapshot.contains(path);
+            let res = if was_linked { installer::unlink_quiet(path, &fam) } else { installer::uninstall_quiet(path, &fam) };
+            if res.is_ok() {
+                moved_norms.insert(norm);
+                if was_linked { unlinked_ok.push(path.clone()); }
+            }
         }
-        if moved > 0 {
+        if !moved_norms.is_empty() {
             installer::refresh_system_font_cache();
-            if let Ok(st) = self.store.0.lock() { let _ = self.save_state(&st); }
+            if let Ok(mut st) = self.store.0.lock() {
+                for p in &unlinked_ok { st.linked.remove(p); }
+                let _ = self.save_state(&st);
+            }
             self.trash_count.store(installer::list_trash().len() as u32, Ordering::Relaxed);
+            let remaining = Arc::new(
+                self.index.read().unwrap_or_else(|e| e.into_inner())
+                    .faces.iter().filter(|f| !moved_norms.contains(&activation::norm_path(&f.path))).cloned().collect::<Vec<_>>()
+            );
+            services::fonts::publish_shared(Arc::clone(&remaining));
+            self.rebuild_index_shared(remaining);
         }
-        Ok(moved)
+        Ok(moved_norms.len() as u32)
     }
 
     pub fn dedupe_against_system(&self, dry_run: bool) -> Result<SystemDedupeReportDto, String> {

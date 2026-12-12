@@ -22,8 +22,18 @@ Item {
         return r + g + b
     }
 
+    function opaqueCutoutHex(fg, bg) {
+        var a = fg.a
+        if (a >= 0.999) return hex6(fg)
+        var r = Math.round((fg.r * a + bg.r * (1.0 - a)) * 255).toString(16).padStart(2, "0")
+        var g = Math.round((fg.g * a + bg.g * (1.0 - a)) * 255).toString(16).padStart(2, "0")
+        var b = Math.round((fg.b * a + bg.b * (1.0 - a)) * 255).toString(16).padStart(2, "0")
+        return r + g + b
+    }
+
     Image {
         anchors.fill: parent
+        opacity: ico.color.a
         smooth: true
         antialiasing: true
         mipmap: false
@@ -36,7 +46,7 @@ Item {
         source: ico.name
             ? ("image://lucide/" + ico.name
                + "/" + ico.hex6(ico.color)
-               + "/" + (ico.name === "import-folder" ? ico.hex6(ico.cutoutColor) : "0")
+               + "/" + (ico.name === "import-folder" ? ico.opaqueCutoutHex(ico.cutoutColor, Theme.canvas) : "0")
                + "/" + (ico.filled ? "1" : "0")
                + "/" + Math.round(ico.strokeWidth * 10))
             : ""

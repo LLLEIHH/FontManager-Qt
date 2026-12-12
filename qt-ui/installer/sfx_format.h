@@ -49,25 +49,39 @@ inline bool readTrailer(HANDLE hFile, SfxTrailer &outTrailer, uint64_t &fileSize
         return false;
     }
     if (std::memcmp(outTrailer.magic, kTrailerMagic, 8) != 0) return false;
-    if (outTrailer.payloadOffset + outTrailer.payloadSize + sizeof(SfxTrailer) != fileSizeOut) return false;
+    const uint64_t avail = fileSizeOut - sizeof(SfxTrailer);
+    if (outTrailer.payloadOffset > avail) return false;
+    if (outTrailer.payloadSize != avail - outTrailer.payloadOffset) return false;
+    if (outTrailer.payloadSize < sizeof(PackHeader)) return false;
+    if (outTrailer.payloadOffset > static_cast<uint64_t>(INT64_MAX) - sizeof(PackHeader)) return false;
     return true;
 }
 
 class BlockStreamReader {
 public:
-    BlockStreamReader(HANDLE hFile, uint64_t payloadOffset, uint32_t blockCount)
-        : m_file(hFile), m_blocksRemaining(blockCount) {
+    BlockStreamReader(HANDLE hFile, uint64_t payloadOffset, uint64_t payloadSize, uint32_t blockCount)
+        : m_file(hFile),
+          m_blocksRemaining(blockCount),
+          m_payloadRemaining(payloadSize >= sizeof(PackHeader) ? payloadSize - sizeof(PackHeader) : 0) {
+        if (payloadSize < sizeof(PackHeader) || payloadOffset > static_cast<uint64_t>(INT64_MAX) - sizeof(PackHeader)) {
+            return;
+        }
         LARGE_INTEGER pos{};
         pos.QuadPart = static_cast<LONGLONG>(payloadOffset + sizeof(PackHeader));
-        ::SetFilePointerEx(m_file, pos, nullptr, FILE_BEGIN);
-        ::CreateDecompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &m_decompressor);
+        if (!::SetFilePointerEx(m_file, pos, nullptr, FILE_BEGIN)) return;
+        if (::CreateDecompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &m_decompressor)) {
+            m_valid = (m_decompressor != nullptr);
+        }
     }
+
+    BlockStreamReader(const BlockStreamReader &) = delete;
+    BlockStreamReader &operator=(const BlockStreamReader &) = delete;
 
     ~BlockStreamReader() {
         if (m_decompressor) ::CloseDecompressor(m_decompressor);
     }
 
-    bool valid() const { return m_decompressor != nullptr; }
+    bool valid() const { return m_valid && m_decompressor != nullptr; }
 
     bool readExact(void *dst, size_t len) {
         auto *out = static_cast<uint8_t *>(dst);
@@ -88,10 +102,15 @@ public:
 
 private:
     bool loadNextBlock() {
-        if (m_blocksRemaining == 0 || !m_decompressor) return false;
+        if (!m_valid || m_blocksRemaining == 0 || !m_decompressor) return false;
+        if (m_payloadRemaining < sizeof(BlockHeader)) return false;
         BlockHeader bh{};
         DWORD got = 0;
         if (!::ReadFile(m_file, &bh, sizeof(bh), &got, nullptr) || got != sizeof(bh)) return false;
+        m_payloadRemaining -= sizeof(bh);
+        constexpr uint32_t kMaxCompBlock = kBlockRawSize * 2u;
+        if (bh.rawLen == 0 || bh.rawLen > kBlockRawSize) return false;
+        if (bh.compLen == 0 || bh.compLen > kMaxCompBlock || bh.compLen > m_payloadRemaining) return false;
         std::vector<uint8_t> comp(bh.compLen);
         size_t readTotal = 0;
         while (readTotal < bh.compLen) {
@@ -101,6 +120,7 @@ private:
             }
             readTotal += chunk;
         }
+        m_payloadRemaining -= bh.compLen;
         m_buf.resize(bh.rawLen);
         SIZE_T outLen = 0;
         if (!::Decompress(m_decompressor, comp.data(), comp.size(), m_buf.data(), m_buf.size(), &outLen) || outLen != bh.rawLen) {
@@ -113,7 +133,9 @@ private:
 
     HANDLE m_file = INVALID_HANDLE_VALUE;
     DECOMPRESSOR_HANDLE m_decompressor = nullptr;
+    bool m_valid = false;
     uint32_t m_blocksRemaining = 0;
+    uint64_t m_payloadRemaining = 0;
     std::vector<uint8_t> m_buf;
     size_t m_pos = 0;
 };

@@ -6,6 +6,17 @@ Item {
     id: root
     Component.onCompleted: if (Backend.onlineFontsEnabled && Backend.onlineTotalCount === 0 && !Backend.onlineLoading) Backend.fetchOnlineCatalogue(false)
 
+    function categoryLabel(cat) {
+        if (cat === "sans-serif") return Theme.t("online.cat.sans-serif", "无衬线")
+        if (cat === "serif") return Theme.t("online.cat.serif", "衬线")
+        if (cat === "monospace") return Theme.t("online.cat.monospace", "等宽")
+        if (cat === "display") return Theme.t("online.cat.display", "展示")
+        if (cat === "handwriting") return Theme.t("online.cat.handwriting", "手写")
+        if (cat === "icons") return Theme.t("online.cat.icons", "图标")
+        if (cat === "other") return Theme.t("online.cat.other", "其他")
+        return cat || ""
+    }
+
     // Opt-in privacy gate
     Item {
         visible: !Backend.onlineFontsEnabled; anchors.fill: parent
@@ -36,7 +47,8 @@ Item {
             Layout.fillWidth: true; spacing: Theme.dp(8)
             Text { text: Theme.t("side.online", "在线") + " (" + Backend.onlineTotalCount + ")"; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
             Rectangle {
-                Layout.preferredWidth: Theme.dp(240); implicitHeight: Theme.ctlH; Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm; color: Theme.e1
+                Layout.fillWidth: true; Layout.maximumWidth: Theme.dp(280); Layout.minimumWidth: Theme.dp(140)
+                implicitHeight: Theme.ctlH; Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm; color: Theme.e1
                 border.width: Theme.hairline(); border.color: onlSearch.activeFocus ? Theme.accent : Theme.border
                 TextInput {
                     id: onlSearch; anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); verticalAlignment: TextInput.AlignVCenter
@@ -45,6 +57,12 @@ Item {
                     Text { visible: !onlSearch.text; anchors.verticalCenter: parent.verticalCenter; text: Theme.t("online.searchPlaceholder", "搜索免费字体"); color: Theme.textTertiary; font: onlSearch.font }
                 }
             }
+            Item { Layout.fillWidth: true }
+            UiBtn { label: Backend.onlineLoading ? Theme.t("online.loadingDetail", "加载中…") : Theme.t("online.refresh", "刷新"); btnHeight: 26; hPad: 8; accent: true; enabledBtn: !Backend.onlineLoading; onClicked: Backend.fetchOnlineCatalogue(true) }
+        }
+
+        Flow {
+            Layout.fillWidth: true; spacing: Theme.dp(6)
             Repeater {
                 model: {
                     var _r = Theme.localeRev
@@ -59,12 +77,10 @@ Item {
                 }
                 delegate: UiBtn {
                     required property var modelData
-                    label: modelData.l; btnHeight: 26; hPad: 6; active: Backend.onlineCategory === modelData.k
+                    label: modelData.l; btnHeight: 26; hPad: 8; active: Backend.onlineCategory === modelData.k
                     onClicked: Backend.onlineCategory = modelData.k
                 }
             }
-            Item { Layout.fillWidth: true }
-            UiBtn { label: Backend.onlineLoading ? Theme.t("online.loadingDetail", "加载中…") : Theme.t("online.refresh", "刷新"); btnHeight: 26; hPad: 8; accent: true; enabledBtn: !Backend.onlineLoading; onClicked: Backend.fetchOnlineCatalogue(true) }
         }
 
         ListView {
@@ -85,7 +101,7 @@ Item {
                             }
                             Text { text: modelData.license; color: Theme.activeGreen; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
                         }
-                        Text { text: modelData.category + " · " + Theme.t("online.styleCount_other", "{count} 种样式", { count: modelData.weightCount }) + " · " + modelData.subsets; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.fillWidth: true }
+                        Text { text: root.categoryLabel(modelData.category) + " · " + Theme.tp("online.styleCount", modelData.weightCount, "{count} 种样式") + " · " + modelData.subsets; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                     UiBtn {
                         label: modelData.installed ? Theme.t("qt.settings.onlineImported", "✓ 已入库") : Theme.t("qt.settings.onlineImport", "下载并导入"); btnHeight: 26; hPad: 9

@@ -14,11 +14,16 @@ Rectangle {
     property var meta: ({})
     property int selectedFaceIndex: 0
     property var axisValues: ({})
+    property var pendingAxisValues: ({})
+    property string variationStr: ""
     property var featureOverrides: ({})
+    property string featuresStr: ""
     property var charset: []
     property bool showAllGlyphs: false
     property string hoveredGlyphHex: ""
     property bool licenseExpanded: false
+    property string editingFamily: ""
+    property bool syncingInputs: false
 
     readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : (familyName || Theme.t("qt.sample.default", "永和九年 FontManager 0123"))
     readonly property var activeFace: (!faces || faces.length === 0) ? null : faces[Math.max(0, Math.min(selectedFaceIndex, faces.length - 1))]
@@ -36,36 +41,78 @@ Rectangle {
     signal resizeCommitted(int widthDp)
 
     function currentFace() { return activeFace }
+    function flushPendingEdits(targetFam) {
+        if (!targetFam) return
+        if (expIn && expIn.activeFocus) {
+            var trimmedExp = expIn.text.trim()
+            if (trimmedExp !== (meta.copyrightExpiry || "")) Backend.setCopyrightExpiry(targetFam, trimmedExp)
+            expIn.focus = false
+        }
+        if (noteEdit && noteEdit.activeFocus) {
+            if (noteEdit.text !== (meta.note || "")) Backend.setFamilyNote(targetFam, noteEdit.text)
+            noteEdit.focus = false
+        }
+    }
+    function syncInputFields(forceAll) {
+        syncingInputs = true
+        if (expIn && (forceAll || !expIn.activeFocus)) expIn.text = meta.copyrightExpiry || ""
+        if (noteEdit && (forceAll || !noteEdit.activeFocus)) noteEdit.text = meta.note || ""
+        syncingInputs = false
+    }
+    Timer {
+        id: axisThrottle
+        interval: 45
+        onTriggered: {
+            panel.axisValues = panel.pendingAxisValues
+            panel.syncVariationStr()
+        }
+    }
+    function syncVariationStr() {
+        var parts = []; for (var k in axisValues) parts.push(k + ":" + Number(axisValues[k]).toFixed(1)); variationStr = parts.join(",")
+    }
+    function syncFeaturesStr() {
+        var parts = []; for (var k in featureOverrides) parts.push(k + ":" + (featureOverrides[k] ? "1" : "0")); featuresStr = parts.join(",")
+    }
     function reloadAll() {
-        if (!familyName) { faces = []; meta = ({}); charset = []; return }
+        if (!familyName) { faces = []; meta = ({}); charset = []; syncInputFields(true); return }
         faces = Backend.familyFaces(familyName)
+        if (!faces || faces.length === 0) { meta = ({}); charset = []; closeRequested(); return }
         meta = Backend.familyDetailMeta(familyName)
         if (selectedFaceIndex >= faces.length) selectedFaceIndex = 0
-        resetAxes(); featureOverrides = ({}); loadCharset()
+        resetAxes(); featureOverrides = ({}); syncFeaturesStr(); loadCharset(); syncInputFields(true)
     }
     function resetAxes() {
+        axisThrottle.stop()
         var f = activeFace, next = {}
         if (f && f.axes) for (var i = 0; i < f.axes.length; ++i) next[f.axes[i].tag] = f.axes[i].defaultVal
-        axisValues = next
+        pendingAxisValues = next; axisValues = next; syncVariationStr()
     }
     function loadCharset() { charset = activeFace ? Backend.faceCharset(activeFace.id, 4096) : [] }
-    function variationQuery() {
-        var parts = []; for (var k in axisValues) parts.push(k + ":" + Number(axisValues[k]).toFixed(1)); return parts.join(",")
-    }
-    function featuresQuery() {
-        var parts = []; for (var k in featureOverrides) parts.push(k + ":" + (featureOverrides[k] ? "1" : "0")); return parts.join(",")
-    }
     function isFeatureOn(tag) { return featureOverrides[tag] !== undefined ? !!featureOverrides[tag] : (tag === "liga" || tag === "calt") }
-    function toggleFeature(tag) { var c = Object.assign({}, featureOverrides); c[tag] = !isFeatureOn(tag); featureOverrides = c }
+    function toggleFeature(tag) { var c = Object.assign({}, featureOverrides); c[tag] = !isFeatureOn(tag); featureOverrides = c; syncFeaturesStr() }
     function fileNameOf(p) { if (!p) return ""; var n = p.replace(/\\/g, "/"), i = n.lastIndexOf("/"); return i >= 0 ? n.slice(i + 1) : n }
 
-    onFamilyNameChanged: { selectedFaceIndex = 0; showAllGlyphs = false; licenseExpanded = false; bodyFlick.contentY = 0; reloadAll() }
+    onFamilyNameChanged: {
+        var prev = editingFamily
+        if (prev && prev !== familyName) flushPendingEdits(prev)
+        editingFamily = familyName
+        selectedFaceIndex = 0; showAllGlyphs = false; licenseExpanded = false; bodyFlick.contentY = 0; reloadAll()
+    }
+    Component.onCompleted: { editingFamily = familyName; syncInputFields(true) }
     Connections {
         target: Backend
         function onDetailMutated(name) {
             if (name === panel.familyName) {
                 panel.faces = Backend.familyFaces(panel.familyName)
+                if (!panel.faces || panel.faces.length === 0) { panel.closeRequested(); return }
                 panel.meta = Backend.familyDetailMeta(panel.familyName)
+                panel.syncInputFields(false)
+            }
+        }
+        function onStatsChanged() {
+            if (panel.familyName && !Backend.scanning) {
+                var cur = Backend.familyFaces(panel.familyName)
+                if (!cur || cur.length === 0) panel.closeRequested()
             }
         }
     }
@@ -247,7 +294,7 @@ Rectangle {
                             MouseArea {
                                 anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
                                 onClicked: function(m) {
-                                    panel.selectedFaceIndex = index; panel.showAllGlyphs = false; panel.resetAxes(); panel.featureOverrides = ({}); panel.loadCharset()
+                                    panel.selectedFaceIndex = index; panel.showAllGlyphs = false; panel.resetAxes(); panel.featureOverrides = ({}); panel.syncFeaturesStr(); panel.loadCharset()
                                     if (m.button === Qt.RightButton) {
                                         var gp = mapToItem(null, m.x, m.y)
                                         panel.contextMenuRequested(panel.familyName, gp.x, gp.y, (modelData && modelData.id) ? modelData.id : "")
@@ -272,7 +319,7 @@ Rectangle {
                         FontPreview {
                             Layout.fillWidth: true; Layout.preferredHeight: Math.round(wfRow.modelData * 1.45)
                             faceId: panel.activeFaceId; text: panel.effectiveSample; fontSize: wfRow.modelData
-                            color: Theme.previewColor; variation: panel.variationQuery(); features: panel.featuresQuery()
+                            color: Theme.previewColor; variation: panel.variationStr; features: panel.featuresStr
                         }
                     }
                 }
@@ -288,12 +335,27 @@ Rectangle {
                         Layout.fillWidth: true; spacing: Theme.dp(8)
                         Text { text: modelData.tag; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(42) }
                         Slider {
+                            id: axisSlider
                             Layout.fillWidth: true; from: modelData.min; to: modelData.max
-                            value: panel.axisValues[modelData.tag] !== undefined ? panel.axisValues[modelData.tag] : modelData.defaultVal
-                            onMoved: { var c = Object.assign({}, panel.axisValues); c[modelData.tag] = value; panel.axisValues = c }
+                            Binding {
+                                target: axisSlider; property: "value"
+                                value: panel.pendingAxisValues[modelData.tag] !== undefined ? panel.pendingAxisValues[modelData.tag] : modelData.defaultVal
+                                when: !axisSlider.pressed; restoreMode: Binding.RestoreNone
+                            }
+                            onMoved: {
+                                var c = Object.assign({}, panel.pendingAxisValues)
+                                c[modelData.tag] = value
+                                panel.pendingAxisValues = c
+                                if (!axisThrottle.running) axisThrottle.start()
+                            }
+                            onPressedChanged: if (!pressed && axisThrottle.running) {
+                                axisThrottle.stop()
+                                panel.axisValues = panel.pendingAxisValues
+                                panel.syncVariationStr()
+                            }
                         }
                         Text {
-                            text: Math.round(panel.axisValues[modelData.tag] !== undefined ? panel.axisValues[modelData.tag] : modelData.defaultVal).toString()
+                            text: Math.round(axisSlider.pressed ? axisSlider.value : (panel.pendingAxisValues[modelData.tag] !== undefined ? panel.pendingAxisValues[modelData.tag] : modelData.defaultVal)).toString()
                             color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(38); horizontalAlignment: Text.AlignRight
                         }
                     }
@@ -353,7 +415,11 @@ Rectangle {
                         TextInput {
                             id: expIn; anchors.fill: parent; anchors.leftMargin: Theme.dp(6); anchors.rightMargin: Theme.dp(6); verticalAlignment: TextInput.AlignVCenter
                             color: panel.cpyExpired ? Theme.expiryRed : Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
-                            text: panel.meta.copyrightExpiry || ""; onEditingFinished: Backend.setCopyrightExpiry(panel.familyName, text.trim())
+                            onEditingFinished: {
+                                if (panel.syncingInputs || !panel.familyName || panel.editingFamily !== panel.familyName) return
+                                var v = text.trim()
+                                if (v !== (panel.meta.copyrightExpiry || "")) Backend.setCopyrightExpiry(panel.familyName, v)
+                            }
                             Text { visible: !expIn.text; anchors.verticalCenter: parent.verticalCenter; text: "YYYY-MM-DD"; color: Theme.textTertiary; font: expIn.font }
                         }
                     }
@@ -427,7 +493,7 @@ Rectangle {
                 GridView {
                     id: glyphGrid
                     Layout.fillWidth: true; Layout.preferredHeight: panel.showAllGlyphs ? Theme.dp(320) : Theme.dp(176); clip: true
-                    cellWidth: Theme.dp(42); cellHeight: Theme.dp(42)
+                    cellWidth: Theme.dp(42); cellHeight: Theme.dp(42); cacheBuffer: Theme.dp(160)
                     model: panel.showAllGlyphs ? panel.charset : panel.charset.slice(0, 96)
                     ScrollBar.vertical: UiScrollBar {}
                     delegate: Rectangle {
@@ -497,7 +563,10 @@ Rectangle {
                     Layout.fillWidth: true; height: Theme.dp(58); radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: noteEdit.activeFocus ? Theme.accent : Theme.border
                     TextEdit {
                         id: noteEdit; anchors.fill: parent; anchors.margins: Theme.dp(8); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); wrapMode: TextEdit.Wrap
-                        text: panel.meta.note || ""; onEditingFinished: Backend.setFamilyNote(panel.familyName, text)
+                        onEditingFinished: {
+                            if (panel.syncingInputs || !panel.familyName || panel.editingFamily !== panel.familyName) return
+                            if (text !== (panel.meta.note || "")) Backend.setFamilyNote(panel.familyName, text)
+                        }
                     }
                 }
             }

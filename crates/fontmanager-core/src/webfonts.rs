@@ -58,6 +58,8 @@ pub fn woff1_to_sfnt(data: &[u8]) -> Result<Vec<u8>, String> {
     }
 
     // 解出全部表：tag -> (数据, 原始校验和)
+    const MAX_SFNT_BYTES: usize = 128 * 1024 * 1024;
+    let mut total_orig: usize = 0;
     let mut tables: Vec<([u8; 4], Vec<u8>, u32)> = Vec::with_capacity(num_tables);
     for i in 0..num_tables {
         let off = 44 + i * 20;
@@ -80,13 +82,18 @@ pub fn woff1_to_sfnt(data: &[u8]) -> Result<Vec<u8>, String> {
         if end > data.len() {
             return Err(format!("table {tag:?} out of bounds"));
         }
+        total_orig = total_orig
+            .checked_add(orig_len)
+            .filter(|&n| n <= MAX_SFNT_BYTES)
+            .ok_or_else(|| format!("WOFF table {tag:?} exceeds maximum font size ({MAX_SFNT_BYTES} bytes)"))?;
         let raw = &data[tbl_off..end];
         let decompressed: Vec<u8> = if comp_len < orig_len {
-            // zlib 流（WOFF1 规范：压缩表用 zlib 格式）
-            let mut out = Vec::with_capacity(orig_len);
-            let mut decoder = flate2::read::ZlibDecoder::new(raw);
+            // zlib 流（WOFF1 规范：压缩表用 zlib 格式），按 orig_len + 1 限流防解压炸弹
+            let mut out = Vec::with_capacity(orig_len.min(1024 * 1024));
+            let decoder = flate2::read::ZlibDecoder::new(raw);
             use std::io::Read;
-            decoder
+            let mut limited = decoder.take((orig_len as u64).saturating_add(1));
+            limited
                 .read_to_end(&mut out)
                 .map_err(|e| format!("zlib decompress {tag:?}: {e}"))?;
             out
@@ -268,5 +275,14 @@ mod tests {
         let mut w = wrap_woff(0x00010000, vec![("head", vec![0u8; 54])]);
         w[12] = 0x7F; // numTables 高位乱写
         assert!(woff1_to_sfnt(&w).is_err());
+    }
+
+    #[test]
+    fn woff1_rejects_oversized_orig_len() {
+        let mut w = wrap_woff(0x00010000, vec![("head", vec![0u8; 54])]);
+        // Table directory entry 0 starts at byte 44: tag(4) + offset(4) + compLen(4) + origLen(4)
+        let huge = 200u32 * 1024 * 1024;
+        w[56..60].copy_from_slice(&huge.to_be_bytes());
+        assert!(woff1_to_sfnt(&w).is_err(), "oversized WOFF1 table must be rejected");
     }
 }

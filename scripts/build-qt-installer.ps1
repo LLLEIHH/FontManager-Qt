@@ -14,12 +14,20 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)$') {
+    throw "Version must match X.Y.Z, got: $Version"
+}
+$VerMajor = $Matches[1]
+$VerMinor = $Matches[2]
+$VerPatch = $Matches[3]
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $InstDir = Join-Path $RepoRoot "qt-ui\installer"
 $BuildDir = Join-Path $RepoRoot "qt-ui\build-installer"
-$PayloadPath = Join-Path $RepoRoot $PayloadDir
+$PayloadPath = if ([System.IO.Path]::IsPathRooted($PayloadDir)) { $PayloadDir } else { Join-Path $RepoRoot $PayloadDir }
 if (-not $OutFile) {
     $OutFile = Join-Path $RepoRoot "dist\FontManager-$Version-Setup-x64.exe"
+} elseif (-not [System.IO.Path]::IsPathRooted($OutFile)) {
+    $OutFile = Join-Path $RepoRoot $OutFile
 }
 
 if (-not (Test-Path (Join-Path $PayloadPath "FontManagerQt.exe"))) {
@@ -74,10 +82,11 @@ $VcCallLine = if ($VcVars) { "call `"$VcVars`"`r`nif errorlevel 1 exit /b 1" } e
 
 $bat = @"
 @echo off
+chcp 65001 >nul
 $VcCallLine
-rc.exe /nologo /fo "$ResFile" "$RcFile"
+rc.exe /nologo /d ZFM_VER_MAJOR=$VerMajor /d ZFM_VER_MINOR=$VerMinor /d ZFM_VER_PATCH=$VerPatch /d "ZFM_VERSION_STR=\"$Version\"" /fo "$ResFile" "$RcFile"
 if errorlevel 1 exit /b 1
-cl.exe /nologo /std:c++20 /O2 /MT /EHsc /utf-8 /DUNICODE /D_UNICODE "$MainCpp" "$ResFile" /Fo"$BuildDir\main.obj" /Fe"$StubExe" /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:"$ManifestFile" user32.lib gdi32.lib gdiplus.lib dwmapi.lib ole32.lib shell32.lib advapi32.lib cabinet.lib uuid.lib
+cl.exe /nologo /std:c++20 /O2 /MT /EHsc /utf-8 /DUNICODE /D_UNICODE /DZFM_VERSION_STR="\"$Version\"" "$MainCpp" "$ResFile" /Fo"$BuildDir\main.obj" /Fe"$StubExe" /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:"$ManifestFile" user32.lib gdi32.lib gdiplus.lib dwmapi.lib ole32.lib shell32.lib advapi32.lib cabinet.lib uuid.lib
 if errorlevel 1 exit /b 1
 cl.exe /nologo /std:c++20 /O2 /MT /EHsc /utf-8 "$PackCpp" /Fo"$BuildDir\pack_payload.obj" /Fe"$PackExe" /link /SUBSYSTEM:CONSOLE cabinet.lib
 if errorlevel 1 exit /b 1
@@ -86,9 +95,9 @@ if errorlevel 1 exit /b 1
 "@
 
 $BatPath = Join-Path $BuildDir "build_setup.bat"
-[System.IO.File]::WriteAllText($BatPath, $bat, [System.Text.Encoding]::ASCII)
+[System.IO.File]::WriteAllText($BatPath, $bat, [System.Text.UTF8Encoding]::new($false))
 
-& cmd.exe /c "`"$BatPath`""
+& cmd.exe /c "call `"$BatPath`""
 if ($LASTEXITCODE -ne 0) {
     throw "Installer build failed with exit code $LASTEXITCODE"
 }

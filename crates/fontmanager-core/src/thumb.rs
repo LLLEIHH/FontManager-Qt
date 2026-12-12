@@ -66,8 +66,10 @@ pub fn put(key: &str, png: &[u8]) -> Option<PathBuf> {
     }
     let dir = root()?;
     let target = dir.join(format!("{key}.png"));
+    static THUMB_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = THUMB_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // 先写临时文件再改名：并发下别让人读到半个 PNG
-    let tmp = dir.join(format!(".{key}.{}.tmp", std::process::id()));
+    let tmp = dir.join(format!(".{key}.{}.{seq}.tmp", std::process::id()));
     fs::write(&tmp, png).ok()?;
     if fs::rename(&tmp, &target).is_err() {
         let _ = fs::remove_file(&tmp);

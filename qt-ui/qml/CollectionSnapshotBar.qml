@@ -12,19 +12,25 @@ Rectangle {
     signal requestConfirm(string title, string msg, string btnLabel, var callback)
 
     visible: isCollection || isSnapshot
-    implicitHeight: visible ? Theme.dp(40) : 0
+    implicitHeight: visible ? (barFlow.implicitHeight + Theme.dp(14)) : 0
     color: Theme.sidebarBg
 
     Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.hairline(); color: Theme.border }
 
-    RowLayout {
-        anchors.fill: parent; anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); spacing: Theme.dp(6)
+    Flow {
+        id: barFlow
+        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+        anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); anchors.topMargin: Theme.dp(7)
+        spacing: Theme.dp(6)
 
-        Text { text: bar.isSnapshot ? Theme.t("side.snapshots", "快照") : Theme.t("side.collections", "分组"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-        Text { visible: !bar.renaming; text: bar.targetName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+        Text { height: Theme.dp(26); verticalAlignment: Text.AlignVCenter; text: bar.isSnapshot ? Theme.t("side.snapshots", "快照") : Theme.t("side.collections", "分组"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+        Text {
+            visible: !bar.renaming; height: Theme.dp(26); width: Math.min(implicitWidth, Theme.dp(200)); elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            text: bar.targetName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+        }
 
         Rectangle {
-            visible: bar.renaming; implicitWidth: Theme.dp(160); implicitHeight: Theme.ctlSmH; Layout.alignment: Qt.AlignVCenter
+            visible: bar.renaming; width: Theme.dp(160); height: Theme.dp(26)
             radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.accent
             TextInput {
                 id: renameField; anchors.fill: parent; anchors.leftMargin: Theme.dp(6); anchors.rightMargin: Theme.dp(6); verticalAlignment: TextInput.AlignVCenter
@@ -41,9 +47,13 @@ Rectangle {
             }
         }
 
-        Rectangle {
-            implicitHeight: Theme.dp(18); implicitWidth: cntTxt.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4); color: Theme.e2
-            Text { id: cntTxt; anchors.centerIn: parent; text: Theme.t("qt.bar.families", "{count} 字族", { count: Backend.filteredFamilies }); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+        Item {
+            height: Theme.dp(26); width: cntPill.width
+            Rectangle {
+                id: cntPill; anchors.verticalCenter: parent.verticalCenter
+                height: Theme.dp(18); width: cntTxt.implicitWidth + Theme.dp(10); radius: Theme.dp(4); color: Theme.e2
+                Text { id: cntTxt; anchors.centerIn: parent; text: Theme.t("qt.bar.families", "{count} 字族", { count: Backend.filteredFamilies }); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+            }
         }
 
         UiBtn {
@@ -55,9 +65,7 @@ Rectangle {
             onClicked: bar.isSnapshot ? Backend.applySnapshot(bar.targetName, true) : Backend.applyCollection(bar.targetName, true)
         }
         UiBtn { visible: bar.isSnapshot; label: "+ " + Theme.t("snap.addActive", "加入当前启用的字体"); btnHeight: 26; hPad: 7; onClicked: Backend.addActiveToSnapshot(bar.targetName) }
-        UiBtn { visible: bar.isSnapshot; label: Theme.t("confirmDestructive.clear", "清除"); btnHeight: 26; hPad: 7; hintText: Theme.t("hint.removeMissing", "把本机已经找不到文件的记录从快照里去掉（不删字体文件本身）"); onClicked: Backend.removeMissingFromSnapshot(bar.targetName) }
-
-        Item { Layout.fillWidth: true }
+        UiBtn { visible: bar.isSnapshot; label: Theme.t("qt.bar.removeMissing", "清理缺失"); btnHeight: 26; hPad: 7; hintText: Theme.t("hint.removeMissing", "把本机已经找不到文件的记录从快照里去掉（不删字体文件本身）"); onClicked: Backend.removeMissingFromSnapshot(bar.targetName) }
 
         UiBtn { label: Theme.t("menu.rename", "重命名"); btnHeight: 26; hPad: 7; onClicked: { renameField.text = bar.targetName; bar.renaming = true; renameField.forceActiveFocus(); renameField.selectAll() } }
         UiBtn { visible: bar.isCollection; label: Theme.t("qt.bar.saveAsSnap", "存为快照"); btnHeight: 26; hPad: 7; onClicked: Backend.createSnapshotFromCollection(bar.targetName, bar.targetName) }

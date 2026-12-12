@@ -56,9 +56,10 @@ void runDetached(FontBackend *self, Work &&work, Done &&done) {
     QPointer<FontBackend> guard(self);
     bgPool().start([guard, w = std::forward<Work>(work), d = std::forward<Done>(done)]() mutable {
         auto res = w();
-        if (!guard) return;
+        QCoreApplication *app = QCoreApplication::instance();
+        if (!app) return;
         QMetaObject::invokeMethod(
-            guard.data(),
+            app,
             [guard, d = std::move(d), res = std::move(res)]() mutable { if (guard) d(guard.data(), std::move(res)); },
             Qt::QueuedConnection);
     });
@@ -77,6 +78,9 @@ FontBackend::FontBackend(QObject *parent)
     m_searchDebounceTimer.setSingleShot(true);
     m_searchDebounceTimer.setInterval(120);
     connect(&m_searchDebounceTimer, &QTimer::timeout, this, &FontBackend::applyFilterNow);
+    m_charDebounceTimer.setSingleShot(true);
+    m_charDebounceTimer.setInterval(200);
+    connect(&m_charDebounceTimer, &QTimer::timeout, this, &FontBackend::dispatchCharFilterWarm);
     m_statsTimer.setInterval(2000);
     connect(&m_statsTimer, &QTimer::timeout, this, &FontBackend::refreshStats);
     m_statsTimer.start();
@@ -92,8 +96,10 @@ FontBackend::FontBackend(QObject *parent)
 FontBackend::~FontBackend() {
     m_statsTimer.stop();
     m_searchDebounceTimer.stop();
+    m_charDebounceTimer.stop();
     m_updateProgressTimer.stop();
     m_autoUpdateTimer.stop();
+    cancel_update_download();
     bgPool().clear();
     bgPool().waitForDone();
 }
@@ -145,6 +151,15 @@ QString FontBackend::trKey(const QString &key, const QString &fallback) const {
     return fallback.isEmpty() ? key : fallback;
 }
 
+QString FontBackend::trFmt(const QString &key, const QString &fallback,
+                           std::initializer_list<std::pair<QString, QString>> vars) const {
+    QString s = trKey(key, fallback);
+    for (const auto &kv : vars) {
+        s.replace(QStringLiteral("{") + kv.first + QStringLiteral("}"), kv.second);
+    }
+    return s;
+}
+
 // ── Filters & Selection ────────────────────────────────────────────────────
 
 #define ZFM_FLT_SET(method, argType, member, expr) \
@@ -172,7 +187,15 @@ void FontBackend::setCharFilter(const QString &v) {
     const QString next = v.trimmed();
     if (m_charFilter == next) return;
     m_charFilter = next; emit filterChanged();
-    const uint64_t gen = ++m_charFilterGen;
+    ++m_charFilterGen;
+    m_charDebounceTimer.stop();
+    if (next.isEmpty()) { applyFilterNow(); return; }
+    m_charDebounceTimer.start();
+}
+
+void FontBackend::dispatchCharFilterWarm() {
+    const QString next = m_charFilter;
+    const uint64_t gen = m_charFilterGen;
     if (next.isEmpty()) { applyFilterNow(); return; }
     const FontManagerCore *core = m_core.operator->();
     runDetached(this,
@@ -206,6 +229,7 @@ void FontBackend::resetAllFilters() {
     m_searchQuery.clear(); m_classification.clear(); m_copyrightFilter.clear();
     m_ratingFilter = 0; m_sourceFilter.clear(); m_scriptFilter.clear();
     m_formatFilter.clear(); m_featureFilter.clear(); m_charFilter.clear();
+    ++m_charFilterGen; m_charDebounceTimer.stop();
     m_variableOnly = m_toggleableOnly = m_incompleteOnly = false;
     if (m_navMode.startsWith(QStringLiteral("tag:")) || m_navMode.startsWith(QStringLiteral("collection:")) || m_navMode.startsWith(QStringLiteral("snapshot:")))
         m_navMode = QStringLiteral("all");
@@ -241,7 +265,7 @@ void FontBackend::startScan() {
         [](FontBackend *self, QString err) {
             self->m_scanning = false; emit self->scanningChanged();
             if (!err.isEmpty()) { emit self->errorMessage(err); emit self->toast(err, QStringLiteral("error")); }
-            self->refreshSidebarLists(); self->refreshTrash(); self->applyFilterNow(); self->refreshStats();
+            self->refreshSidebarLists(); self->refreshTrash(); self->applyFilterNow(); self->pruneStaleFamilyRefs(); self->refreshStats();
             if (self->m_rescanDuplicatesAfterScan) {
                 self->m_rescanDuplicatesAfterScan = false;
                 self->scanDuplicates();
@@ -249,10 +273,32 @@ void FontBackend::startScan() {
         });
 }
 
+bool FontBackend::filterDependsOnActive() const {
+    return m_navMode == QStringLiteral("active")
+        || m_navMode == QStringLiteral("deactivated")
+        || m_navMode == QStringLiteral("session")
+        || m_sortBy == QStringLiteral("activated");
+}
+
+void FontBackend::pruneStaleFamilyRefs() {
+    bool selChanged = false;
+    for (auto it = m_selected.begin(); it != m_selected.end(); ) {
+        if (get_family_faces(*m_core, Utf8(*it)).empty()) { it = m_selected.erase(it); selChanged = true; }
+        else ++it;
+    }
+    if (selChanged) emit selectionChanged();
+
+    bool cmpChanged = false;
+    for (int i = m_compare.size() - 1; i >= 0; --i) {
+        if (get_family_faces(*m_core, Utf8(m_compare.at(i))).empty()) { m_compare.removeAt(i); cmpChanged = true; }
+    }
+    if (cmpChanged) emit compareChanged();
+}
+
 void FontBackend::toggleFamilyActive(const QString &familyName, bool active) {
     tryToast(this, [&] {
         set_family_active(*m_core, Utf8(familyName), active);
-        if (m_navMode == QStringLiteral("active")) applyFilterNow(); else m_familyModel.notifyFamilyMutated(familyName);
+        if (filterDependsOnActive()) applyFilterNow(); else m_familyModel.notifyFamilyMutated(familyName);
         emit detailMutated(familyName); refreshStats();
     }, true);
 }
@@ -260,7 +306,8 @@ void FontBackend::toggleFamilyActive(const QString &familyName, bool active) {
 void FontBackend::setFaceActive(const QString &faceId, const QString &familyName, bool active) {
     tryToast(this, [&] {
         set_face_active(*m_core, Utf8(faceId), active);
-        m_familyModel.notifyFamilyMutated(familyName); emit detailMutated(familyName); refreshStats();
+        if (filterDependsOnActive()) applyFilterNow(); else m_familyModel.notifyFamilyMutated(familyName);
+        emit detailMutated(familyName); refreshStats();
     }, true);
 }
 
@@ -276,7 +323,10 @@ void FontBackend::bulkSetSelectedActive(bool active) {
         [active](FontBackend *self, std::pair<uint32_t, QString> res) {
             self->setBusy(false); self->applyFilterNow(); self->refreshStats();
             if (!res.second.isEmpty()) emit self->toast(res.second, QStringLiteral("error"));
-            else emit self->toast((active ? QStringLiteral("已批量启用 %1 个字体文件") : QStringLiteral("已批量停用 %1 个字体文件")).arg(res.first), QStringLiteral("success"));
+            else emit self->toast(self->trFmt(
+                active ? QStringLiteral("qt.toast.bulkActivated") : QStringLiteral("qt.toast.bulkDeactivated"),
+                active ? QStringLiteral("已批量启用 {count} 个字体文件") : QStringLiteral("已批量停用 {count} 个字体文件"),
+                {{QStringLiteral("count"), QString::number(res.first)}}), QStringLiteral("success"));
         });
 }
 
@@ -290,12 +340,12 @@ void FontBackend::activateFamiliesSession(const QStringList &families) {
             catch (const std::exception &ex) { return {0, QString::fromUtf8(ex.what())}; }
         },
         [families](FontBackend *self, std::pair<uint32_t, QString> res) {
-            self->setBusy(false); self->m_familyModel.reload(); self->refreshStats();
-            if (!res.second.isEmpty()) emit self->toast(QStringLiteral("会话启用失败：") + res.second, QStringLiteral("error"));
+            self->setBusy(false); self->applyFilterNow(); self->refreshStats();
+            if (!res.second.isEmpty()) emit self->toast(self->trFmt(QStringLiteral("qt.toast.sessionFailed"), QStringLiteral("临时启用失败：{err}"), {{QStringLiteral("err"), res.second}}), QStringLiteral("error"));
             else {
                 self->playSound(QStringLiteral("toggle-on"));
                 for (const QString &f : families) emit self->detailMutated(f);
-                emit self->toast(QStringLiteral("已临时启用 %1 个字面（关闭软件后自动停用）").arg(res.first), QStringLiteral("success"));
+                emit self->toast(self->trFmt(QStringLiteral("qt.toast.sessionActivated"), QStringLiteral("已临时启用 {count} 个字面（关闭软件后自动停用）"), {{QStringLiteral("count"), QString::number(res.first)}}), QStringLiteral("success"));
             }
         });
 }
@@ -314,15 +364,19 @@ void FontBackend::toggleFavorite(const QString &familyName, bool favorite) {
 void FontBackend::setRating(const QString &familyName, int stars) {
     tryToast(this, [&] {
         set_rating(*m_core, Utf8(familyName), static_cast<uint8_t>(qBound(0, stars, 5)));
-        m_familyModel.notifyFamilyMutated(familyName); emit detailMutated(familyName); refreshStats();
+        if (m_ratingFilter > 0 || m_navMode == QStringLiteral("favorites")) applyFilterNow();
+        else m_familyModel.notifyFamilyMutated(familyName);
+        emit detailMutated(familyName); refreshStats();
     });
 }
 
 void FontBackend::setCopyrightStatus(const QString &familyName, const QString &status) {
     tryToast(this, [&] {
         set_copyright_status(*m_core, Utf8(familyName), Utf8(status));
-        m_familyModel.reload(); refreshStats(); emit detailMutated(familyName);
-        playSound(QStringLiteral("tick")); emit toast(QStringLiteral("已更新版权状态"), QStringLiteral("success"));
+        if (!m_copyrightFilter.isEmpty()) applyFilterNow();
+        else m_familyModel.notifyFamilyMutated(familyName);
+        refreshStats(); emit detailMutated(familyName);
+        playSound(QStringLiteral("tick")); emit toast(trKey(QStringLiteral("qt.toast.copyrightUpdated"), QStringLiteral("已更新版权状态")), QStringLiteral("success"));
     });
 }
 
@@ -356,7 +410,10 @@ void FontBackend::setFamilyTags(const QString &familyName, const QStringList &ta
     tryToast(this, [&] {
         const auto v = toRustVec(tags);
         set_family_tags(*m_core, Utf8(familyName), rust::Slice<const rust::String>(v.data(), v.size()));
-        refreshSidebarLists(); m_familyModel.notifyFamilyMutated(familyName); emit detailMutated(familyName);
+        refreshSidebarLists();
+        if (m_navMode.startsWith(QStringLiteral("tag:")) || !m_searchQuery.trimmed().isEmpty()) applyFilterNow();
+        else m_familyModel.notifyFamilyMutated(familyName);
+        emit detailMutated(familyName);
     });
 }
 
@@ -367,7 +424,7 @@ void FontBackend::addTagToSelected(const QString &tag) {
         const auto v = toRustVec(selectedFamilies());
         const uint32_t n = add_tag_to_families(*m_core, rust::Slice<const rust::String>(v.data(), v.size()), Utf8(clean));
         refreshSidebarLists(); applyFilterNow();
-        emit toast(QStringLiteral("已为 %1 个字族添加标签 #%2").arg(n).arg(clean), QStringLiteral("success"));
+        emit toast(trFmt(QStringLiteral("qt.toast.tagAddedSelected"), QStringLiteral("已为 {count} 个字族添加标签 #{tag}"), {{QStringLiteral("count"), QString::number(n)}, {QStringLiteral("tag"), clean}}), QStringLiteral("success"));
     });
 }
 
@@ -382,7 +439,7 @@ void FontBackend::renameTag(const QString &oldName, const QString &newName) {
         const uint32_t n = rename_tag(*m_core, Utf8(oldName), Utf8(newName));
         if (m_navMode == QStringLiteral("tag:") + oldName) { m_navMode = QStringLiteral("tag:") + newName.trimmed(); emit filterChanged(); }
         refreshSidebarLists(); applyFilterNow();
-        emit toast(QStringLiteral("已重命名标签（影响 %1 个字族）").arg(n), QStringLiteral("success"));
+        emit toast(trFmt(QStringLiteral("qt.toast.tagRenamed"), QStringLiteral("已重命名标签（影响 {count} 个字族）"), {{QStringLiteral("count"), QString::number(n)}}), QStringLiteral("success"));
     });
 }
 void FontBackend::deleteTag(const QString &tag) {
@@ -390,15 +447,15 @@ void FontBackend::deleteTag(const QString &tag) {
         const uint32_t n = delete_tag(*m_core, Utf8(tag));
         if (m_navMode == QStringLiteral("tag:") + tag) { m_navMode = QStringLiteral("all"); emit filterChanged(); }
         refreshSidebarLists(); applyFilterNow(); playSound(QStringLiteral("tag-remove"));
-        emit toast(QStringLiteral("已从 %1 个字族移除标签「%2」").arg(n).arg(tag), QStringLiteral("info"));
+        emit toast(trFmt(QStringLiteral("qt.toast.tagDeleted"), QStringLiteral("已从 {count} 个字族移除标签「{tag}」"), {{QStringLiteral("count"), QString::number(n)}, {QStringLiteral("tag"), tag}}), QStringLiteral("info"));
     });
 }
 void FontBackend::createTagGroup(const QString &name, const QString &color) {
-    tryToast(this, [&] { create_tag_group(*m_core, Utf8(name), Utf8(color)); refreshSidebarLists(); emit toast(QStringLiteral("已创建标签分组「%1」").arg(name), QStringLiteral("success")); });
+    tryToast(this, [&] { create_tag_group(*m_core, Utf8(name), Utf8(color)); refreshSidebarLists(); emit toast(trFmt(QStringLiteral("qt.toast.tagGroupCreated"), QStringLiteral("已创建标签分组「{name}」"), {{QStringLiteral("name"), name}}), QStringLiteral("success")); });
 }
 void FontBackend::renameTagGroup(const QString &oldName, const QString &newName) { tryToast(this, [&] { rename_tag_group(*m_core, Utf8(oldName), Utf8(newName)); refreshSidebarLists(); }); }
 void FontBackend::deleteTagGroup(const QString &name) {
-    tryToast(this, [&] { delete_tag_group(*m_core, Utf8(name)); refreshSidebarLists(); emit toast(QStringLiteral("已解散标签分组「%1」").arg(name), QStringLiteral("info")); });
+    tryToast(this, [&] { delete_tag_group(*m_core, Utf8(name)); refreshSidebarLists(); emit toast(trFmt(QStringLiteral("qt.toast.tagGroupDeleted"), QStringLiteral("已解散标签分组「{name}」"), {{QStringLiteral("name"), name}}), QStringLiteral("info")); });
 }
 
 // ── Collections & Snapshots ────────────────────────────────────────────────
@@ -408,7 +465,7 @@ void FontBackend::createCollection(const QString &name, const QStringList &famil
     tryToast(this, [&] {
         const auto v = toRustVec(families);
         create_collection(*m_core, Utf8(clean), rust::Slice<const rust::String>(v.data(), v.size()));
-        refreshSidebarLists(); emit toast(QStringLiteral("已创建分组「%1」").arg(clean), QStringLiteral("success"));
+        refreshSidebarLists(); emit toast(trFmt(QStringLiteral("qt.toast.colCreated"), QStringLiteral("已创建分组「{name}」"), {{QStringLiteral("name"), clean}}), QStringLiteral("success"));
     });
 }
 void FontBackend::addSelectedToCollection(const QString &name) {
@@ -416,34 +473,34 @@ void FontBackend::addSelectedToCollection(const QString &name) {
     tryToast(this, [&] {
         const auto v = toRustVec(selectedFamilies());
         const uint32_t n = add_families_to_collection(*m_core, Utf8(clean), rust::Slice<const rust::String>(v.data(), v.size()));
-        refreshSidebarLists(); emit toast(QStringLiteral("已将 %1 个字族加入分组「%2」").arg(n).arg(clean), QStringLiteral("success"));
+        refreshSidebarLists(); emit toast(trFmt(QStringLiteral("qt.toast.colAdded"), QStringLiteral("已将 {count} 个字族加入分组「{name}」"), {{QStringLiteral("count"), QString::number(n)}, {QStringLiteral("name"), clean}}), QStringLiteral("success"));
     });
 }
 void FontBackend::deleteCollection(const QString &name) {
     tryToast(this, [&] {
         delete_collection(*m_core, Utf8(name));
         if (m_navMode == QStringLiteral("collection:") + name) setNavMode(QStringLiteral("all"));
-        refreshSidebarLists(); emit toast(QStringLiteral("已删除分组「%1」").arg(name), QStringLiteral("info"));
+        refreshSidebarLists(); emit toast(trFmt(QStringLiteral("qt.toast.colDeleted"), QStringLiteral("已删除分组「{name}」"), {{QStringLiteral("name"), name}}), QStringLiteral("info"));
     });
 }
 void FontBackend::renameCollection(const QString &oldName, const QString &newName) {
     tryToast(this, [&] {
         rename_collection(*m_core, Utf8(oldName), Utf8(newName));
         if (m_navMode == QStringLiteral("collection:") + oldName) { m_navMode = QStringLiteral("collection:") + newName.trimmed(); emit filterChanged(); }
-        refreshSidebarLists(); applyFilterNow(); emit toast(QStringLiteral("已重命名分组"), QStringLiteral("success"));
+        refreshSidebarLists(); applyFilterNow(); emit toast(trKey(QStringLiteral("qt.toast.colRenamed"), QStringLiteral("已重命名分组")), QStringLiteral("success"));
     });
 }
 void FontBackend::removeFamiliesFromCollection(const QString &name, const QStringList &families) {
     tryToast(this, [&] {
         const auto v = toRustVec(families);
         const uint32_t n = remove_families_from_collection(*m_core, Utf8(name), rust::Slice<const rust::String>(v.data(), v.size()));
-        refreshSidebarLists(); applyFilterNow(); emit toast(QStringLiteral("已从分组「%1」移出 %2 个字族").arg(name).arg(n), QStringLiteral("info"));
+        refreshSidebarLists(); applyFilterNow(); emit toast(trFmt(QStringLiteral("qt.toast.colRemoved"), QStringLiteral("已从分组「{name}」移出 {count} 个字族"), {{QStringLiteral("name"), name}, {QStringLiteral("count"), QString::number(n)}}), QStringLiteral("info"));
     });
 }
 void FontBackend::createSnapshotFromCollection(const QString &colName, const QString &snapName) {
     tryToast(this, [&] {
         const uint32_t n = create_snapshot_from_collection(*m_core, Utf8(colName), Utf8(snapName));
-        refreshSidebarLists(); refreshStats(); emit toast(QStringLiteral("已从分组创建快照（%1 条）").arg(n), QStringLiteral("success"));
+        refreshSidebarLists(); refreshStats(); emit toast(trFmt(QStringLiteral("qt.toast.snapFromCol"), QStringLiteral("已从分组创建快照（{count} 条）"), {{QStringLiteral("count"), QString::number(n)}}), QStringLiteral("success"));
     });
 }
 void FontBackend::applyCollection(const QString &name, bool merge) {
@@ -456,35 +513,38 @@ void FontBackend::applyCollection(const QString &name, bool merge) {
         [name, merge](FontBackend *self, std::pair<ApplyReportDto, QString> res) {
             self->setBusy(false); self->applyFilterNow(); self->refreshStats();
             if (!res.second.isEmpty()) emit self->toast(res.second, QStringLiteral("error"));
-            else emit self->toast(QStringLiteral("%1分组「%2」：启用 %3，停用 %4").arg(merge ? QStringLiteral("合并") : QStringLiteral("切换"), name).arg(res.first.activated).arg(res.first.deactivated), QStringLiteral("success"));
+            else emit self->toast(self->trFmt(
+                merge ? QStringLiteral("qt.toast.colAppliedMerge") : QStringLiteral("qt.toast.colAppliedSwitch"),
+                merge ? QStringLiteral("合并分组「{name}」：启用 {activated}，停用 {deactivated}") : QStringLiteral("切换分组「{name}」：启用 {activated}，停用 {deactivated}"),
+                {{QStringLiteral("name"), name}, {QStringLiteral("activated"), QString::number(res.first.activated)}, {QStringLiteral("deactivated"), QString::number(res.first.deactivated)}}), QStringLiteral("success"));
         });
 }
 
 void FontBackend::createSnapshot(const QString &name) {
     const QString clean = name.trimmed(); if (clean.isEmpty()) return;
-    tryToast(this, [&] { create_snapshot(*m_core, Utf8(clean)); refreshSidebarLists(); refreshStats(); emit toast(QStringLiteral("已保存当前启用状态到快照「%1」").arg(clean), QStringLiteral("success")); });
+    tryToast(this, [&] { create_snapshot(*m_core, Utf8(clean)); refreshSidebarLists(); refreshStats(); emit toast(trFmt(QStringLiteral("qt.toast.snapCreated"), QStringLiteral("已保存当前启用状态到快照「{name}」"), {{QStringLiteral("name"), clean}}), QStringLiteral("success")); });
 }
 void FontBackend::deleteSnapshot(const QString &name) {
     tryToast(this, [&] {
         delete_snapshot(*m_core, Utf8(name));
         if (m_navMode == QStringLiteral("snapshot:") + name) setNavMode(QStringLiteral("all"));
-        refreshSidebarLists(); refreshStats(); emit toast(QStringLiteral("已删除快照「%1」").arg(name), QStringLiteral("info"));
+        refreshSidebarLists(); refreshStats(); emit toast(trFmt(QStringLiteral("qt.toast.snapDeleted"), QStringLiteral("已删除快照「{name}」"), {{QStringLiteral("name"), name}}), QStringLiteral("info"));
     });
 }
 void FontBackend::renameSnapshot(const QString &oldName, const QString &newName) {
     tryToast(this, [&] {
         rename_snapshot(*m_core, Utf8(oldName), Utf8(newName));
         if (m_navMode == QStringLiteral("snapshot:") + oldName) { m_navMode = QStringLiteral("snapshot:") + newName.trimmed(); emit filterChanged(); }
-        refreshSidebarLists(); applyFilterNow(); emit toast(QStringLiteral("已重命名快照"), QStringLiteral("success"));
+        refreshSidebarLists(); applyFilterNow(); emit toast(trKey(QStringLiteral("qt.toast.snapRenamed"), QStringLiteral("已重命名快照")), QStringLiteral("success"));
     });
 }
 void FontBackend::clearSnapshot(const QString &name) {
-    tryToast(this, [&] { clear_snapshot(*m_core, Utf8(name)); refreshSidebarLists(); applyFilterNow(); emit toast(QStringLiteral("已清空快照「%1」").arg(name), QStringLiteral("info")); });
+    tryToast(this, [&] { clear_snapshot(*m_core, Utf8(name)); refreshSidebarLists(); applyFilterNow(); emit toast(trFmt(QStringLiteral("qt.toast.snapCleared"), QStringLiteral("已清空快照「{name}」"), {{QStringLiteral("name"), name}}), QStringLiteral("info")); });
 }
 void FontBackend::addActiveToSnapshot(const QString &name) {
     tryToast(this, [&] {
         const uint32_t n = add_active_to_snapshot(*m_core, Utf8(name));
-        refreshSidebarLists(); applyFilterNow(); emit toast(QStringLiteral("已补入 %1 个当前启用的字面到快照").arg(n), QStringLiteral("success"));
+        refreshSidebarLists(); applyFilterNow(); emit toast(trFmt(QStringLiteral("qt.toast.snapAddedActive"), QStringLiteral("已补入 {count} 个当前启用的字面到快照"), {{QStringLiteral("count"), QString::number(n)}}), QStringLiteral("success"));
     });
 }
 void FontBackend::toggleFamilyInSnapshot(const QString &snapName, const QString &familyName) {
@@ -497,7 +557,7 @@ void FontBackend::toggleFamilyInSnapshot(const QString &snapName, const QString 
 void FontBackend::removeMissingFromSnapshot(const QString &name) {
     tryToast(this, [&] {
         const uint32_t n = remove_missing_from_snapshot(*m_core, Utf8(name));
-        refreshSidebarLists(); applyFilterNow(); emit toast(QStringLiteral("已清理 %1 条缺失条目").arg(n), QStringLiteral("info"));
+        refreshSidebarLists(); applyFilterNow(); emit toast(trFmt(QStringLiteral("qt.toast.snapRemovedMissing"), QStringLiteral("已清理 {count} 条缺失条目"), {{QStringLiteral("count"), QString::number(n)}}), QStringLiteral("info"));
     });
 }
 void FontBackend::applySnapshot(const QString &name, bool merge) {
@@ -510,7 +570,10 @@ void FontBackend::applySnapshot(const QString &name, bool merge) {
         [name, merge](FontBackend *self, std::pair<ApplyReportDto, QString> res) {
             self->setBusy(false); self->applyFilterNow(); self->refreshStats();
             if (!res.second.isEmpty()) emit self->toast(res.second, QStringLiteral("error"));
-            else emit self->toast(QStringLiteral("%1快照「%2」：启用 %3，停用 %4，缺失 %5").arg(merge ? QStringLiteral("合并") : QStringLiteral("应用"), name).arg(res.first.activated).arg(res.first.deactivated).arg(res.first.missing), QStringLiteral("success"));
+            else emit self->toast(self->trFmt(
+                merge ? QStringLiteral("qt.toast.snapAppliedMerge") : QStringLiteral("qt.toast.snapAppliedSwitch"),
+                merge ? QStringLiteral("合并快照「{name}」：启用 {activated}，停用 {deactivated}，缺失 {missing}") : QStringLiteral("应用快照「{name}」：启用 {activated}，停用 {deactivated}，缺失 {missing}"),
+                {{QStringLiteral("name"), name}, {QStringLiteral("activated"), QString::number(res.first.activated)}, {QStringLiteral("deactivated"), QString::number(res.first.deactivated)}, {QStringLiteral("missing"), QString::number(res.first.missing)}}), QStringLiteral("success"));
         });
 }
 void FontBackend::exportSnapshotFile(const QString &name, const QString &destPath) {
@@ -524,7 +587,7 @@ void FontBackend::importSnapshotFile(const QString &srcPath, const QString &mode
             try { return {toQStr(import_snapshot_file(*core, Utf8(srcPath), Utf8(mode))), {}}; } catch (const std::exception &ex) { return {{}, QString::fromUtf8(ex.what())}; }
         },
         [](FontBackend *self, std::pair<QString, QString> res) {
-            self->setBusy(false); self->refreshSidebarLists(); self->m_familyModel.reload(); self->refreshStats();
+            self->setBusy(false); self->refreshSidebarLists(); self->applyFilterNow(); self->refreshStats();
             emit self->toast(res.second.isEmpty() ? res.first : res.second, res.second.isEmpty() ? QStringLiteral("success") : QStringLiteral("error"));
         });
 }
@@ -549,30 +612,37 @@ void FontBackend::trashFamilies(const QStringList &families) {
             catch (const std::exception &e) { return {0, QString::fromUtf8(e.what())}; }
         },
         [](FontBackend *self, std::pair<uint32_t, QString> res) {
-            self->setBusy(false); self->clearSelection(); self->refreshTrash(); self->refreshSidebarLists(); self->applyFilterNow(); self->refreshStats();
+            self->setBusy(false); self->clearSelection(); self->refreshTrash(); self->refreshSidebarLists(); self->applyFilterNow(); self->pruneStaleFamilyRefs(); self->refreshStats();
             if (!res.second.isEmpty()) emit self->toast(res.second, QStringLiteral("error"));
-            else emit self->toast(QStringLiteral("已移入回收站：%1 个字体文件").arg(res.first), QStringLiteral("info"));
+            else emit self->toast(self->trFmt(QStringLiteral("qt.toast.trashedCount"), QStringLiteral("已移入回收站：{count} 个字体文件"), {{QStringLiteral("count"), QString::number(res.first)}}), QStringLiteral("info"));
         });
 }
 void FontBackend::trashSelected() { trashFamilies(selectedFamilies()); }
 void FontBackend::restoreTrashEntry(const QString &entryId) {
-    tryToast(this, [&] { restore_trash_entry(*m_core, Utf8(entryId)); refreshTrash(); emit toast(QStringLiteral("已从回收站恢复字体，正在刷新字库..."), QStringLiteral("success")); startScan(); });
+    tryToast(this, [&] { restore_trash_entry(*m_core, Utf8(entryId)); refreshTrash(); emit toast(trKey(QStringLiteral("qt.toast.trashRestored"), QStringLiteral("已从回收站恢复字体，正在刷新字库…")), QStringLiteral("success")); startScan(); });
 }
 void FontBackend::deleteTrashEntry(const QString &entryId) {
-    tryToast(this, [&] { delete_trash_entry(*m_core, Utf8(entryId)); refreshTrash(); refreshStats(); emit toast(QStringLiteral("已彻底删除该回收站项目"), QStringLiteral("info")); });
+    tryToast(this, [&] { delete_trash_entry(*m_core, Utf8(entryId)); refreshTrash(); refreshStats(); emit toast(trKey(QStringLiteral("qt.toast.trashDeleted"), QStringLiteral("已彻底删除该回收站项目")), QStringLiteral("info")); });
 }
 void FontBackend::emptyTrash() {
-    tryToast(this, [&] { empty_trash(*m_core); refreshTrash(); refreshStats(); emit toast(QStringLiteral("回收站已清空"), QStringLiteral("info")); });
+    tryToast(this, [&] { empty_trash(*m_core); refreshTrash(); refreshStats(); emit toast(trKey(QStringLiteral("qt.toast.trashEmptied"), QStringLiteral("回收站已清空")), QStringLiteral("info")); });
 }
 
 void FontBackend::importDroppedUrls(const QList<QUrl> &urls, const QString &mode) {
     QStringList paths;
     for (const QUrl &u : urls) if (u.isLocalFile()) paths.push_back(u.toLocalFile());
-    if (paths.isEmpty() || m_busy) return; setBusy(true);
+    importLocalPaths(paths, mode);
+}
+
+void FontBackend::importLocalPaths(const QStringList &paths, const QString &mode) {
+    QStringList clean;
+    clean.reserve(paths.size());
+    for (const QString &p : paths) if (!p.trimmed().isEmpty()) clean.push_back(p.trimmed());
+    if (clean.isEmpty() || m_busy) return; setBusy(true);
     const FontManagerCore *core = m_core.operator->();
     runDetached(this,
-        [core, paths, mode]() -> std::pair<ImportReportDto, QString> {
-            try { const auto v = toRustVec(paths); return {import_font_paths(*core, rust::Slice<const rust::String>(v.data(), v.size()), Utf8(mode)), {}}; }
+        [core, clean, mode]() -> std::pair<ImportReportDto, QString> {
+            try { const auto v = toRustVec(clean); return {import_font_paths(*core, rust::Slice<const rust::String>(v.data(), v.size()), Utf8(mode)), {}}; }
             catch (const std::exception &e) { return {{}, QString::fromUtf8(e.what())}; }
         },
         [](FontBackend *self, std::pair<ImportReportDto, QString> res) {
@@ -636,7 +706,8 @@ void FontBackend::refreshStats() {
         m_systemFamilies != int(st.system_families) || m_lastImportedFamilies != int(st.last_imported_families) ||
         m_variableFamilies != int(st.variable_families) || m_favoriteFamilies != int(st.favorite_families) ||
         m_trashCount != int(st.trash_count) || m_snapshotCount != int(st.snapshot_count) ||
-        std::abs(m_cacheMb - nextCacheMb) >= 0.05 || std::abs(m_cacheLimitMb - nextCacheLimitMb) >= 0.05;
+        std::abs(m_cacheMb - nextCacheMb) >= 0.05 || std::abs(m_cacheLimitMb - nextCacheLimitMb) >= 0.05 ||
+        std::abs(m_rssMb - nextRssMb) >= 0.5;
     m_totalFamilies = int(st.total_families); m_filteredFamilies = int(st.filtered_families); m_totalFaces = int(st.total_faces);
     m_activeFamilies = int(st.active_families); m_sessionFamilies = int(st.session_families); m_deactivatedFamilies = int(st.deactivated_families);
     m_systemFamilies = int(st.system_families); m_lastImportedFamilies = int(st.last_imported_families); m_variableFamilies = int(st.variable_families);
@@ -645,9 +716,17 @@ void FontBackend::refreshStats() {
     if (changed) emit statsChanged();
 
     if (m_windowVisible) {
-        const RunningAppsDto apps = running_design_apps();
-        if (apps.photoshop != m_psRunning || apps.illustrator != m_aiRunning || apps.coreldraw != m_cdrRunning) {
-            m_psRunning = apps.photoshop; m_aiRunning = apps.illustrator; m_cdrRunning = apps.coreldraw; emit appsChanged();
+        if (!m_appsProbing) {
+            m_appsProbing = true;
+            runDetached(this,
+                []() -> RunningAppsDto { return running_design_apps(); },
+                [](FontBackend *self, RunningAppsDto apps) {
+                    self->m_appsProbing = false;
+                    if (apps.photoshop != self->m_psRunning || apps.illustrator != self->m_aiRunning || apps.coreldraw != self->m_cdrRunning) {
+                        self->m_psRunning = apps.photoshop; self->m_aiRunning = apps.illustrator; self->m_cdrRunning = apps.coreldraw;
+                        emit self->appsChanged();
+                    }
+                });
         }
         if (m_affinityEnabled) {
             const AffinityStatusDto a = get_affinity_status(*m_core);
@@ -698,7 +777,7 @@ bool FontBackend::isInCompare(const QString &familyName) const { return m_compar
 void FontBackend::toggleCompare(const QString &familyName) {
     if (familyName.isEmpty()) return;
     if (const int idx = m_compare.indexOf(familyName); idx >= 0) m_compare.removeAt(idx);
-    else { if (m_compare.size() >= 6) { emit toast(QStringLiteral("最多同时对比 6 个字族"), QStringLiteral("info")); return; } m_compare.push_back(familyName); }
+    else { if (m_compare.size() >= 6) { emit toast(trKey(QStringLiteral("qt.toast.compareLimit"), QStringLiteral("最多同时对比 6 个字族")), QStringLiteral("info")); return; } m_compare.push_back(familyName); }
     emit compareChanged();
 }
 void FontBackend::addSelectedToCompare() {
@@ -754,6 +833,7 @@ ZFM_BOOL_PREF(setExportFonts, m_exportFonts, "exportFonts")
 void FontBackend::setUpdateMode(const QString &mode) {
     const QString norm = (mode == QStringLiteral("auto")) ? QStringLiteral("auto") : QStringLiteral("manual");
     if (m_updateMode == norm) return;
+    if (norm != QStringLiteral("auto")) m_installAfterDownload = false;
     tryToast(this, [&] {
         set_string_pref(*m_core, rust::Str("updateMode"), Utf8(norm));
         m_updateMode = norm;
@@ -768,7 +848,7 @@ void FontBackend::setUpdateMode(const QString &mode) {
 
 void FontBackend::setWatchEnabled(bool on) {
     if (m_watchEnabled == on) return;
-    tryToast(this, [&] { set_watch_enabled(*m_core, on); refreshSettings(); emit toast(on ? QStringLiteral("已开启字库文件夹自动监听") : QStringLiteral("已关闭文件夹自动监听"), QStringLiteral("info")); });
+    tryToast(this, [&] { set_watch_enabled(*m_core, on); refreshSettings(); emit toast(trKey(on ? QStringLiteral("qt.toast.watchOn") : QStringLiteral("qt.toast.watchOff"), on ? QStringLiteral("已开启字库文件夹自动监听") : QStringLiteral("已关闭文件夹自动监听")), QStringLiteral("info")); });
 }
 void FontBackend::setAffinityDeactivateOnQuit(bool on) {
     if (m_affinityDeactivateOnQuit != on) tryToast(this, [&] { set_affinity_deactivate_on_quit(*m_core, on); m_affinityDeactivateOnQuit = on; emit settingsChanged(); });
@@ -787,12 +867,29 @@ void FontBackend::setSoundLevel(const QString &lvl) {
 void FontBackend::setQuickbarHotkey(const QString &hk) {
     const QString clean = hk.trimmed().isEmpty() ? QStringLiteral("Alt+`") : hk.trimmed();
     if (m_quickbarHotkey == clean) return;
-    tryToast(this, [&] { set_string_pref(*m_core, rust::Str("quickbarHotkeyLabel"), Utf8(clean)); m_quickbarHotkey = clean; emit settingsChanged(); emit toast(QStringLiteral("速览快捷键已更新为 %1").arg(clean), QStringLiteral("success")); });
+    tryToast(this, [&] {
+        set_string_pref(*m_core, rust::Str("quickbarHotkeyLabel"), Utf8(clean));
+        m_quickbarHotkey = clean;
+        emit settingsChanged();
+    });
+}
+void FontBackend::notifyHotkeyResult(const QString &requested, bool ok, const QString &activeLabel) {
+    if (ok) {
+        emit toast(trFmt(QStringLiteral("qt.toast.hotkeyUpdated"), QStringLiteral("速览快捷键已更新为 {hotkey}"), {{QStringLiteral("hotkey"), requested}}), QStringLiteral("success"));
+        return;
+    }
+    const QString fallback = activeLabel.trimmed().isEmpty() ? QStringLiteral("Alt+`") : activeLabel.trimmed();
+    if (m_quickbarHotkey != fallback) {
+        m_quickbarHotkey = fallback;
+        try { set_string_pref(*m_core, rust::Str("quickbarHotkeyLabel"), Utf8(fallback)); } catch (...) {}
+        emit settingsChanged();
+    }
+    emit toast(trFmt(QStringLiteral("qt.toast.hotkeyConflict"), QStringLiteral("快捷键 {requested} 已被其他程序占用，已保持为 {fallback}"), {{QStringLiteral("requested"), requested}, {QStringLiteral("fallback"), fallback}}), QStringLiteral("error"));
 }
 void FontBackend::setTextRenderMode(const QString &mode) {
     const QString norm = (mode == QStringLiteral("curve") || mode == QStringLiteral("sdf")) ? mode : QStringLiteral("freetype");
     if (m_textRenderMode == norm) return;
-    tryToast(this, [&] { set_string_pref(*m_core, rust::Str("textRenderMode"), Utf8(norm)); m_textRenderMode = norm; emit settingsChanged(); emit toast(QStringLiteral("内置字体渲染模式已保存，重启软件后生效"), QStringLiteral("info")); });
+    tryToast(this, [&] { set_string_pref(*m_core, rust::Str("textRenderMode"), Utf8(norm)); m_textRenderMode = norm; emit settingsChanged(); emit toast(trKey(QStringLiteral("qt.toast.renderSaved"), QStringLiteral("界面字体渲染模式已保存，重启软件后生效")), QStringLiteral("info")); });
 }
 void FontBackend::setFrameGlow(const QString &glow) {
     const QString clean = glow.trimmed().isEmpty() ? QStringLiteral("subtle") : glow.trimmed().toLower();
@@ -819,29 +916,29 @@ void FontBackend::setImportMode(const QString &mode) {
 }
 void FontBackend::setAutostart(bool on) {
     if (m_autostart == on) return;
-    tryToast(this, [&] { set_autostart(on); m_autostart = get_autostart(); emit settingsChanged(); emit toast(m_autostart ? QStringLiteral("已开启开机自启") : QStringLiteral("已关闭开机自启"), QStringLiteral("success")); });
+    tryToast(this, [&] { set_autostart(on); m_autostart = get_autostart(); emit settingsChanged(); emit toast(trKey(m_autostart ? QStringLiteral("qt.toast.autostartOn") : QStringLiteral("qt.toast.autostartOff"), m_autostart ? QStringLiteral("已开启开机自启") : QStringLiteral("已关闭开机自启")), QStringLiteral("success")); });
 }
 void FontBackend::setLibraryDirEnabled(bool on) {
     if (m_libraryDirEnabled != on) tryToast(this, [&] { set_library_dir_enabled(*m_core, on); refreshSettings(); startScan(); });
 }
 void FontBackend::addLibraryDir(const QString &dir) {
-    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { add_library_dir(*m_core, Utf8(dir)); refreshSettings(); startScan(); emit toast(QStringLiteral("已切换字体库：") + dir, QStringLiteral("success")); });
+    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { add_library_dir(*m_core, Utf8(dir)); refreshSettings(); startScan(); emit toast(trFmt(QStringLiteral("qt.toast.libSwitched"), QStringLiteral("已切换到字体库：{dir}"), {{QStringLiteral("dir"), dir}}), QStringLiteral("success")); });
 }
 void FontBackend::switchLibraryDir(const QString &dir) {
-    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { switch_library_dir(*m_core, Utf8(dir)); refreshSettings(); startScan(); emit toast(QStringLiteral("已切换到字体库：") + dir, QStringLiteral("success")); });
+    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { switch_library_dir(*m_core, Utf8(dir)); refreshSettings(); startScan(); emit toast(trFmt(QStringLiteral("qt.toast.libSwitched"), QStringLiteral("已切换到字体库：{dir}"), {{QStringLiteral("dir"), dir}}), QStringLiteral("success")); });
 }
 void FontBackend::changeLibraryDir(const QString &oldDir, const QString &newDir) {
     if (!newDir.trimmed().isEmpty() && oldDir.compare(newDir, Qt::CaseInsensitive) != 0)
-        tryToast(this, [&] { change_library_dir(*m_core, Utf8(oldDir), Utf8(newDir)); refreshSettings(); startScan(); emit toast(QStringLiteral("字体库地址已更新：") + newDir, QStringLiteral("success")); });
+        tryToast(this, [&] { change_library_dir(*m_core, Utf8(oldDir), Utf8(newDir)); refreshSettings(); startScan(); emit toast(trFmt(QStringLiteral("qt.toast.libUpdated"), QStringLiteral("字体库地址已更新：{dir}"), {{QStringLiteral("dir"), newDir}}), QStringLiteral("success")); });
 }
 void FontBackend::removeLibraryDir(const QString &dir) {
     if (!dir.trimmed().isEmpty()) tryToast(this, [&] { remove_library_dir(*m_core, Utf8(dir)); refreshSettings(); startScan(); });
 }
 void FontBackend::addExtraDir(const QString &dir) {
-    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { if (add_extra_dir(*m_core, Utf8(dir.trimmed()))) { refreshSettings(); emit toast(QStringLiteral("已添加额外扫描目录，正在重新扫描..."), QStringLiteral("success")); startScan(); } });
+    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { if (add_extra_dir(*m_core, Utf8(dir.trimmed()))) { refreshSettings(); emit toast(trKey(QStringLiteral("qt.toast.extraDirAdded"), QStringLiteral("已添加额外扫描目录，正在重新扫描…")), QStringLiteral("success")); startScan(); } });
 }
 void FontBackend::removeExtraDir(const QString &dir) {
-    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { if (remove_extra_dir(*m_core, Utf8(dir.trimmed()))) { refreshSettings(); emit toast(QStringLiteral("已移除额外目录，正在重新扫描..."), QStringLiteral("info")); startScan(); } });
+    if (!dir.trimmed().isEmpty()) tryToast(this, [&] { if (remove_extra_dir(*m_core, Utf8(dir.trimmed()))) { refreshSettings(); emit toast(trKey(QStringLiteral("qt.toast.extraDirRemoved"), QStringLiteral("已移除额外目录，正在重新扫描…")), QStringLiteral("info")); startScan(); } });
 }
 
 void FontBackend::runLabelResync(bool dryRun) {
@@ -862,7 +959,7 @@ void FontBackend::runLabelResync(bool dryRun) {
             if (!res.second.isEmpty()) { emit self->resyncChanged(); emit self->toast(res.second, QStringLiteral("error")); return; }
             self->m_labelResyncReport = std::move(res.first); emit self->resyncChanged();
             const int ch = self->m_labelResyncReport.value(QStringLiteral("changed")).toInt();
-            if (!dryRun && ch > 0) { self->m_familyModel.reload(); self->refreshStats(); emit self->toast(QStringLiteral("已完成目录版权后缀重算（修改 %1 项）").arg(ch), QStringLiteral("success")); }
+            if (!dryRun && ch > 0) { self->applyFilterNow(); self->refreshStats(); emit self->toast(self->trFmt(QStringLiteral("qt.toast.resyncDone"), QStringLiteral("已完成目录版权后缀重算（修改 {count} 项）"), {{QStringLiteral("count"), QString::number(ch)}}), QStringLiteral("success")); }
         });
 }
 
@@ -903,14 +1000,14 @@ void FontBackend::importLibraryPack(const QString &srcPath) {
         });
 }
 void FontBackend::exportSingleFace(const QString &faceId, const QString &destPath) {
-    if (!destPath.isEmpty()) tryToast(this, [&] { export_single_face(*m_core, Utf8(faceId), Utf8(destPath)); emit toast(QStringLiteral("已导出字体文件：") + destPath, QStringLiteral("success")); });
+    if (!destPath.isEmpty()) tryToast(this, [&] { export_single_face(*m_core, Utf8(faceId), Utf8(destPath)); emit toast(trFmt(QStringLiteral("qt.toast.exportedFace"), QStringLiteral("已导出字体文件：{path}"), {{QStringLiteral("path"), destPath}}), QStringLiteral("success")); });
 }
 void FontBackend::exportFamiliesToDir(const QStringList &families, const QString &destDir) {
     if (families.isEmpty() || destDir.isEmpty()) return;
     tryToast(this, [&] {
         const auto v = toRustVec(families);
         const uint32_t n = export_families_to_dir(*m_core, rust::Slice<const rust::String>(v.data(), v.size()), Utf8(destDir));
-        emit toast(QStringLiteral("已导出 %1 个字体文件到目标目录").arg(n), QStringLiteral("success"));
+        emit toast(trFmt(QStringLiteral("qt.toast.exportedDir"), QStringLiteral("已导出 {count} 个字体文件到目标目录"), {{QStringLiteral("count"), QString::number(n)}}), QStringLiteral("success"));
     });
 }
 void FontBackend::exportFontListMd(const QStringList &families, const QString &title, const QString &destPath) {
@@ -928,7 +1025,7 @@ void FontBackend::importCurationJson(const QString &srcPath) {
 }
 void FontBackend::importLibraryAuto(const QString &srcPath) {
     const QFileInfo fi(srcPath);
-    if (!fi.exists()) { emit toast(QStringLiteral("文件不存在"), QStringLiteral("error")); return; }
+    if (!fi.exists()) { emit toast(trKey(QStringLiteral("qt.toast.fileNotFound"), QStringLiteral("文件不存在")), QStringLiteral("error")); return; }
     const QString lo = fi.fileName().toLower();
     if (lo.endsWith(QStringLiteral(".p-fontmanager"))) importLibraryPack(fi.absoluteFilePath());
     else if (lo.endsWith(QStringLiteral(".s-fontmanager"))) importSnapshotFile(fi.absoluteFilePath(), QStringLiteral("none"));
@@ -965,7 +1062,7 @@ void FontBackend::rebuildOnlineFiltered() {
 
 void FontBackend::fetchOnlineCatalogue(bool force) {
     if (m_onlineLoading) return;
-    if (!m_onlineFontsEnabled) { emit toast(QStringLiteral("请先在「在线字体」或「设置」中开启在线字体网络访问"), QStringLiteral("info")); return; }
+    if (!m_onlineFontsEnabled) { emit toast(trKey(QStringLiteral("qt.toast.onlineDisabled"), QStringLiteral("请先在「在线字体」或「设置」中开启在线字体网络访问")), QStringLiteral("info")); return; }
     m_onlineLoading = true; emit onlineChanged();
     const FontManagerCore *core = m_core.operator->();
     runDetached(this,
@@ -1043,8 +1140,11 @@ void FontBackend::checkForUpdate(bool force, bool silentCheck) {
         [silentCheck](FontBackend *self, std::pair<UpdateInfoDto, QString> res) {
             self->m_checkingUpdate = false;
             if (!res.second.isEmpty()) {
+                const bool keepReady = self->m_updatePhase == QStringLiteral("ready")
+                    && !self->m_updateDownloadedPath.isEmpty()
+                    && QFileInfo::exists(self->m_updateDownloadedPath);
                 if (!silentCheck) {
-                    self->m_updatePhase = QStringLiteral("error");
+                    if (!keepReady) self->m_updatePhase = QStringLiteral("error");
                     self->m_updateError = res.second;
                     emit self->updateChanged();
                     emit self->toast(res.second, QStringLiteral("error"));
@@ -1095,14 +1195,14 @@ void FontBackend::checkForUpdate(bool force, bool silentCheck) {
                 if (self->m_updateMode == QStringLiteral("auto") && self->m_canAutoInstall && self->hasSetupAsset()) {
                     if (self->m_updatePhase == QStringLiteral("available")) {
                         if (!silentCheck) {
-                            emit self->toast(QStringLiteral("发现新版本 v%1，正在后台自动下载安装包…").arg(self->m_latestVersion), QStringLiteral("info"));
+                            emit self->toast(self->trFmt(QStringLiteral("qt.toast.updateAutoDownloading"), QStringLiteral("发现新版本 v{version}，正在后台自动下载安装包…"), {{QStringLiteral("version"), self->m_latestVersion}}), QStringLiteral("info"));
                         }
                         self->downloadUpdate(silentCheck);
                     } else if (!silentCheck) {
-                        emit self->toast(QStringLiteral("新版本 v%1 已下载就绪，可立即静默更新").arg(self->m_latestVersion), QStringLiteral("success"));
+                        emit self->toast(self->trFmt(QStringLiteral("qt.toast.updateReadySilent"), QStringLiteral("新版本 v{version} 已下载就绪，可立即静默更新"), {{QStringLiteral("version"), self->m_latestVersion}}), QStringLiteral("success"));
                     }
                 } else {
-                    emit self->toast(QStringLiteral("发现新版本 v%1（当前 v%2）").arg(self->m_latestVersion, self->version()), QStringLiteral("success"));
+                    emit self->toast(self->trFmt(QStringLiteral("qt.toast.updateFound"), QStringLiteral("发现新版本 v{latest}（当前 v{current}）"), {{QStringLiteral("latest"), self->m_latestVersion}, {QStringLiteral("current"), self->version()}}), QStringLiteral("success"));
                 }
             } else {
                 self->m_updatePhase = QStringLiteral("idle");
@@ -1113,7 +1213,7 @@ void FontBackend::checkForUpdate(bool force, bool silentCheck) {
                 self->m_updateTotalBytes = 0;
                 emit self->updateChanged();
                 if (!silentCheck) {
-                    emit self->toast(QStringLiteral("当前已是最新版本 v%1").arg(self->version()), QStringLiteral("info"));
+                    emit self->toast(self->trFmt(QStringLiteral("qt.toast.updateUpToDate"), QStringLiteral("当前已是最新版本 v{version}"), {{QStringLiteral("version"), self->version()}}), QStringLiteral("info"));
                 }
             }
         });
@@ -1122,7 +1222,7 @@ void FontBackend::checkForUpdate(bool force, bool silentCheck) {
 void FontBackend::downloadUpdate(bool silentBg) {
     if (m_updateDownloading || m_updatePhase == QStringLiteral("installing")) return;
     if (!hasSetupAsset()) {
-        if (!silentBg) emit toast(QStringLiteral("当前版本没有可用的安装包直链，请打开发布页手动下载"), QStringLiteral("error"));
+        if (!silentBg) emit toast(trKey(QStringLiteral("qt.toast.updateNoAsset"), QStringLiteral("当前版本没有可用的安装包直链，请打开发布页手动下载")), QStringLiteral("error"));
         return;
     }
     m_updateDownloading = true;
@@ -1164,62 +1264,96 @@ void FontBackend::downloadUpdate(bool silentBg) {
 
             if (self->m_installAfterDownload) {
                 self->m_installAfterDownload = false;
-                self->installUpdateNow();
-                return;
+                if (self->m_updateMode == QStringLiteral("auto") && self->m_canAutoInstall) {
+                    self->installUpdateNow();
+                    return;
+                }
             }
             if (self->m_updateMode == QStringLiteral("auto") && self->m_canAutoInstall) {
-                emit self->toast(QStringLiteral("新版本 v%1 已下载就绪，可立即重启更新（退出时也将自动静默安装）").arg(self->m_latestVersion), QStringLiteral("success"));
+                emit self->toast(self->trFmt(QStringLiteral("qt.toast.updateDownloadedAuto"), QStringLiteral("新版本 v{version} 已下载就绪，可立即重启更新（退出时也将自动静默安装）"), {{QStringLiteral("version"), self->m_latestVersion}}), QStringLiteral("success"));
             } else {
-                emit self->toast(QStringLiteral("安装包已下载并校验通过，请点击「运行安装包」完成更新"), QStringLiteral("success"));
+                emit self->toast(self->trKey(QStringLiteral("qt.toast.updateDownloadedManual"), QStringLiteral("安装包已下载并校验通过，请点击「运行安装包」完成更新")), QStringLiteral("success"));
             }
         });
 }
 
 void FontBackend::installUpdateNow() {
-    if (m_installLaunched || m_updatePhase == QStringLiteral("installing")) return;
+    if (m_installLaunched || m_updateLaunching || m_updatePhase == QStringLiteral("installing")) return;
     if (!m_canAutoInstall) {
-        emit toast(QStringLiteral("当前安装方式不支持后台静默覆盖，请下载安装包手动更新"), QStringLiteral("info"));
+        emit toast(trKey(QStringLiteral("qt.toast.updateCannotAuto"), QStringLiteral("当前安装方式不支持后台静默覆盖，请下载安装包手动更新")), QStringLiteral("info"));
         return;
     }
     if (m_updatePhase != QStringLiteral("ready") || m_updateDownloadedPath.isEmpty() || !QFileInfo::exists(m_updateDownloadedPath)) {
         if (!hasSetupAsset()) {
-            emit toast(QStringLiteral("当前版本没有可用的安装包直链，请打开发布页手动下载"), QStringLiteral("error"));
+            emit toast(trKey(QStringLiteral("qt.toast.updateNoAsset"), QStringLiteral("当前版本没有可用的安装包直链，请打开发布页手动下载")), QStringLiteral("error"));
             return;
         }
         m_installAfterDownload = true;
         downloadUpdate(false);
         return;
     }
-    try {
-        install_update_setup(Utf8(m_updateDownloadedPath), Utf8(m_updateSha256), Utf8(m_latestVersion), true);
-        m_installLaunched = true;
-        m_updatePhase = QStringLiteral("installing");
-        m_updateError.clear();
-        emit updateChanged();
-        emit toast(QStringLiteral("正在静默安装 v%1，软件将在片刻后自动重启…").arg(m_latestVersion), QStringLiteral("info"));
-        QTimer::singleShot(500, this, [this]() { emit updateQuitRequested(); });
-    } catch (const std::exception &e) {
-        m_updatePhase = QStringLiteral("error");
-        m_updateError = QString::fromUtf8(e.what());
-        emit updateChanged();
-        emit toast(m_updateError, QStringLiteral("error"));
-    }
+    m_updateLaunching = true;
+    m_updatePhase = QStringLiteral("verifying");
+    m_updateError.clear();
+    emit updateChanged();
+    const QString pkgPath = m_updateDownloadedPath;
+    const QString sha = m_updateSha256;
+    const QString ver = m_latestVersion;
+    runDetached(this,
+        [pkgPath, sha, ver]() -> QString {
+            try { install_update_setup(Utf8(pkgPath), Utf8(sha), Utf8(ver), true); return {}; }
+            catch (const std::exception &e) { return QString::fromUtf8(e.what()); }
+        },
+        [ver](FontBackend *self, QString err) {
+            self->m_updateLaunching = false;
+            if (!err.isEmpty()) {
+                self->m_updatePhase = QStringLiteral("error");
+                self->m_updateError = err;
+                emit self->updateChanged();
+                emit self->toast(err, QStringLiteral("error"));
+                return;
+            }
+            self->m_installLaunched = true;
+            self->m_updatePhase = QStringLiteral("installing");
+            self->m_updateError.clear();
+            emit self->updateChanged();
+            emit self->toast(self->trFmt(QStringLiteral("qt.toast.updateInstalling"), QStringLiteral("正在静默安装 v{version}，软件将在片刻后自动重启…"), {{QStringLiteral("version"), ver}}), QStringLiteral("info"));
+            QTimer::singleShot(500, self, [self]() { emit self->updateQuitRequested(); });
+        });
 }
 
 void FontBackend::launchDownloadedInstaller() {
+    if (m_updateLaunching || m_updatePhase == QStringLiteral("installing")) return;
     if (m_updateDownloadedPath.isEmpty() || !QFileInfo::exists(m_updateDownloadedPath)) {
         if (hasSetupAsset()) downloadUpdate(false);
-        else emit toast(QStringLiteral("安装包尚未下载，请先下载安装包"), QStringLiteral("info"));
+        else emit toast(trKey(QStringLiteral("qt.toast.updateNotDownloaded"), QStringLiteral("安装包尚未下载，请先下载安装包")), QStringLiteral("info"));
         return;
     }
-    try {
-        launch_manual_update_setup(Utf8(m_updateDownloadedPath), Utf8(m_updateSha256));
-        emit toast(QStringLiteral("已打开安装程序，请按向导完成更新"), QStringLiteral("success"));
-    } catch (const std::exception &e) {
-        m_updateError = QString::fromUtf8(e.what());
-        emit updateChanged();
-        emit toast(m_updateError, QStringLiteral("error"));
-    }
+    m_updateLaunching = true;
+    m_updatePhase = QStringLiteral("verifying");
+    m_updateError.clear();
+    emit updateChanged();
+    const QString pkgPath = m_updateDownloadedPath;
+    const QString sha = m_updateSha256;
+    runDetached(this,
+        [pkgPath, sha]() -> QString {
+            try { launch_manual_update_setup(Utf8(pkgPath), Utf8(sha)); return {}; }
+            catch (const std::exception &e) { return QString::fromUtf8(e.what()); }
+        },
+        [](FontBackend *self, QString err) {
+            self->m_updateLaunching = false;
+            if (!err.isEmpty()) {
+                self->m_updatePhase = QStringLiteral("error");
+                self->m_updateError = err;
+                emit self->updateChanged();
+                emit self->toast(err, QStringLiteral("error"));
+                return;
+            }
+            self->m_updatePhase = QStringLiteral("ready");
+            self->m_updateError.clear();
+            emit self->updateChanged();
+            emit self->toast(self->trKey(QStringLiteral("qt.toast.updateManualLaunched"), QStringLiteral("已打开安装程序，请按向导完成更新")), QStringLiteral("success"));
+        });
 }
 
 void FontBackend::applyPendingUpdateOnExit() {
@@ -1246,22 +1380,26 @@ void FontBackend::setApiEnabled(bool enabled) {
     if (m_apiEnabled == enabled && (!enabled || m_apiRunning)) return;
     tryToast(this, [&] {
         const auto st = set_api_enabled(*m_core, enabled); applyApiStatus(st);
-        emit toast(st.running ? QStringLiteral("本地 HTTP API 已启动：http://127.0.0.1:%1/api/v1").arg(st.port) : QStringLiteral("本地 HTTP API 已关闭"), st.running ? QStringLiteral("success") : QStringLiteral("info"));
+        emit toast(st.running
+            ? trFmt(QStringLiteral("qt.toast.apiStarted"), QStringLiteral("本地 HTTP API 已启动：http://127.0.0.1:{port}/api/v1"), {{QStringLiteral("port"), QString::number(st.port)}})
+            : trKey(QStringLiteral("qt.toast.apiStopped"), QStringLiteral("本地 HTTP API 已关闭")), st.running ? QStringLiteral("success") : QStringLiteral("info"));
     });
 }
 void FontBackend::setApiPort(int port) {
-    if (port != 0 && (port < 1024 || port > 65535)) { emit toast(QStringLiteral("端口号需为 0（自动）或 1024～65535"), QStringLiteral("error")); return; }
+    if (port != 0 && (port < 1024 || port > 65535)) { emit toast(trKey(QStringLiteral("qt.toast.apiPortInvalid"), QStringLiteral("端口号需为 0（自动）或 1024～65535")), QStringLiteral("error")); return; }
     tryToast(this, [&] {
         const auto st = set_api_port(*m_core, static_cast<uint16_t>(port)); applyApiStatus(st);
-        emit toast(st.running ? QStringLiteral("本地 API 端口已更新为 %1").arg(st.port) : QStringLiteral("本地 API 端口偏好已保存"), st.running ? QStringLiteral("success") : QStringLiteral("info"));
+        emit toast(st.running
+            ? trFmt(QStringLiteral("qt.toast.apiPortUpdated"), QStringLiteral("本地 API 端口已更新为 {port}"), {{QStringLiteral("port"), QString::number(st.port)}})
+            : trKey(QStringLiteral("qt.toast.apiPortSaved"), QStringLiteral("本地 API 端口偏好已保存")), st.running ? QStringLiteral("success") : QStringLiteral("info"));
     });
 }
 void FontBackend::setApiDangerous(bool dangerous) {
     if (m_apiDangerous == dangerous) return;
-    tryToast(this, [&] { applyApiStatus(set_api_dangerous(*m_core, dangerous)); emit toast(dangerous ? QStringLiteral("已允许本地 API 执行清空回收站等危险操作") : QStringLiteral("已关闭本地 API 危险操作授权"), QStringLiteral("info")); });
+    tryToast(this, [&] { applyApiStatus(set_api_dangerous(*m_core, dangerous)); emit toast(trKey(dangerous ? QStringLiteral("qt.toast.apiDangerousOn") : QStringLiteral("qt.toast.apiDangerousOff"), dangerous ? QStringLiteral("已允许本地 API 执行重大操作") : QStringLiteral("已关闭本地 API 危险操作授权")), QStringLiteral("info")); });
 }
 void FontBackend::resetApiToken() {
-    tryToast(this, [&] { applyApiStatus(reset_api_token(*m_core)); emit toast(QStringLiteral("Bearer 访问令牌已重置，旧客户端需重新读取 api.json"), QStringLiteral("success")); });
+    tryToast(this, [&] { applyApiStatus(reset_api_token(*m_core)); emit toast(trKey(QStringLiteral("qt.toast.apiTokenReset"), QStringLiteral("Bearer 访问令牌已重置，旧客户端需重新读取 api.json")), QStringLiteral("success")); });
 }
 void FontBackend::setApiDangerousAllow(const QString &clientId, bool allowed) {
     tryToast(this, [&] { m_apiDangerousAllow = toQStrList(set_api_dangerous_allow(*m_core, Utf8(clientId), allowed)); emit apiChanged(); });
@@ -1307,10 +1445,10 @@ void FontBackend::trashDuplicatePaths(const QStringList &paths) {
             self->setBusy(false);
             if (!res.second.isEmpty()) emit self->toast(res.second, QStringLiteral("error"));
             else if (res.first > 0) {
-                emit self->toast(QStringLiteral("已安全将 %1 个重复字体文件移入回收站（可随时还原）").arg(res.first), QStringLiteral("success"));
+                emit self->toast(self->trFmt(QStringLiteral("qt.toast.dupTrashed"), QStringLiteral("已安全将 {count} 个重复字体文件移入回收站（可随时还原）"), {{QStringLiteral("count"), QString::number(res.first)}}), QStringLiteral("success"));
                 self->m_rescanDuplicatesAfterScan = true;
                 self->refreshTrash(); self->startScan();
-            } else emit self->toast(QStringLiteral("未移动任何文件（可能已被移除或无权访问）"), QStringLiteral("info"));
+            } else emit self->toast(self->trKey(QStringLiteral("qt.toast.dupNoneMoved"), QStringLiteral("未移动任何文件（可能已被移除或无权访问）")), QStringLiteral("info"));
         });
 }
 
@@ -1330,9 +1468,11 @@ void FontBackend::runSystemDedupe(bool dryRun) {
             else {
                 self->m_systemDedupeReport = std::move(res.first);
                 const int m = self->m_systemDedupeReport.value(QStringLiteral("moved")).toInt();
-                if (dryRun) emit self->toast(m > 0 ? QStringLiteral("试算完成：发现 %1 个与系统字体完全一致的冗余文件").arg(m) : QStringLiteral("试算完成：字库中没有与系统重复的字体文件"), QStringLiteral("info"));
-                else if (m > 0) { emit self->toast(QStringLiteral("已归置 %1 个与系统重复的字体到 _重复字体 目录").arg(m), QStringLiteral("success")); self->startScan(); }
-                else emit self->toast(QStringLiteral("无需归置：未发现可安全归置的系统重复字体"), QStringLiteral("info"));
+                if (dryRun) emit self->toast(m > 0
+                    ? self->trFmt(QStringLiteral("qt.toast.sysDedupePreviewFound"), QStringLiteral("试算完成：发现 {count} 个与系统字体完全一致的冗余文件"), {{QStringLiteral("count"), QString::number(m)}})
+                    : self->trKey(QStringLiteral("qt.toast.sysDedupePreviewClean"), QStringLiteral("试算完成：字库中没有与系统重复的字体文件")), QStringLiteral("info"));
+                else if (m > 0) { emit self->toast(self->trFmt(QStringLiteral("qt.toast.sysDedupeMoved"), QStringLiteral("已归置 {count} 个与系统重复的字体到 _重复字体 目录"), {{QStringLiteral("count"), QString::number(m)}}), QStringLiteral("success")); self->startScan(); }
+                else emit self->toast(self->trKey(QStringLiteral("qt.toast.sysDedupeNone"), QStringLiteral("无需归置：未发现可安全归置的系统重复字体")), QStringLiteral("info"));
             }
             emit self->duplicatesChanged();
         });
@@ -1350,8 +1490,13 @@ void FontBackend::restoreSystemDeduped() {
             self->m_systemDedupeBusy = false;
             const auto &[moved, failed, err] = res;
             if (!err.isEmpty()) emit self->toast(err, QStringLiteral("error"));
-            else if (moved > 0) { emit self->toast(QStringLiteral("已原路还原 %1 个归置字体%2").arg(moved).arg(failed > 0 ? QStringLiteral("（%1 个跳过）").arg(failed) : QString()), QStringLiteral("success")); self->startScan(); }
-            else emit self->toast(QStringLiteral("没有可还原的已归置重复字体"), QStringLiteral("info"));
+            else if (moved > 0) {
+                emit self->toast(failed > 0
+                    ? self->trFmt(QStringLiteral("qt.toast.sysDedupeRestoredSkipped"), QStringLiteral("已原路还原 {moved} 个归置字体（{failed} 个跳过）"), {{QStringLiteral("moved"), QString::number(moved)}, {QStringLiteral("failed"), QString::number(failed)}})
+                    : self->trFmt(QStringLiteral("qt.toast.sysDedupeRestored"), QStringLiteral("已原路还原 {moved} 个归置字体"), {{QStringLiteral("moved"), QString::number(moved)}}), QStringLiteral("success"));
+                self->startScan();
+            }
+            else emit self->toast(self->trKey(QStringLiteral("qt.toast.sysDedupeRestoreNone"), QStringLiteral("没有可还原的已归置重复字体")), QStringLiteral("info"));
             emit self->duplicatesChanged();
         });
 }

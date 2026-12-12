@@ -383,8 +383,9 @@ fn expand_dropped(path: &Path, staging: &Path) -> Result<Vec<StagedFile>, String
         // 400 GB 时，这里直接拒绝，不必等磁盘写满。真实字体包很少超过 2 GB。
         const MAX_EXPANDED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
         let mut declared: u64 = 0;
+        let mut actual_written: u64 = 0;
         for i in 0..archive.len() {
-            let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+            let entry = archive.by_index(i).map_err(|e| e.to_string())?;
             let Some(name) = entry.enclosed_name() else { continue };
             let is_font = parser::is_font_file(&name);
             let is_info = !is_font && is_info_file(&name);
@@ -401,8 +402,23 @@ fn expand_dropped(path: &Path, staging: &Path) -> Result<Vec<StagedFile>, String
             }
             let file_name = name.file_name().ok_or("bad zip entry")?.to_owned();
             let dest = unique_dest(staging, &file_name);
+            let remaining = MAX_EXPANDED_BYTES.saturating_sub(actual_written);
             let mut out_file = fs::File::create(&dest).map_err(|e| e.to_string())?;
-            std::io::copy(&mut entry, &mut out_file).map_err(|e| e.to_string())?;
+            let mut limited = std::io::Read::take(entry, remaining.saturating_add(1));
+            let n = std::io::copy(&mut limited, &mut out_file).map_err(|e| {
+                let _ = fs::remove_file(&dest);
+                e.to_string()
+            })?;
+            if n > remaining {
+                drop(out_file);
+                let _ = fs::remove_file(&dest);
+                return Err(format!(
+                    "压缩包实际解压超过 {} GB，已中止解压（可能是压缩炸弹）：{}",
+                    MAX_EXPANDED_BYTES / 1024 / 1024 / 1024,
+                    path.display()
+                ));
+            }
+            actual_written = actual_written.saturating_add(n);
             let mut st = StagedFile::new(
                 dest,
                 is_font,
@@ -762,7 +778,11 @@ pub fn install(
     library: &Path,
 ) -> InstallResult {
     // 2.1.5：解包临时区跟着数据根走（装到 D 盘时别把几个 GB 的中间产物留在 C 盘）。
-    let staging = crate::store::data_root().join("staging");
+    static STAGE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = STAGE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staging = crate::store::data_root()
+        .join("staging")
+        .join(format!("run-{}-{seq}", std::process::id()));
     let mut result = InstallResult::default();
     let mut known: HashSet<String> = existing.clone();
 

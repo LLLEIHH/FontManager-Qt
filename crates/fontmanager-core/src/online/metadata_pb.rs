@@ -119,8 +119,10 @@ pub fn reserved_font_name(copyright: &str) -> Option<String> {
     let idx = lower.find("reserved font name")?;
     let rest = &copyright[idx + "reserved font name".len()..];
     let rest = rest.trim_start_matches(|c: char| c == 's' || c == ':' || c.is_whitespace());
-    let start = rest.find(|c| c == '"' || c == '\u{201C}' || c == '\'')? + 1;
-    let after = &rest[start..];
+    let (start_idx, open_ch) = rest
+        .char_indices()
+        .find(|&(_, c)| c == '"' || c == '\u{201C}' || c == '\'')?;
+    let after = &rest[start_idx + open_ch.len_utf8()..];
     let end = after.find(|c| c == '"' || c == '\u{201D}' || c == '\'')?;
     let name = after[..end].trim();
     if name.is_empty() {
@@ -210,5 +212,21 @@ source {
     #[test]
     fn rejects_unbalanced() {
         assert!(parse("name: \"X\"\nfonts {\n  filename: \"a.ttf\"\n").is_err());
+    }
+
+    #[test]
+    fn reserved_font_name_handles_utf8_curly_quotes_without_panic() {
+        assert_eq!(
+            reserved_font_name("Copyright 2024 with Reserved Font Name \u{201C}Source Serif\u{201D}."),
+            Some("Source Serif".to_string())
+        );
+        assert_eq!(
+            reserved_font_name("Copyright 2024 with Reserved Font Name \u{201C}OpenOnly"),
+            None
+        );
+        assert_eq!(
+            reserved_font_name("Copyright 2024 with Reserved Font Name \u{201C}"),
+            None
+        );
     }
 }

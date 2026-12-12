@@ -211,7 +211,7 @@ Rectangle {
                     tip: Theme.t("qt.tb.importFolder", "导入字体文件夹")
                     onClicked: {
                         var dir = WinHelper.pickDirectory(tb.hostWindow, Theme.t("qt.tb.importFolder", "导入字体文件夹"))
-                        if (dir) Backend.importDroppedUrls(["file:///" + dir.replace(/\\/g, "/")], Backend.importMode)
+                        if (dir) Backend.importLocalPaths([dir], Backend.importMode)
                     }
                 }
                 ActionBtn {

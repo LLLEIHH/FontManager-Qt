@@ -115,6 +115,7 @@ private:
     qreal m_contentHeight = 0.0;
 
     QMetaObject::Connection m_screenConn;
+    QMetaObject::Connection m_visibleConn;
 };
 
 } // namespace zfm

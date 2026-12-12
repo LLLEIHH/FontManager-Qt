@@ -30,8 +30,9 @@ Item {
             Rectangle {
                 anchors.fill: parent; anchors.rightMargin: Theme.dp(10); anchors.bottomMargin: Theme.dp(10); radius: Theme.radius
                 property bool isSelected: root.selectedFamily === model.familyName
-                color: isSelected ? Theme.cardSelected : (tileMouse.containsMouse ? Theme.cardHover : Theme.cardBg)
-                border.width: Theme.hairline(); border.color: isSelected ? Theme.accent : (tileMouse.containsMouse ? Theme.borderHover : Theme.border)
+                property bool multiChecked: { var _c = Backend.selectionCount; return Backend.isSelected(model.familyName) }
+                color: isSelected ? Theme.cardSelected : (multiChecked ? Theme.accentSoft : (tileMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
+                border.width: Theme.hairline(); border.color: isSelected ? Theme.accent : (multiChecked ? Theme.borderHover : (tileMouse.containsMouse ? Theme.borderHover : Theme.border))
 
                 MouseArea {
                     id: tileMouse; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
@@ -67,5 +68,11 @@ Item {
                 }
             }
         }
+    }
+
+    Text {
+        visible: Backend.familyModel.count === 0; anchors.centerIn: parent
+        text: Backend.scanning ? Theme.t("scan.finding", "正在查找你的字体…") : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
+        color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14)
     }
 }

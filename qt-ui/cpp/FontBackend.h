@@ -1,5 +1,8 @@
 #pragma once
 
+#include <initializer_list>
+#include <utility>
+
 #include <QHash>
 #include <QObject>
 #include <QSet>
@@ -270,7 +273,7 @@ public:
     qint64 updateTotalBytes() const { return m_updateTotalBytes; }
     QString updateDownloadedPath() const { return m_updateDownloadedPath; }
     QString updateError() const { return m_updateError; }
-    bool updateBusy() const { return m_checkingUpdate || m_updateDownloading || m_updatePhase == QStringLiteral("installing"); }
+    bool updateBusy() const { return m_checkingUpdate || m_updateDownloading || m_updateLaunching || m_updatePhase == QStringLiteral("installing"); }
     bool updateAutoSilentPending() const {
         return m_updateMode == QStringLiteral("auto") && m_canAutoInstall
             && m_updatePhase == QStringLiteral("ready") && !m_updateDownloadedPath.isEmpty();
@@ -304,6 +307,8 @@ public:
     QVariantMap systemDedupeReport() const { return m_systemDedupeReport; }
 
     Q_INVOKABLE QString trKey(const QString &key, const QString &fallback = QString()) const;
+    QString trFmt(const QString &key, const QString &fallback,
+                  std::initializer_list<std::pair<QString, QString>> vars = {}) const;
     Q_INVOKABLE QString tagColor(const QString &tagName) const;
     Q_INVOKABLE void setWindowVisible(bool visible);
     Q_INVOKABLE void startScan();
@@ -334,6 +339,7 @@ public:
     Q_INVOKABLE void deleteTrashEntry(const QString &entryId);
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE void importDroppedUrls(const QList<QUrl> &urls, const QString &mode = QStringLiteral("copy"));
+    Q_INVOKABLE void importLocalPaths(const QStringList &paths, const QString &mode = QStringLiteral("copy"));
     Q_INVOKABLE QVariantList familyFaces(const QString &familyName) const;
     Q_INVOKABLE QVariantList faceCharset(const QString &faceId, int maxCount = 512) const;
     Q_INVOKABLE void copyText(const QString &text, const QString &toastLabel = QString());
@@ -404,6 +410,7 @@ public:
     Q_INVOKABLE void playSound(const QString &kind);
     Q_INVOKABLE void refreshPlugins();
     Q_INVOKABLE void openCliFile(const QString &path);
+    void notifyHotkeyResult(const QString &requested, bool ok, const QString &activeLabel);
 
 signals:
     void scanningChanged(); void busyChanged(); void statsChanged(); void uiScalePrefChanged();
@@ -418,6 +425,9 @@ signals:
 
 private:
     void applyFilterNow();
+    bool filterDependsOnActive() const;
+    void pruneStaleFamilyRefs();
+    void dispatchCharFilterWarm();
     void refreshSidebarLists();
     void refreshSettings();
     void applyApiStatus(const ApiStatusDto &st);
@@ -431,11 +441,13 @@ private:
     FontFamilyModel m_familyModel;
     QTimer m_statsTimer;
     QTimer m_searchDebounceTimer;
+    QTimer m_charDebounceTimer;
     QTimer m_updateProgressTimer;
     QTimer m_autoUpdateTimer;
     uint64_t m_charFilterGen = 0;
     bool m_windowVisible = true;
     bool m_rescanDuplicatesAfterScan = false;
+    bool m_appsProbing = false;
 
     bool m_scanning = false, m_busy = false;
     int m_totalFamilies = 0, m_filteredFamilies = 0, m_totalFaces = 0, m_activeFamilies = 0;
@@ -475,7 +487,7 @@ private:
     QVariantList m_installedPlugins, m_onlineAll, m_onlineFiltered, m_duplicateGroups;
 
     bool m_labelResyncBusy = false, m_checkingUpdate = false, m_updateAvailable = false;
-    bool m_canAutoInstall = false, m_updateDownloading = false, m_installAfterDownload = false, m_installLaunched = false;
+    bool m_canAutoInstall = false, m_updateDownloading = false, m_updateLaunching = false, m_installAfterDownload = false, m_installLaunched = false;
     QString m_latestVersion, m_updateUrl, m_updateNotes, m_updateSource, m_updateInstallKind, m_updateBlockedReason;
     QString m_updateSetupUrl, m_updateSetupName, m_updateSha256, m_updateDownloadedSha, m_updateDownloadedPath;
     QString m_updatePhase = QStringLiteral("idle"), m_updateError;

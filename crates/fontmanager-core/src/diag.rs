@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_BYTES: u64 = 1_000_000;
 
+static LOG_MU: Mutex<()> = Mutex::new(());
 static ACTIVE_NAMES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 static LIBRARY_POSTSCRIPT: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 
@@ -51,6 +52,7 @@ pub fn log(line: &str) {
     if cfg!(test) {
         return;
     }
+    let _guard = LOG_MU.lock().unwrap_or_else(|e| e.into_inner());
     let path = log_path();
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
@@ -169,20 +171,43 @@ pub fn activation(path: &str, active: bool, result: &Result<(), String>) {
         Ok(()) => log(&format!("{verb} ok      {path}")),
         Err(e) => log(&format!("{verb} FAILED  {path}: {e}")),
     }
-    let Ok(mut guard) = ACTIVE_NAMES.lock() else {
-        return;
-    };
-    let names_by_key = guard.get_or_insert_with(HashMap::new);
     if !active {
         if result.is_ok() {
-            names_by_key.retain(|_, p| p != path);
+            if let Ok(mut guard) = ACTIVE_NAMES.lock() {
+                if let Some(names_by_key) = guard.as_mut() {
+                    names_by_key.retain(|_, p| p != path);
+                }
+            }
         }
         return;
     }
     if result.is_err() {
         return;
     }
-    let names = face_names(Path::new(path));
+    // Prefer already-parsed in-memory face metadata instead of re-reading multi-MB font files under lock.
+    let norm_want = crate::activation::norm_path(path);
+    let cached_names: Vec<FaceNames> = crate::services::fonts::snapshot_faces_shared()
+        .iter()
+        .filter(|f| crate::activation::norm_path(&f.path) == norm_want)
+        .map(|f| FaceNames {
+            index: f.face_index,
+            family: f.family.clone(),
+            subfamily: f.style.clone(),
+            full: format!("{} {}", f.family, f.style).trim().to_string(),
+            postscript: f.postscript_name.clone().unwrap_or_default(),
+            typographic_family: String::new(),
+            typographic_subfamily: String::new(),
+        })
+        .collect();
+    let names = if !cached_names.is_empty() {
+        cached_names
+    } else {
+        face_names(Path::new(path))
+    };
+    let Ok(mut guard) = ACTIVE_NAMES.lock() else {
+        return;
+    };
+    let names_by_key = guard.get_or_insert_with(HashMap::new);
     for n in &names {
         let typographic = if n.typographic_family.is_empty() && n.typographic_subfamily.is_empty() {
             String::new()

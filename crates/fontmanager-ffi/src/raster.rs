@@ -286,10 +286,17 @@ pub fn rasterize_text(
             let q = ((gx - fx) * 4.0).round() * 0.25;
             let (bx, sub) = if q >= 1.0 { (fx as i32 + 1, 0.0) } else { (fx as i32, q) };
             let Some(img) = Render::new(sources).format(Format::Alpha).offset(Vector::new(sub, 0.0)).render(&mut scaler, gid) else { continue; };
+            if img.placement.width == 0 || img.placement.height == 0
+                || img.placement.width > 4096 || img.placement.height > 4096
+            {
+                continue;
+            }
             let (gw, gh) = (img.placement.width as i32, img.placement.height as i32);
-            if gw <= 0 || gh <= 0 { continue; }
-            let (gx0, gy_rel) = (bx + img.placement.left, gy.round() as i32 - img.placement.top);
-            min_y = min_y.min(gy_rel); max_y = max_y.max(gy_rel + gh); max_x = max_x.max(gx0 + gw + pad_x);
+            let gx0 = bx.saturating_add(img.placement.left).clamp(-32768, 32768);
+            let gy_rel = (gy.round() as i32).saturating_sub(img.placement.top).clamp(-32768, 32768);
+            min_y = min_y.min(gy_rel);
+            max_y = max_y.max(gy_rel.saturating_add(gh));
+            max_x = max_x.max(gx0.saturating_add(gw).saturating_add(pad_x));
             rendered.push((gx0, gy_rel, img));
         }
     });
@@ -311,10 +318,22 @@ pub fn rasterize_text(
 
     let (w_i, h_i, stride) = (width as i32, height as i32, (width as usize) * 4);
     for (gx0, gy_rel, img) in &rendered {
-        let (gw, gh, gy0) = (img.placement.width as i32, img.placement.height as i32, baseline_y + gy_rel);
-        let (r0, r1, c0, c1) = ((-gy0).max(0), (h_i - gy0).min(gh), (-gx0).max(0), (w_i - gx0).min(gw));
+        let (gw, gh) = (img.placement.width as i32, img.placement.height as i32);
+        let gy0 = baseline_y.saturating_add(*gy_rel);
+        let (r0, r1, c0, c1) = (
+            gy0.saturating_neg().max(0),
+            h_i.saturating_sub(gy0).min(gh),
+            gx0.saturating_neg().max(0),
+            w_i.saturating_sub(*gx0).min(gw),
+        );
         if r0 >= r1 || c0 >= c1 { continue; }
         let src = img.data.as_slice();
+        let expected_src = match img.content {
+            swash::scale::image::Content::Mask => (gw as usize).saturating_mul(gh as usize),
+            swash::scale::image::Content::Color => (gw as usize).saturating_mul(gh as usize).saturating_mul(4),
+            _ => continue,
+        };
+        if src.len() < expected_src { continue; }
         match img.content {
             swash::scale::image::Content::Mask => {
                 for row in r0..r1 {

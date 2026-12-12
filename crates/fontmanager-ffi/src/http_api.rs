@@ -46,20 +46,29 @@ impl RunningServer {
         if let Some(h) = self.join_handle.take() { let _ = h.join(); }
     }
 }
+impl Drop for RunningServer { fn drop(&mut self) { self.stop(); } }
 
 struct ApiState { store: Store, dirty_flag: Arc<AtomicBool>, cfg: Mutex<ApiCfg> }
-pub struct LocalHttpApi { state: Arc<ApiState>, server: Mutex<Option<RunningServer>> }
+pub struct LocalHttpApi { state: Arc<ApiState>, server: Mutex<Option<RunningServer>>, lifecycle: Mutex<()> }
 impl Drop for LocalHttpApi { fn drop(&mut self) { self.stop_server(); } }
 
 impl LocalHttpApi {
     pub fn new(store: Store, dirty_flag: Arc<AtomicBool>) -> Self {
-        let api = Self { state: Arc::new(ApiState { store, dirty_flag, cfg: Mutex::new(ApiCfg::default()) }), server: Mutex::new(None) };
+        let api = Self {
+            state: Arc::new(ApiState { store, dirty_flag, cfg: Mutex::new(ApiCfg::default()) }),
+            server: Mutex::new(None),
+            lifecycle: Mutex::new(()),
+        };
         api.apply_prefs();
         api
     }
     #[cfg(test)]
     pub fn new_offline(store: Store, dirty_flag: Arc<AtomicBool>) -> Self {
-        Self { state: Arc::new(ApiState { store, dirty_flag, cfg: Mutex::new(ApiCfg::default()) }), server: Mutex::new(None) }
+        Self {
+            state: Arc::new(ApiState { store, dirty_flag, cfg: Mutex::new(ApiCfg::default()) }),
+            server: Mutex::new(None),
+            lifecycle: Mutex::new(()),
+        }
     }
     pub fn status(&self) -> ApiStatus {
         let c = self.state.cfg.lock().map(|c| c.clone()).unwrap_or_default();
@@ -86,6 +95,7 @@ impl LocalHttpApi {
     pub fn reset_token(&self) -> Result<ApiStatus, String> { self.set_api_pref("apiToken", json!(random_hex())) }
 
     pub fn apply_prefs(&self) {
+        let _guard = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
         cleanup_stale_api_json();
         let prefs = self.state.store.0.lock().map(|s| s.prefs.clone()).unwrap_or(Value::Null);
         let enabled = prefs.get("apiEnabled").and_then(Value::as_bool).unwrap_or(false);
@@ -136,7 +146,21 @@ impl LocalHttpApi {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return; };
             rt.block_on(async move {
                 let Ok(listener) = tokio::net::TcpListener::from_std(std_listener) else { return; };
-                let _ = axum::serve(listener, build_router(state)).with_graceful_shutdown(async { let _ = rx.await; }).await;
+                use std::future::IntoFuture;
+                let (grace_tx, grace_rx) = oneshot::channel::<()>();
+                let mut srv = Box::pin(
+                    axum::serve(listener, build_router(state))
+                        .with_graceful_shutdown(async { let _ = grace_rx.await; })
+                        .into_future()
+                );
+                tokio::select! {
+                    _ = &mut srv => {}
+                    _ = rx => {
+                        let _ = grace_tx.send(());
+                        // Bound shutdown wait so stalled keep-alive sockets never freeze the Qt UI thread.
+                        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), srv).await;
+                    }
+                }
             });
         }).map_err(|e| format!("启动 API 线程失败：{e}"))?;
         if let Ok(mut srv) = self.server.lock() { *srv = Some(RunningServer { shutdown_tx: Some(tx), join_handle: Some(join) }); }
@@ -151,6 +175,21 @@ fn ensure_prefs_object(prefs: &mut Value) { if !prefs.is_object() { *prefs = Val
 pub fn normalize_port(v: Option<i64>) -> u16 { match v { Some(n) if (1024..=65535).contains(&n) => n as u16, _ => 0 } }
 
 fn random_hex() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "bcrypt")]
+        extern "system" {
+            fn BCryptGenRandom(h_alg: *mut std::ffi::c_void, pb_buf: *mut u8, cb_buf: u32, dw_flags: u32) -> i32;
+        }
+        const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+        let mut bytes = [0u8; 16];
+        let status = unsafe {
+            BCryptGenRandom(std::ptr::null_mut(), bytes.as_mut_ptr(), bytes.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
+        };
+        if status == 0 {
+            return bytes.iter().map(|b| format!("{b:02x}")).collect();
+        }
+    }
     use std::hash::{BuildHasher, Hash, Hasher};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     (0..2).map(|_| {
@@ -158,6 +197,20 @@ fn random_hex() -> String {
         services::now_ms().hash(&mut h); std::process::id().hash(&mut h); COUNTER.fetch_add(1, Ordering::Relaxed).hash(&mut h);
         format!("{:016x}", h.finish())
     }).collect()
+}
+
+fn write_file_atomic(path: &std::path::Path, content: &str) {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
+    if std::fs::write(&tmp, content).is_ok() {
+        if std::fs::rename(&tmp, path).is_err() {
+            let _ = std::fs::remove_file(path);
+            if std::fs::rename(&tmp, path).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    }
 }
 
 fn api_json_path() -> PathBuf { store::data_root().join("api.json") }
@@ -176,7 +229,7 @@ struct ApiDoc<'a> { port: u16, token: &'a str, base: String, version: &'a str, d
 fn write_api_json(port: u16, token: &str, dangerous: bool) {
     let doc = ApiDoc { port, token, base: format!("http://127.0.0.1:{port}/api/v1"), version: env!("CARGO_PKG_VERSION"), dangerous, started_at: services::now_ms(), pid: std::process::id() };
     let _ = std::fs::create_dir_all(store::data_root());
-    if let Ok(text) = serde_json::to_string_pretty(&doc) { let _ = std::fs::write(api_json_path(), text); }
+    if let Ok(text) = serde_json::to_string_pretty(&doc) { write_file_atomic(&api_json_path(), &text); }
 }
 
 fn sync_api_json_dangerous(dangerous: bool) {
@@ -184,7 +237,7 @@ fn sync_api_json_dangerous(dangerous: bool) {
     let Ok(mut doc) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).ok_or(()) else { return; };
     if doc.get("dangerous").and_then(Value::as_bool) != Some(dangerous) {
         doc["dangerous"] = Value::Bool(dangerous);
-        if let Ok(out) = serde_json::to_string_pretty(&doc) { let _ = std::fs::write(&path, out); }
+        if let Ok(out) = serde_json::to_string_pretty(&doc) { write_file_atomic(&path, &out); }
     }
 }
 
@@ -248,8 +301,12 @@ pub(crate) fn extract_bearer(headers: &HeaderMap) -> Option<String> {
 }
 
 async fn auth_middleware(State(state): State<Arc<ApiState>>, req: Request, next: Next) -> Response {
-    if let Some(host) = req.headers().get(axum::http::header::HOST).and_then(|v| v.to_str().ok()) {
-        if !is_loopback_host(host) { return err_resp(StatusCode::FORBIDDEN, "只允许回环地址 (127.0.0.1 / localhost) 访问"); }
+    match req.headers().get(axum::http::header::HOST) {
+        Some(h) => match h.to_str() {
+            Ok(host) if is_loopback_host(host) => {}
+            _ => return err_resp(StatusCode::FORBIDDEN, "只允许回环地址 (127.0.0.1 / localhost) 访问"),
+        },
+        None => return err_resp(StatusCode::FORBIDDEN, "缺少 Host 请求头"),
     }
     let expected = state.cfg.lock().map(|c| c.token.clone()).unwrap_or_default();
     let provided = extract_bearer(req.headers()).unwrap_or_default();
@@ -261,6 +318,48 @@ async fn auth_middleware(State(state): State<Arc<ApiState>>, req: Request, next:
 
 fn err_resp(status: StatusCode, msg: impl Into<String>) -> Response { (status, Json(json!({ "ok": false, "error": msg.into() }))).into_response() }
 fn mark_dirty(state: &ApiState) { state.dirty_flag.store(true, Ordering::Release); }
+
+pub(crate) fn extract_client_id(headers: &HeaderMap) -> String {
+    headers
+        .get("x-zfm-client")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "api".to_string())
+}
+
+pub(crate) fn client_allowed(client: &str, allow: &[String]) -> bool {
+    let clean = client.trim().to_ascii_lowercase();
+    if clean.is_empty() { return false; }
+    let prefix = clean.split_once(':').map(|(p, _)| p);
+    allow.iter().any(|entry| {
+        let e = entry.trim().to_ascii_lowercase();
+        e == clean || prefix.is_some_and(|p| e == p)
+    })
+}
+
+fn require_dangerous(state: &ApiState, headers: &HeaderMap, action: &str) -> Result<(), Response> {
+    let dangerous = state.cfg.lock().map(|c| c.dangerous).unwrap_or(false);
+    if !dangerous {
+        return Err(err_resp(
+            StatusCode::FORBIDDEN,
+            format!("「{action}」属于高风险操作，请先在设置页 → 本地 API 中开启「允许危险操作」"),
+        ));
+    }
+    let client = extract_client_id(headers);
+    let allow: Vec<String> = state.store.0.lock().ok()
+        .and_then(|st| st.prefs.get("apiDangerousAllow").and_then(Value::as_array).cloned())
+        .map(|arr| arr.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    if !client_allowed(&client, &allow) {
+        return Err(err_resp(
+            StatusCode::FORBIDDEN,
+            format!("客户端「{client}」未被授权执行「{action}」，请在设置页 → 本地 API 的「允许谁做重大操作」中勾选或添加 {client}"),
+        ));
+    }
+    Ok(())
+}
+
 async fn run_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string()).and_then(|r| r)
 }
@@ -269,7 +368,22 @@ fn lib_dir_of(state: &ApiState) -> PathBuf {
 }
 fn apply_report_resp(state: &ApiState, res: Result<snapshot::ApplyReport, String>) -> Response {
     match res {
-        Ok(r) => { mark_dirty(state); Json(json!({ "ok": true, "name": r.snapshot, "activated": r.activated, "deactivated": r.deactivated, "missing": r.missing })).into_response() }
+        Ok(r) => {
+            mark_dirty(state);
+            Json(json!({
+                "ok": true,
+                "name": r.snapshot,
+                "activated": r.activated,
+                "deactivated": r.deactivated,
+                "missing": r.missing,
+                "report": {
+                    "snapshot": r.snapshot,
+                    "activated": r.activated,
+                    "deactivated": r.deactivated,
+                    "missing": r.missing,
+                }
+            })).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
@@ -277,8 +391,20 @@ fn apply_report_resp(state: &ApiState, res: Result<snapshot::ApplyReport, String
 // ───────────────────────────── Endpoints ─────────────────────────────
 
 async fn health(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let dangerous = state.cfg.lock().map(|c| c.dangerous).unwrap_or(false);
-    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "apiVersion": API_VERSION, "engine": "qt6-rust", "pid": std::process::id(), "dangerous": dangerous }))
+    let (dangerous, port) = state.cfg.lock().map(|c| (c.dangerous, c.port)).unwrap_or((false, 0));
+    let faces = fonts::face_count();
+    let families = fonts::family_count();
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "apiVersion": API_VERSION,
+        "engine": "qt6-rust",
+        "pid": std::process::id(),
+        "port": port,
+        "faces": faces,
+        "families": families,
+        "dangerous": dangerous
+    }))
 }
 
 async fn list_routes() -> impl IntoResponse {
@@ -452,32 +578,38 @@ async fn list_fonts(State(state): State<Arc<ApiState>>, Query(p): Query<FontQuer
     let lic_f = p.license.as_deref().unwrap_or("").trim().to_ascii_lowercase();
     let cpy_ov = state.store.0.lock().map(|st| pref_str_map(&st.prefs, "copyrightStatus")).unwrap_or_default();
 
-    let matched: Vec<_> = fonts::snapshot_faces().into_iter().filter_map(|mut f| {
+    let faces_arc = fonts::snapshot_faces_shared();
+    let matched: Vec<FontFace> = faces_arc.iter().filter_map(|f| {
         if !p.active.is_none_or(|a| f.active == a) { return None; }
         if !fam_f.is_empty() && !f.family.eq_ignore_ascii_case(fam_f) { return None; }
-        let (eff, _, _) = effective_family_copyright(&f, &cpy_ov);
+        let (eff, _, _) = effective_family_copyright(f, &cpy_ov);
         if !lic_f.is_empty() && !license_matches(&eff, &lic_f) { return None; }
         if !q.is_empty()
             && !f.family.to_lowercase().contains(&q)
             && !f.style.to_lowercase().contains(&q)
+            && !f.path.to_lowercase().contains(&q)
             && !f.postscript_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
             && !f.localized_names.iter().any(|n| n.name.to_lowercase().contains(&q))
         {
             return None;
         }
-        f.copyright_class = Some(eff);
-        Some(f)
+        let mut cloned = f.clone();
+        cloned.copyright_class = Some(eff);
+        Some(cloned)
     }).collect();
     let total = matched.len();
-    let items: Vec<_> = matched.into_iter().skip(p.offset.unwrap_or(0).min(total)).take(p.limit.unwrap_or(500).min(5000)).collect();
-    Json(json!({ "ok": true, "total": total, "faces": items, "items": items }))
+    let offset = p.offset.unwrap_or(0).min(total);
+    let limit = p.limit.unwrap_or(500).min(5000);
+    let items: Vec<_> = matched.into_iter().skip(offset).take(limit).collect();
+    Json(json!({ "ok": true, "total": total, "offset": offset, "limit": limit, "faces": items }))
 }
 
 async fn list_families(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let cur = services::curation::get(&state.store).ok();
     let favs: HashSet<String> = cur.as_ref().map(|c| c.favorites.iter().cloned().collect()).unwrap_or_default();
     let mut by_fam: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    for f in &fonts::snapshot_faces() { let e = by_fam.entry(f.family.clone()).or_insert((0, 0)); e.0 += 1; if f.active { e.1 += 1; } }
+    let faces_arc = fonts::snapshot_faces_shared();
+    for f in faces_arc.iter() { let e = by_fam.entry(f.family.clone()).or_insert((0, 0)); e.0 += 1; if f.active { e.1 += 1; } }
     let names: Vec<String> = by_fam.keys().cloned().collect();
     let items: Vec<Value> = by_fam.into_iter().map(|(name, (total, active))| json!({
         "family": name, "faceCount": total, "activeCount": active, "active": active > 0, "favorite": favs.contains(&name),
@@ -521,13 +653,15 @@ async fn audit_fonts(State(state): State<Arc<ApiState>>, Query(p): Query<AuditQu
     }
     for v in fam_cols.values_mut() { v.sort(); }
 
-    let mut grouped: BTreeMap<String, Vec<FontFace>> = BTreeMap::new();
-    for face in fonts::snapshot_faces() {
-        grouped.entry(face.family.clone()).or_default().push(face);
+    let faces_arc = fonts::snapshot_faces_shared();
+    let mut grouped: BTreeMap<&str, Vec<&FontFace>> = BTreeMap::new();
+    for face in faces_arc.iter() {
+        grouped.entry(face.family.as_str()).or_default().push(face);
     }
 
     let mut rows: Vec<Value> = Vec::new();
-    for (family, faces) in grouped {
+    for (family_ref, faces) in grouped {
+        let family = family_ref.to_string();
         let primary = faces
             .iter()
             .find(|f| f.style.eq_ignore_ascii_case("regular") || f.weight == 400)
@@ -619,9 +753,24 @@ async fn audit_fonts(State(state): State<Arc<ApiState>>, Query(p): Query<AuditQu
     Json(body)
 }
 
-async fn font_detail(State(state): State<Arc<ApiState>>, AxPath(family): AxPath<String>) -> Response {
-    let faces: Vec<_> = fonts::snapshot_faces().into_iter().filter(|f| f.family == family).collect();
-    if faces.is_empty() { return err_resp(StatusCode::NOT_FOUND, format!("找不到字族：{family}")); }
+fn canonicalize_family(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() { return String::new(); }
+    let faces = fonts::snapshot_faces_shared();
+    if let Some(exact) = faces.iter().find(|f| f.family == trimmed) {
+        return exact.family.clone();
+    }
+    if let Some(ci) = faces.iter().find(|f| f.family.eq_ignore_ascii_case(trimmed)) {
+        return ci.family.clone();
+    }
+    trimmed.to_string()
+}
+
+async fn font_detail(State(state): State<Arc<ApiState>>, AxPath(raw_family): AxPath<String>) -> Response {
+    let family = canonicalize_family(&raw_family);
+    let faces_arc = fonts::snapshot_faces_shared();
+    let faces: Vec<FontFace> = faces_arc.iter().filter(|f| f.family == family).cloned().collect();
+    if faces.is_empty() { return err_resp(StatusCode::NOT_FOUND, format!("找不到字族：{raw_family}")); }
     let primary = faces.iter().find(|f| f.style.eq_ignore_ascii_case("regular") || f.weight == 400).unwrap_or(&faces[0]);
     let (curation, copyright_info) = {
         let st = state.store.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -657,15 +806,23 @@ async fn font_detail(State(state): State<Arc<ApiState>>, AxPath(family): AxPath<
     Json(json!({ "ok": true, "family": family, "faces": faces, "curation": curation, "copyright": copyright_info })).into_response()
 }
 
-async fn activate_fonts(State(s): State<Arc<ApiState>>, Json(b): Json<ToggleReq>) -> Response { toggle_fonts_impl(s, b, true).await }
-async fn deactivate_fonts(State(s): State<Arc<ApiState>>, Json(b): Json<ToggleReq>) -> Response { toggle_fonts_impl(s, b, false).await }
+async fn activate_fonts(State(s): State<Arc<ApiState>>, headers: HeaderMap, Json(b): Json<ToggleReq>) -> Response {
+    if let Err(r) = require_dangerous(&s, &headers, "启用字体") { return r; }
+    toggle_fonts_impl(s, b, true).await
+}
+async fn deactivate_fonts(State(s): State<Arc<ApiState>>, headers: HeaderMap, Json(b): Json<ToggleReq>) -> Response {
+    if let Err(r) = require_dangerous(&s, &headers, "停用字体") { return r; }
+    toggle_fonts_impl(s, b, false).await
+}
 
 async fn toggle_fonts_impl(state: Arc<ApiState>, body: ToggleReq, active: bool) -> Response {
-    let (fam_set, id_set): (HashSet<_>, HashSet<_>) = (body.families.into_iter().collect(), body.ids.into_iter().collect());
+    let fam_lower: HashSet<String> = body.families.into_iter().map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+    let id_set: HashSet<String> = body.ids.into_iter().collect();
     let mut seen = HashSet::new();
-    let paths: Vec<String> = fonts::snapshot_faces().into_iter()
-        .filter(|f| (id_set.contains(&f.id) || fam_set.contains(&f.family)) && seen.insert(f.path.clone()))
-        .map(|f| f.path).collect();
+    let faces_arc = fonts::snapshot_faces_shared();
+    let paths: Vec<String> = faces_arc.iter()
+        .filter(|f| (id_set.contains(&f.id) || fam_lower.contains(&f.family.to_ascii_lowercase())) && seen.insert(f.path.clone()))
+        .map(|f| f.path.clone()).collect();
     if paths.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "未匹配到任何字体文件"); }
     let store = state.store.clone();
     match run_blocking(move || fonts::set_paths_active(&store, &paths, active)).await {
@@ -674,9 +831,14 @@ async fn toggle_fonts_impl(state: Arc<ApiState>, body: ToggleReq, active: bool) 
     }
 }
 
-async fn scan_fonts(State(state): State<Arc<ApiState>>) -> Response { mark_dirty(&state); Json(json!({ "ok": true, "scheduled": true })).into_response() }
+async fn scan_fonts(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "重新扫描字库") { return r; }
+    mark_dirty(&state);
+    Json(json!({ "ok": true, "scheduled": true })).into_response()
+}
 
-async fn apply_font(Json(b): Json<ApplyFontReq>) -> Response {
+async fn apply_font(State(state): State<Arc<ApiState>>, headers: HeaderMap, Json(b): Json<ApplyFontReq>) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "套用字体到设计软件") { return r; }
     let target = match adobe::Target::parse(&b.app) { Ok(t) => t, Err(e) => return err_resp(StatusCode::BAD_REQUEST, e) };
     let label = if b.style.trim().is_empty() { b.family.clone() } else { format!("{} {}", b.family, b.style) };
     match run_blocking(move || adobe::apply(target, &b.postscript_name, &label, &b.family, &[])).await {
@@ -700,15 +862,19 @@ async fn library_info(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     Json(json!({ "ok": true, "libraryDir": lib_dir, "dataRoot": store::data_root().to_string_lossy().into_owned(), "extraDirs": extra_dirs, "faceCount": fonts::face_count() }))
 }
 
-async fn library_dedupe(State(state): State<Arc<ApiState>>, body: Option<Json<DedupeReq>>) -> Response {
+async fn library_dedupe(State(state): State<Arc<ApiState>>, headers: HeaderMap, body: Option<Json<DedupeReq>>) -> Response {
     let (dry, lib) = (body.map(|b| b.dry_run).unwrap_or(true), lib_dir_of(&state));
+    if !dry {
+        if let Err(r) = require_dangerous(&state, &headers, "系统字体去重归置") { return r; }
+    }
     match tokio::task::spawn_blocking(move || scanner::dedupe_library(&lib, dry)).await.ok() {
         Some(rep) => { if !dry && rep.moved > 0 { mark_dirty(&state); } Json(json!({ "ok": true, "report": rep })).into_response() }
         None => err_resp(StatusCode::INTERNAL_SERVER_ERROR, "去重任务执行中断"),
     }
 }
 
-async fn library_restore_deduped(State(state): State<Arc<ApiState>>) -> Response {
+async fn library_restore_deduped(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "还原已归置重复字体") { return r; }
     let lib = lib_dir_of(&state);
     match tokio::task::spawn_blocking(move || scanner::restore_deduped(&lib)).await.ok() {
         Some(rep) => { if rep.moved > 0 { mark_dirty(&state); } Json(json!({ "ok": true, "report": rep })).into_response() }
@@ -745,32 +911,50 @@ async fn get_curation(State(state): State<Arc<ApiState>>) -> Response {
 }
 
 async fn set_rating(State(s): State<Arc<ApiState>>, Json(b): Json<RatingReq>) -> Response {
-    match services::curation::set_rating(&s.store, &b.family, b.stars) {
-        Ok(stars) => { mark_dirty(&s); Json(json!({ "ok": true, "family": b.family, "stars": stars })).into_response() }
+    if b.stars > 5 { return err_resp(StatusCode::BAD_REQUEST, "stars 必须在 0..5"); }
+    let fam = canonicalize_family(&b.family);
+    match services::curation::set_rating(&s.store, &fam, b.stars) {
+        Ok(stars) => { mark_dirty(&s); Json(json!({ "ok": true, "family": fam, "stars": stars })).into_response() }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
 async fn set_favorite(State(s): State<Arc<ApiState>>, Json(b): Json<FavReq>) -> Response {
-    match services::curation::set_favorite(&s.store, &b.family, b.favorite) {
-        Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "family": b.family, "favorite": b.favorite })).into_response() }
+    let fam = canonicalize_family(&b.family);
+    match services::curation::set_favorite(&s.store, &fam, b.favorite) {
+        Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "family": fam, "favorite": b.favorite })).into_response() }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
 async fn set_tags(State(s): State<Arc<ApiState>>, Json(b): Json<TagsReq>) -> Response {
-    match services::curation::set_tags(&s.store, &b.family, &b.tags) {
-        Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "family": b.family, "tags": b.tags })).into_response() }
+    let fam = canonicalize_family(&b.family);
+    let mut clean_tags = Vec::new();
+    for raw in &b.tags {
+        let t = raw.trim();
+        if t.is_empty() { continue; }
+        match store::validate_tag_name(t) {
+            Ok(v) => { if !clean_tags.contains(&v) { clean_tags.push(v); } }
+            Err(e) => return err_resp(StatusCode::BAD_REQUEST, format!("标签「{t}」无效：{e}")),
+        }
+    }
+    match services::curation::set_tags(&s.store, &fam, &clean_tags) {
+        Ok(()) => {
+            if let Ok(mut st) = s.store.0.lock() { store::normalize_tags(&mut st); let _ = store::save(&st); }
+            mark_dirty(&s);
+            Json(json!({ "ok": true, "family": fam, "tags": clean_tags })).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
 async fn set_note(State(s): State<Arc<ApiState>>, Json(b): Json<NoteReq>) -> Response {
-    match services::curation::set_note(&s.store, &b.family, &b.note) {
-        Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "family": b.family, "note": b.note })).into_response() }
+    let fam = canonicalize_family(&b.family);
+    match services::curation::set_note(&s.store, &fam, &b.note) {
+        Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "family": fam, "note": b.note })).into_response() }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
 
 async fn set_copyright(State(s): State<Arc<ApiState>>, Json(b): Json<CopyrightReq>) -> Response {
-    let fam = b.family.trim().to_string();
+    let fam = canonicalize_family(&b.family);
     if fam.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "family 不能为空"); }
     let norm = match validate_copyright_status_strict(&b.status) { Ok(v) => v, Err(e) => return err_resp(StatusCode::BAD_REQUEST, e) };
     let expiry_opt = match validate_expiry_opt(b.expiry.as_deref()) { Ok(v) => v, Err(e) => return err_resp(StatusCode::BAD_REQUEST, e) };
@@ -847,7 +1031,8 @@ async fn set_collection_api(State(s): State<Arc<ApiState>>, Json(b): Json<Collec
     }
 }
 
-async fn delete_collection_api(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+async fn delete_collection_api(State(s): State<Arc<ApiState>>, headers: HeaderMap, AxPath(name): AxPath<String>) -> Response {
+    if let Err(r) = require_dangerous(&s, &headers, "删除分组") { return r; }
     match services::curation::delete_collection(&s.store, name.trim()) {
         Ok(()) => { mark_dirty(&s); Json(json!({ "ok": true, "name": name.trim() })).into_response() }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
@@ -898,7 +1083,8 @@ async fn update_tag(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>
     }
 }
 
-async fn delete_tag(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+async fn delete_tag(State(s): State<Arc<ApiState>>, headers: HeaderMap, AxPath(name): AxPath<String>) -> Response {
+    if let Err(r) = require_dangerous(&s, &headers, "删除标签") { return r; }
     let clean = name.trim().to_string();
     if clean.is_empty() { return err_resp(StatusCode::BAD_REQUEST, "标签名不能为空"); }
     let res = (|| -> Result<usize, String> {
@@ -939,7 +1125,8 @@ async fn create_tag_group(State(s): State<Arc<ApiState>>, Json(b): Json<CreateTa
     }
 }
 
-async fn delete_tag_group(State(s): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+async fn delete_tag_group(State(s): State<Arc<ApiState>>, headers: HeaderMap, AxPath(name): AxPath<String>) -> Response {
+    if let Err(r) = require_dangerous(&s, &headers, "删除标签分组") { return r; }
     let clean = name.trim().to_string();
     let res = (|| -> Result<usize, String> {
         let mut st = s.store.0.lock().map_err(|e| e.to_string())?;
@@ -1031,7 +1218,10 @@ async fn batch_curate(State(s): State<Arc<ApiState>>, Json(b): Json<BatchCurateR
         validated_tag_meta.push((tag, color, group));
     }
 
-    let known_families: HashSet<String> = fonts::snapshot_faces().into_iter().map(|f| f.family).collect();
+    let faces_arc = fonts::snapshot_faces_shared();
+    let known_ci: HashMap<String, String> = faces_arc.iter()
+        .map(|f| (f.family.to_ascii_lowercase(), f.family.clone()))
+        .collect();
     let dry_run = b.dry_run;
     let store = s.store.clone();
 
@@ -1049,11 +1239,14 @@ async fn batch_curate(State(s): State<Arc<ApiState>>, Json(b): Json<BatchCurateR
         let mut st = store.0.lock().map_err(|e| e.to_string())?;
         let library = scanner::effective_managed_dir(st.active_library_dir());
 
-        for (fam, cpy, exp, tags, tags_mode, cols, cols_mode, note, rating, favorite) in validated_items {
-            if !known_families.is_empty() && !known_families.contains(&fam) {
-                skipped_unknown.push(fam);
-                continue;
-            }
+        for (raw_fam, cpy, exp, tags, tags_mode, cols, cols_mode, note, rating, favorite) in validated_items {
+            let fam = match known_ci.get(&raw_fam.to_ascii_lowercase()) {
+                Some(canon) => canon.clone(),
+                None => {
+                    skipped_unknown.push(raw_fam);
+                    continue;
+                }
+            };
             let mut touched = false;
             if let Some(norm) = cpy {
                 copyright_updated += 1;
@@ -1219,7 +1412,8 @@ async fn list_collections(State(state): State<Arc<ApiState>>) -> impl IntoRespon
     let items: Vec<Value> = state.store.0.lock().map(|st| st.collections.iter().map(|(n, f)| json!({ "name": n, "families": f, "count": f.len() })).collect()).unwrap_or_default();
     Json(json!({ "ok": true, "items": items }))
 }
-async fn apply_collection(State(state): State<Arc<ApiState>>, AxPath(name): AxPath<String>, body: Option<Json<ApplyModeReq>>) -> Response {
+async fn apply_collection(State(state): State<Arc<ApiState>>, headers: HeaderMap, AxPath(name): AxPath<String>, body: Option<Json<ApplyModeReq>>) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "应用分组激活状态") { return r; }
     let mode = if body.map(|b| b.merge).unwrap_or(false) { snapshot::ApplyMode::Merge } else { snapshot::ApplyMode::Switch };
     let store = state.store.clone();
     apply_report_resp(&state, run_blocking(move || snapshot::apply_collection(&store, &name, mode)).await)
@@ -1244,7 +1438,8 @@ async fn create_snapshot(State(state): State<Arc<ApiState>>, Json(body): Json<Cr
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
-async fn delete_snapshot(State(state): State<Arc<ApiState>>, AxPath(name): AxPath<String>) -> Response {
+async fn delete_snapshot(State(state): State<Arc<ApiState>>, headers: HeaderMap, AxPath(name): AxPath<String>) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "删除快照") { return r; }
     let store = state.store.clone();
     let target = name.trim().to_string();
     let target_clone = target.clone();
@@ -1253,7 +1448,8 @@ async fn delete_snapshot(State(state): State<Arc<ApiState>>, AxPath(name): AxPat
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
-async fn apply_snapshot(State(state): State<Arc<ApiState>>, AxPath(name): AxPath<String>, body: Option<Json<ApplyModeReq>>) -> Response {
+async fn apply_snapshot(State(state): State<Arc<ApiState>>, headers: HeaderMap, AxPath(name): AxPath<String>, body: Option<Json<ApplyModeReq>>) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "应用快照") { return r; }
     let mode = if body.map(|b| b.merge).unwrap_or(false) { snapshot::ApplyMode::Merge } else { snapshot::ApplyMode::Switch };
     let store = state.store.clone();
     apply_report_resp(&state, run_blocking(move || snapshot::apply_with(&store, &name, mode)).await)
@@ -1262,7 +1458,8 @@ async fn apply_snapshot(State(state): State<Arc<ApiState>>, AxPath(name): AxPath
 async fn list_trash() -> impl IntoResponse {
     Json(json!({ "ok": true, "items": tokio::task::spawn_blocking(installer::list_trash).await.unwrap_or_default() }))
 }
-async fn restore_trash(State(state): State<Arc<ApiState>>, Json(body): Json<RestoreTrashReq>) -> Response {
+async fn restore_trash(State(state): State<Arc<ApiState>>, headers: HeaderMap, Json(body): Json<RestoreTrashReq>) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "还原回收站字体") { return r; }
     let id = body.id;
     match run_blocking(move || installer::restore(&id)).await {
         Ok(outcome) => {
@@ -1274,10 +1471,8 @@ async fn restore_trash(State(state): State<Arc<ApiState>>, Json(body): Json<Rest
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }
-async fn empty_trash(State(state): State<Arc<ApiState>>) -> Response {
-    if !state.cfg.lock().map(|c| c.dangerous).unwrap_or(false) {
-        return err_resp(StatusCode::FORBIDDEN, "清空回收站属于危险操作，请先在设置页开启「允许危险写操作」");
-    }
+async fn empty_trash(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "清空回收站") { return r; }
     match run_blocking(installer::empty_trash).await {
         Ok(()) => { mark_dirty(&state); Json(json!({ "ok": true })).into_response() }
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -1304,5 +1499,30 @@ mod tests {
     fn random_hex_generates_distinct_32_char_tokens() {
         let (a, b) = (random_hex(), random_hex());
         assert_eq!(a.len(), 32); assert_eq!(b.len(), 32); assert_ne!(a, b);
+    }
+
+    #[test]
+    fn client_allowed_matches_exact_and_category_prefix_only() {
+        let allow_cat = vec!["mcp".to_string()];
+        assert!(client_allowed("mcp", &allow_cat));
+        assert!(client_allowed("mcp:claude", &allow_cat));
+        assert!(client_allowed("MCP:Cursor", &allow_cat));
+        assert!(!client_allowed("mcp2:claude", &allow_cat));
+        assert!(!client_allowed("api:script", &allow_cat));
+        assert!(!client_allowed("", &allow_cat));
+
+        let allow_exact = vec!["mcp:claude".to_string()];
+        assert!(client_allowed("mcp:claude", &allow_exact));
+        assert!(!client_allowed("mcp:codex", &allow_exact));
+        assert!(!client_allowed("mcp", &allow_exact));
+        assert!(!client_allowed("mcp:cl", &allow_exact));
+    }
+
+    #[test]
+    fn extract_client_id_defaults_and_normalizes() {
+        let mut hdrs = HeaderMap::new();
+        assert_eq!(extract_client_id(&hdrs), "api");
+        hdrs.insert("x-zfm-client", axum::http::HeaderValue::from_static("  MCP:Claude  "));
+        assert_eq!(extract_client_id(&hdrs), "mcp:claude");
     }
 }

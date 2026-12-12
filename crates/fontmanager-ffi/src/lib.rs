@@ -363,6 +363,7 @@ pub mod ffi {
         fn app_version() -> String;
         fn scan_library_sync(core: &FontManagerCore) -> Result<u32>;
         fn set_filter(core: &FontManagerCore, query: &FilterQueryDto) -> u32;
+        fn index_generation(core: &FontManagerCore) -> u64;
         fn filtered_family_count(core: &FontManagerCore) -> u32;
         fn find_filtered_family_row(core: &FontManagerCore, family_name: &str) -> i32;
         fn filtered_family_names(core: &FontManagerCore) -> Vec<String>;
@@ -507,6 +508,7 @@ pub mod ffi {
         fn poll_watcher_dirty(core: &FontManagerCore) -> bool;
         fn check_for_update(force: bool) -> Result<UpdateInfoDto>;
         fn get_update_progress() -> UpdateProgressDto;
+        fn cancel_update_download();
         fn download_update_setup(
             url: &str,
             name: &str,
@@ -679,6 +681,7 @@ fn create_core() -> Box<FontManagerCore> { Box::new(FontManagerCore::new()) }
 fn app_version() -> String { env!("CARGO_PKG_VERSION").to_string() }
 fn check_for_update(force: bool) -> Result<ffi::UpdateInfoDto, String> { FontManagerCore::check_for_update(force) }
 fn get_update_progress() -> ffi::UpdateProgressDto { FontManagerCore::get_update_progress() }
+fn cancel_update_download() { fontmanager_core::update::cancel_download(); }
 fn download_update_setup(url: &str, name: &str, sha256: &str, asset_id: u64) -> Result<String, String> {
     FontManagerCore::download_update_setup(url, name, sha256, asset_id)
 }
@@ -717,6 +720,7 @@ macro_rules! fwd_core {
 fwd_core! {
     scan_library_sync() -> Result<u32, String>;
     set_filter(query: &ffi::FilterQueryDto) -> u32;
+    index_generation() -> u64;
     filtered_family_count() -> u32;
     find_filtered_family_row(family_name: &str) -> i32;
     filtered_family_names() -> Vec<String>;

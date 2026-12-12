@@ -23,9 +23,9 @@ Rectangle {
         var cApp = Theme.t("settings.appearance", "外观")
         var cPerf = Theme.t("qt.pal.catPerf", "性能")
         return [
-            { cmdId: "view:grid", title: Theme.t("palette.viewGrid", "以网格视图显示"), hint: "1", category: cView },
-            { cmdId: "view:list", title: Theme.t("palette.viewList", "以列表视图显示"), hint: "2", category: cView },
-            { cmdId: "view:specimen", title: Theme.t("palette.viewSpecimen", "以样张视图显示"), hint: "3", category: cView },
+            { cmdId: "view:grid", title: Theme.t("palette.viewGrid", "以网格视图显示"), hint: "", category: cView },
+            { cmdId: "view:list", title: Theme.t("palette.viewList", "以列表视图显示"), hint: "", category: cView },
+            { cmdId: "view:specimen", title: Theme.t("palette.viewSpecimen", "以样张视图显示"), hint: "", category: cView },
             { cmdId: "nav:all", title: Theme.t("palette.goLibrary", "前往字体库"), hint: "", category: cNav },
             { cmdId: "nav:active", title: Theme.t("palette.goActivated", "转到已启用"), hint: "", category: cNav },
             { cmdId: "nav:favorites", title: Theme.t("palette.goFavorites", "前往收藏"), hint: "", category: cNav },
@@ -34,7 +34,7 @@ Rectangle {
             { cmdId: "nav:trash", title: Theme.t("palette.goTrash", "前往回收站"), hint: "", category: cNav },
             { cmdId: "open:compare", title: Theme.t("qt.sc.compare", "打开多字族并排对比"), hint: "Ctrl+Shift+C", category: cTools },
             { cmdId: "open:duplicates", title: Theme.t("qt.dup.title", "字体重复检测与清理"), hint: "Ctrl+Shift+D", category: cTools },
-            { cmdId: "open:quickbar", title: Theme.t("qt.sc.quickbar", "打开速览选字浮窗 (QuickBar)"), hint: "Alt+`", category: cTools },
+            { cmdId: "open:quickbar", title: Theme.t("qt.sc.quickbar", "打开速览选字浮窗 (QuickBar)"), hint: Backend.quickbarHotkey, category: cTools },
             { cmdId: "open:settings", title: Theme.t("palette.settings", "打开设置"), hint: "Ctrl+,", category: cSet },
             { cmdId: "open:shortcuts", title: Theme.t("palette.shortcuts", "键盘快捷键"), hint: "F1", category: cTools },
             { cmdId: "action:rescan", title: Theme.t("palette.rescan", "重新扫描字体文件夹"), hint: "F5", category: cLib },
@@ -53,7 +53,7 @@ Rectangle {
                 out.push({ cmdId: it.cmdId, title: it.title, hint: it.hint, category: it.category, arg: "" })
         }
         if (q.length >= 1) {
-            var names = Backend.familyModel.allFilteredNames(), added = 0
+            var names = Backend.filteredFamilyNames(), added = 0
             for (var j = 0; j < names.length && added < 10; ++j)
                 if (names[j].toLowerCase().indexOf(q) >= 0) { out.push({ cmdId: "family:open", title: names[j], hint: "", category: Theme.t("search.kind.family", "字体"), arg: names[j] }); added += 1 }
         }

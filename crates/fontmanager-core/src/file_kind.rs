@@ -93,9 +93,12 @@ fn detect_zip(path: &Path) -> &'static str {
     let Ok(mut archive) = zip::ZipArchive::new(file) else {
         return KIND_UNKNOWN;
     };
-    if let Ok(mut entry) = archive.by_name(MANIFEST) {
+    if let Ok(entry) = archive.by_name(MANIFEST) {
+        const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
         let mut buf = String::new();
-        if entry.read_to_string(&mut buf).is_ok() {
+        if entry.take(MAX_MANIFEST_BYTES + 1).read_to_string(&mut buf).is_ok()
+            && (buf.len() as u64) <= MAX_MANIFEST_BYTES
+        {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(&buf) {
                 if detect_json(&value) == KIND_PACK {
                     return KIND_PACK;

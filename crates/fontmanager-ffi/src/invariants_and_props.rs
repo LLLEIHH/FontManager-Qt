@@ -1029,13 +1029,38 @@ fn inv_01_lock_order_no_abba_deadlock() {
     t3.join().unwrap();
 }
 
-/// I-15: Static QML i18n completeness contract — every static `Theme.t("key", ...)`
-/// (or internal `t("key", ...)` inside `Theme.qml`) referenced by any `.qml` file under
-/// `qt-ui/qml/` MUST exist and be non-empty across ALL 9 shipped locale bundles.
+/// I-15: Static QML + C++ i18n completeness and placeholder parity contract:
+/// 1. Every static `Theme.t("key", ...)` (and `Theme.qml` internal `t("key", ...)`) in `qt-ui/qml/*.qml`
+///    MUST exist and be non-empty across ALL 9 shipped locale bundles.
+/// 2. Every static `Theme.tp("baseKey", ...)` MUST have `_other` in all 9 locales, `_one` in
+///    `en/de/es/fr/pt-BR/ru`, and `_few`/`_many` in `ru`.
+/// 3. Every `QStringLiteral("qt.*")` key in `qt-ui/cpp/*.cpp` MUST exist and be non-empty across all 9 locales.
+/// 4. Every `qt.*` key MUST preserve identical `{placeholder}` variable sets across all 9 locales.
 #[test]
 fn inv_15_qml_i18n_keys_exist_in_all_locales() {
+    fn extract_placeholders(s: &str) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let bytes = s.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'{' {
+                if let Some(end) = s[i + 1..].find('}') {
+                    let name = &s[i + 1..i + 1 + end];
+                    if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                        out.insert(name.to_string());
+                    }
+                    i += end + 2;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let qml_dir = manifest_dir.join("../../qt-ui/qml");
+    let cpp_dir = manifest_dir.join("../../qt-ui/cpp");
     let locales_dir = manifest_dir.join("locales");
 
     let locale_codes = ["zh-CN", "zh-TW", "en", "ja", "de", "es", "fr", "pt-BR", "ru"];
@@ -1050,6 +1075,7 @@ fn inv_15_qml_i18n_keys_exist_in_all_locales() {
     }
 
     let mut referenced: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    let mut plural_bases: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for entry in fs::read_dir(&qml_dir).unwrap().filter_map(|e| e.ok()) {
         let p = entry.path();
         if p.extension().and_then(|s| s.to_str()) != Some("qml") {
@@ -1077,12 +1103,51 @@ fn inv_15_qml_i18n_keys_exist_in_all_locales() {
                 }
             }
         }
+        let mut rest = src.as_str();
+        while let Some(pos) = rest.find("Theme.tp(\"") {
+            let after = &rest[pos + "Theme.tp(\"".len()..];
+            if let Some((base, tail)) = after.split_once('"') {
+                if !base.is_empty() && base.contains('.') && !base.contains(' ') {
+                    plural_bases.entry(base.to_string()).or_insert_with(|| fname.clone());
+                }
+                rest = tail;
+            } else {
+                break;
+            }
+        }
+    }
+
+    // Also scan C++ QStringLiteral("qt.*") keys used by FontBackend::trKey / trFmt / tray.
+    for entry in fs::read_dir(&cpp_dir).unwrap().filter_map(|e| e.ok()) {
+        let p = entry.path();
+        if p.extension().and_then(|s| s.to_str()) != Some("cpp") {
+            continue;
+        }
+        let fname = p.file_name().unwrap().to_string_lossy().to_string();
+        let src = fs::read_to_string(&p).unwrap();
+        let mut rest = src.as_str();
+        while let Some(pos) = rest.find("QStringLiteral(\"qt.") {
+            let after = &rest[pos + "QStringLiteral(\"".len()..];
+            if let Some((key, tail)) = after.split_once('"') {
+                if key.starts_with("qt.") && key.len() > 4 && !key.contains(' ') {
+                    referenced.entry(key.to_string()).or_insert_with(|| fname.clone());
+                }
+                rest = tail;
+            } else {
+                break;
+            }
+        }
     }
 
     assert!(
-        referenced.len() >= 150,
-        "Expected >= 150 static i18n keys in QML, found only {}",
+        referenced.len() >= 180,
+        "Expected >= 180 static i18n keys across QML + C++, found only {}",
         referenced.len()
+    );
+    assert!(
+        plural_bases.len() >= 3,
+        "Expected >= 3 Theme.tp plural base keys in QML, found {}",
+        plural_bases.len()
     );
 
     let mut missing: Vec<String> = Vec::new();
@@ -1094,10 +1159,120 @@ fn inv_15_qml_i18n_keys_exist_in_all_locales() {
             }
         }
     }
+    for (base, src_file) in &plural_bases {
+        for (code, map) in &bundles {
+            let other = format!("{base}_other");
+            if !map.get(&other).is_some_and(|v| !v.trim().is_empty()) {
+                missing.push(format!("{code}: `{other}` (Theme.tp in {src_file})"));
+            }
+            if matches!(*code, "en" | "de" | "es" | "fr" | "pt-BR" | "ru") {
+                let one = format!("{base}_one");
+                if !map.get(&one).is_some_and(|v| !v.trim().is_empty()) {
+                    missing.push(format!("{code}: `{one}` (Theme.tp in {src_file})"));
+                }
+            }
+            if *code == "ru" {
+                for suf in ["few", "many"] {
+                    let k = format!("{base}_{suf}");
+                    if !map.get(&k).is_some_and(|v| !v.trim().is_empty()) {
+                        missing.push(format!("{code}: `{k}` (Theme.tp in {src_file})"));
+                    }
+                }
+            }
+        }
+    }
     assert!(
         missing.is_empty(),
         "Contract I-15 violated — {} missing i18n translations:\n{}",
         missing.len(),
         missing.join("\n")
     );
+
+    // Verify placeholder parity across all 9 locales for all `qt.*` keys.
+    let zh_map = &bundles[0].1;
+    let mut mismatches: Vec<String> = Vec::new();
+    for (key, zh_val) in zh_map {
+        if !key.starts_with("qt.") {
+            continue;
+        }
+        let expected_vars = extract_placeholders(zh_val);
+        for (code, map) in &bundles[1..] {
+            match map.get(key) {
+                Some(v) => {
+                    let got_vars = extract_placeholders(v);
+                    if got_vars != expected_vars {
+                        mismatches.push(format!(
+                            "{code}: `{key}` placeholders {got_vars:?} != zh-CN {expected_vars:?}"
+                        ));
+                    }
+                }
+                None => mismatches.push(format!("{code}: missing `{key}`")),
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "Contract I-15 placeholder parity violated:\n{}",
+        mismatches.join("\n")
+    );
+}
+
+/// I-16: Switching or toggling the active library directory MUST persist the outgoing
+/// library's scoped curation (favorites, ratings, tags, collections, notes) and reload the
+/// incoming library's scope without cross-library leakage.
+#[test]
+fn inv_16_library_scope_isolates_curation_across_dir_switches() {
+    let base = std::env::temp_dir().join(format!(
+        "zfm_scope_iso_test_{}",
+        std::process::id()
+    ));
+    let dir_a = base.join("libA");
+    let dir_b = base.join("libB");
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&dir_a).unwrap();
+    fs::create_dir_all(&dir_b).unwrap();
+    let a_str = dir_a.to_string_lossy().into_owned();
+    let b_str = dir_b.to_string_lossy().into_owned();
+
+    let mut st = store::AppState::default();
+    st.library_dir_enabled = true;
+    st.library_dir = Some(a_str.clone());
+    st.library_dirs = vec![a_str.clone(), b_str.clone()];
+    st.favorites.insert("AlphaSans".into());
+    st.tags.insert("AlphaSans".into(), vec!["brand".into()]);
+    st.notes.insert("AlphaSans".into(), "A-only note".into());
+
+    // Switch A -> B: A's curation must be saved and cleared from active state.
+    let changed = FontManagerCore::transition_library_scope(&mut st, |s| {
+        s.library_dir = Some(b_str.clone());
+        Ok(())
+    })
+    .unwrap();
+    assert!(changed);
+    assert!(st.favorites.is_empty(), "A's favorites leaked into B");
+    assert!(st.tags.is_empty(), "A's tags leaked into B");
+    assert!(st.notes.is_empty(), "A's notes leaked into B");
+
+    // Mutate B's curation and switch back B -> A.
+    st.favorites.insert("BetaSerif".into());
+    let changed_back = FontManagerCore::transition_library_scope(&mut st, |s| {
+        s.library_dir = Some(a_str.clone());
+        Ok(())
+    })
+    .unwrap();
+    assert!(changed_back);
+    assert!(st.favorites.contains("AlphaSans"), "A's favorite not restored");
+    assert!(!st.favorites.contains("BetaSerif"), "B's favorite leaked into A");
+    assert_eq!(st.notes.get("AlphaSans").map(String::as_str), Some("A-only note"));
+
+    // Switch A -> B again and confirm B's curation was persisted.
+    FontManagerCore::transition_library_scope(&mut st, |s| {
+        s.library_dir = Some(b_str.clone());
+        Ok(())
+    })
+    .unwrap();
+    assert!(st.favorites.contains("BetaSerif"), "B's favorite not restored");
+    assert!(!st.favorites.contains("AlphaSans"));
+
+    let _ = fs::remove_dir_all(&base);
 }

@@ -1,11 +1,24 @@
 #include <winver.h>
 
+#ifndef ZFM_VER_MAJOR
+#define ZFM_VER_MAJOR 1
+#endif
+#ifndef ZFM_VER_MINOR
+#define ZFM_VER_MINOR 0
+#endif
+#ifndef ZFM_VER_PATCH
+#define ZFM_VER_PATCH 3
+#endif
+#ifndef ZFM_VERSION_STR
+#define ZFM_VERSION_STR "1.0.3"
+#endif
+
 101 ICON "../resources/icon.ico"
 201 RCDATA "../resources/app-icon.png"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,0,3,0
-PRODUCTVERSION  1,0,3,0
+FILEVERSION     ZFM_VER_MAJOR,ZFM_VER_MINOR,ZFM_VER_PATCH,0
+PRODUCTVERSION  ZFM_VER_MAJOR,ZFM_VER_MINOR,ZFM_VER_PATCH,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
 FILEOS          VOS_NT_WINDOWS32
@@ -18,11 +31,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "LLLEIHH (based on IIEOzo/FontManager)"
             VALUE "FileDescription",  "FontManager-Qt Setup"
-            VALUE "FileVersion",      "1.0.3"
+            VALUE "FileVersion",      ZFM_VERSION_STR
             VALUE "InternalName",     "FontManagerQtSetup"
-            VALUE "OriginalFilename", "FontManager-1.0.3-Setup-x64.exe"
+            VALUE "OriginalFilename", "FontManager-" ZFM_VERSION_STR "-Setup-x64.exe"
             VALUE "ProductName",      "FontManager-Qt"
-            VALUE "ProductVersion",   "1.0.3"
+            VALUE "ProductVersion",   ZFM_VERSION_STR
         END
     END
     BLOCK "VarFileInfo"

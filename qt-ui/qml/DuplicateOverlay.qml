@@ -12,40 +12,55 @@ Rectangle {
     property string kindFilter: "all"    // "all" | "exact" | "same_face"
     property var selectedMap: ({})
     property int selectedRev: 0
+    property int selectedCount: 0
+    property real selectedBytes: 0
+    property bool didAutoSelectOnce: false
 
     function formatSize(bytes) {
         if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + " MB"
         if (bytes >= 1024) return Math.round(bytes / 1024) + " KB"
         return bytes + " B"
     }
+    function recomputeSelectedStats() {
+        var cnt = 0, total = 0, groups = Backend.duplicateGroups || []
+        for (var i = 0; i < groups.length; ++i) {
+            var items = groups[i].items || []
+            for (var j = 0; j < items.length; ++j) {
+                if (selectedMap[items[j].path]) {
+                    cnt += 1
+                    total += Number(items[j].fileSize || 0)
+                }
+            }
+        }
+        selectedCount = cnt
+        selectedBytes = total
+    }
     function isPathChecked(path) { var _r = selectedRev; return !!selectedMap[path] }
     function togglePath(path) {
         var next = Object.assign({}, selectedMap)
         if (next[path]) delete next[path]; else next[path] = true
-        selectedMap = next; selectedRev += 1
+        selectedMap = next; selectedRev += 1; recomputeSelectedStats()
     }
-    function clearChecked() { selectedMap = ({}); selectedRev += 1 }
+    function clearChecked() { selectedMap = ({}); selectedCount = 0; selectedBytes = 0; selectedRev += 1 }
     function smartSelect(exactOnly) {
-        var next = {}, groups = Backend.duplicateGroups
+        var next = {}, cnt = 0, total = 0, groups = Backend.duplicateGroups || []
         for (var i = 0; i < groups.length; ++i) {
             if (exactOnly && groups[i].kind !== "exact") continue
             var items = groups[i].items || []
-            for (var j = 0; j < items.length; ++j) if (!items[j].recommendedKeep) next[items[j].path] = true
+            for (var j = 0; j < items.length; ++j) {
+                if (!items[j].recommendedKeep && !next[items[j].path]) {
+                    next[items[j].path] = true
+                    cnt += 1
+                    total += Number(items[j].fileSize || 0)
+                }
+            }
         }
-        selectedMap = next; selectedRev += 1
+        selectedMap = next; selectedCount = cnt; selectedBytes = total; selectedRev += 1
     }
     function selectedPathsList() {
-        var _r = selectedRev, out = []
+        var out = []
         for (var k in selectedMap) if (selectedMap[k]) out.push(k)
         return out
-    }
-    function selectedBytesTotal() {
-        var _r = selectedRev, total = 0, groups = Backend.duplicateGroups
-        for (var i = 0; i < groups.length; ++i) {
-            var items = groups[i].items || []
-            for (var j = 0; j < items.length; ++j) if (selectedMap[items[j].path]) total += items[j].fileSize
-        }
-        return total
     }
     function filteredGroups() {
         var all = Backend.duplicateGroups
@@ -57,7 +72,12 @@ Rectangle {
     Connections {
         target: Backend
         function onDuplicatesChanged() {
-            if (!Backend.duplicateScanning && dupOverlay.selectedPathsList().length === 0) dupOverlay.smartSelect(true)
+            if (!Backend.duplicateScanning && dupOverlay.activeTab === "library" && !dupOverlay.didAutoSelectOnce && Backend.duplicateGroups.length > 0) {
+                dupOverlay.didAutoSelectOnce = true
+                dupOverlay.smartSelect(true)
+            } else {
+                dupOverlay.recomputeSelectedStats()
+            }
         }
     }
 
@@ -71,14 +91,14 @@ Rectangle {
         Text { id: pTxt; anchors.centerIn: parent; text: pl.text; color: pl.fg; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: pl.bold ? Font.DemiBold : Font.Normal }
     }
 
-    MouseArea { anchors.fill: parent; onClicked: dupOverlay.closeRequested() }
+    MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true }; onClicked: dupOverlay.closeRequested() }
 
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.dp(48), Theme.dp(880))
         height: Math.min(parent.height - Theme.dp(48), Theme.dp(720))
         radius: Theme.radiusLg; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
 
         ColumnLayout {
             anchors.fill: parent; anchors.margins: Theme.dp(20); spacing: Theme.dp(14)
@@ -113,9 +133,12 @@ Rectangle {
                 visible: dupOverlay.activeTab === "library"; Layout.fillWidth: true; Layout.fillHeight: true; spacing: Theme.dp(10)
 
                 Rectangle {
-                    Layout.fillWidth: true; implicitHeight: Theme.dp(44); radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: Theme.dp(12); anchors.rightMargin: Theme.dp(12); spacing: Theme.dp(8)
+                    Layout.fillWidth: true; implicitHeight: dupBarFlow.implicitHeight + Theme.dp(18); radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
+                    Flow {
+                        id: dupBarFlow
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                        anchors.leftMargin: Theme.dp(12); anchors.rightMargin: Theme.dp(12); anchors.topMargin: Theme.dp(9)
+                        spacing: Theme.dp(8)
                         Repeater {
                             model: {
                                 var _r = Theme.localeRev
@@ -132,15 +155,17 @@ Rectangle {
                             }
                         }
                         Text {
+                            height: Theme.dp(26); verticalAlignment: Text.AlignVCenter
+                            width: Math.min(implicitWidth, Math.max(Theme.dp(180), dupBarFlow.width - Theme.dp(16)))
                             text: Backend.duplicateScanning ? Theme.t("qt.dup.scanning", "正在哈希比对字库文件...")
                                 : Theme.t("qt.dup.summary", "共 {groups} 组重复 · {extra} 个冗余副本 · 可释放 {mb} MB", { groups: Backend.duplicateGroupCount, extra: Backend.duplicateExtraFiles, mb: Backend.duplicateReclaimableMb.toFixed(1) })
-                            color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); Layout.fillWidth: true; elide: Text.ElideRight
+                            color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); elide: Text.ElideRight
                         }
                         UiBtn { label: Theme.t("qt.dup.smartSelect", "智能勾选完全重复"); btnHeight: 26; hPad: 6; fontSize: 10; accent: true; onClicked: dupOverlay.smartSelect(true) }
                         UiBtn { label: Theme.t("qt.dup.selectAllExtra", "全选冗余"); btnHeight: 26; hPad: 6; fontSize: 10; onClicked: dupOverlay.smartSelect(false) }
                         UiBtn {
                             label: Theme.t("qt.dup.rescan", "重新检测"); btnHeight: 26; hPad: 6; fontSize: 10; accent: true; enabledBtn: !Backend.duplicateScanning
-                            onClicked: { dupOverlay.clearChecked(); Backend.scanDuplicates() }
+                            onClicked: { dupOverlay.didAutoSelectOnce = false; dupOverlay.clearChecked(); Backend.scanDuplicates() }
                         }
                     }
                 }
@@ -205,10 +230,10 @@ Rectangle {
                     }
 
                     ColumnLayout {
-                        visible: !Backend.duplicateScanning && dupListView.count === 0; anchors.centerIn: parent; spacing: Theme.dp(6)
+                        visible: !Backend.duplicateScanning && dupListView.count === 0; anchors.centerIn: parent; width: Math.min(parent.width - Theme.dp(48), Theme.dp(520)); spacing: Theme.dp(6)
                         Text { Layout.alignment: Qt.AlignHCenter; text: "✓"; color: Theme.activeGreen; font.pixelSize: Theme.fs(26) }
-                        Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("qt.dup.cleanTitle", "字库非常整洁，未检测到重复字体文件"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
-                        Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("settings.dedupeSub", "系统里已经装好的字体，字体库又收了一份时，列表里会出现两个同名字族、样式数也会翻倍。"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
+                        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: Theme.t("qt.dup.cleanTitle", "字库非常整洁，未检测到重复字体文件"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: Theme.t("settings.dedupeSub", "系统里已经装好的字体，字体库又收了一份时，列表里会出现两个同名字族、样式数也会翻倍。"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
                     }
                 }
 
@@ -217,16 +242,15 @@ Rectangle {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); spacing: Theme.dp(10)
                         Text {
-                            property var sel: dupOverlay.selectedPathsList()
-                            text: sel.length > 0
-                                ? Theme.t("qt.dup.selectedSummary", "已勾选 {count} 个冗余文件 · 预计释放 {size}", { count: sel.length, size: dupOverlay.formatSize(dupOverlay.selectedBytesTotal()) })
+                            text: dupOverlay.selectedCount > 0
+                                ? Theme.t("qt.dup.selectedSummary", "已勾选 {count} 个冗余文件 · 预计释放 {size}", { count: dupOverlay.selectedCount, size: dupOverlay.formatSize(dupOverlay.selectedBytes) })
                                 : Theme.t("qt.dup.emptySelHint", "请勾选需要清理的冗余文件（清理后移入回收站，不会直接永久删除）")
-                            color: sel.length > 0 ? Theme.textPrimary : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.fillWidth: true
+                            color: dupOverlay.selectedCount > 0 ? Theme.textPrimary : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideRight; Layout.fillWidth: true
                         }
-                        UiBtn { visible: dupOverlay.selectedPathsList().length > 0; label: Theme.t("qt.dup.clearChecked", "清空勾选"); btnHeight: 30; hPad: 8; onClicked: dupOverlay.clearChecked() }
+                        UiBtn { visible: dupOverlay.selectedCount > 0; label: Theme.t("qt.dup.clearChecked", "清空勾选"); btnHeight: 30; hPad: 8; onClicked: dupOverlay.clearChecked() }
                         Rectangle {
                             id: cleanBtn
-                            property int cnt: dupOverlay.selectedPathsList().length
+                            property int cnt: dupOverlay.selectedCount
                             implicitHeight: Theme.ctlH; implicitWidth: cleanBtnTxt.implicitWidth + Theme.dp(20); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm
                             color: cnt > 0 ? Theme.expiryRed : Theme.e2; opacity: (cnt > 0 && !Backend.busy) ? 1.0 : 0.45
                             Text { id: cleanBtnTxt; anchors.centerIn: parent; text: Theme.t("menu.moveToTrash", "移到回收站") + " (" + cleanBtn.cnt + ")"; color: cleanBtn.cnt > 0 ? "#ffffff" : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
@@ -252,11 +276,11 @@ Rectangle {
                             text: Theme.t("settings.dedupeRule", "判定标准：文件里每个字重系统都有、且与系统那份逐字节完全相同，才会被挪走；同名但版本不同的会保留。") + "\n" + Theme.t("settings.dedupeWhy", "归置只挪位置、不删文件：移到「_重复字体」目录后不再扫描和显示，需要时去那个目录就能拿回来。")
                             color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); lineHeight: 1.45; wrapMode: Text.Wrap; Layout.fillWidth: true
                         }
-                        RowLayout {
-                            Layout.topMargin: Theme.dp(4); spacing: Theme.dp(10)
+                        Flow {
+                            Layout.fillWidth: true; Layout.topMargin: Theme.dp(4); spacing: Theme.dp(10)
                             UiBtn { label: Backend.systemDedupeBusy ? Theme.t("online.loadingDetail", "加载中…") : Theme.t("settings.dedupePreview", "预览"); btnHeight: 30; accent: true; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.runSystemDedupe(true) }
                             Rectangle {
-                                implicitHeight: Theme.ctlH; implicitWidth: execTxt.implicitWidth + Theme.dp(18); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm; color: Theme.accent; opacity: Backend.systemDedupeBusy ? 0.5 : 1.0
+                                width: execTxt.implicitWidth + Theme.dp(18); height: Theme.dp(30); radius: Theme.radiusSm; color: Theme.accent; opacity: Backend.systemDedupeBusy ? 0.5 : 1.0
                                 Text { id: execTxt; anchors.centerIn: parent; text: Theme.t("settings.dedupeRun", "立即归置"); color: Theme.canvas; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
                                 MouseArea { anchors.fill: parent; enabled: !Backend.systemDedupeBusy; cursorShape: Qt.PointingHandCursor; onClicked: Backend.runSystemDedupe(false) }
                             }

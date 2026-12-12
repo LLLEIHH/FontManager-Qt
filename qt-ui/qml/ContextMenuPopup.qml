@@ -7,7 +7,7 @@ Popup {
     padding: Theme.dp(5)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     modal: false
-    width: Theme.dp(220)
+    width: Theme.dp(256)
 
     property var menuItems: []
     signal triggered(string actionId, var arg)

@@ -38,10 +38,17 @@ const TIMEOUT: Duration = Duration::from_secs(12);
 /// 只为本机端到端测试准备（假端点返回同构 JSON）；正常用户不设这个变量，
 /// 行为与原来逐字节一致 —— 白名单、SHA-256、canonicalize 一道都没少。
 fn endpoint_override() -> Option<String> {
-    std::env::var("FM_UPDATE_ENDPOINT")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    #[cfg(any(test, debug_assertions))]
+    {
+        std::env::var("FM_UPDATE_ENDPOINT")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+    #[cfg(not(any(test, debug_assertions)))]
+    {
+        None
+    }
 }
 /// 进程内缓存：同一轮运行里反复点「检查更新」不重复打接口。
 /// GitHub 匿名接口是 60 次/小时/IP，多开几次就会撞限流。
@@ -151,10 +158,16 @@ async fn get_json(url: &str) -> Result<serde_json::Value, String> {
 /// 命中时客户端要 `.no_proxy()`：用户环境里常有 HTTP_PROXY（还往往没配 no_proxy），
 /// 代理进程对「连回本机」这种目标大多直接拒绝 —— 下载会莫名失败，UI 只看到一句报错。
 fn is_loopback_url(url: &str) -> bool {
-    url.contains("://127.0.0.1:")
-        || url.contains("://localhost:")
-        || url.contains("://[::1]:")
-        || url.contains("://[0:0:0:0:0:0:0:1]:")
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    matches!(
+        parsed.host_str(),
+        Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+    )
 }
 
 async fn get_json_inner(url: &str, strict_host: bool) -> Result<serde_json::Value, String> {
@@ -433,24 +446,33 @@ fn reg_read_str(_root: usize, _sub: &str, _value: &str) -> Option<String> {
     None
 }
 
-/// 安装记录里的目录（用户级 NSIS 优先）。
-fn recorded_user_install_dir() -> Option<std::path::PathBuf> {
+/// 全部注册表记录过的用户级安装目录（Qt 6 安装器写的 Uninstall\InstallLocation 优先，老 NSIS 键兜底）。
+fn recorded_user_install_dirs() -> Vec<std::path::PathBuf> {
     #[cfg(target_os = "windows")]
     {
         use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
-        // 安装器写的默认值最干净（不带引号、就是 $INSTDIR 原文）
-        if let Some(p) = reg_read_str(HKEY_CURRENT_USER, NSIS_DIR_KEY, "") {
-            return Some(std::path::PathBuf::from(p));
-        }
+        let mut dirs = Vec::new();
         if let Some(p) = reg_read_str(HKEY_CURRENT_USER, NSIS_UNINSTALL_KEY, "InstallLocation") {
-            return Some(std::path::PathBuf::from(p));
+            dirs.push(std::path::PathBuf::from(p));
         }
-        None
+        if let Some(p) = reg_read_str(HKEY_CURRENT_USER, NSIS_DIR_KEY, "") {
+            let pb = std::path::PathBuf::from(p);
+            if !dirs.iter().any(|existing| same_dir(existing, &pb)) {
+                dirs.push(pb);
+            }
+        }
+        dirs
     }
     #[cfg(not(target_os = "windows"))]
     {
-        None
+        Vec::new()
     }
+}
+
+/// 安装记录里的首选目录（Uninstall\InstallLocation 优先，兼容单测与历史调用）。
+#[allow(dead_code)]
+fn recorded_user_install_dir() -> Option<std::path::PathBuf> {
+    recorded_user_install_dirs().into_iter().next()
 }
 
 /// 两个目录是不是同一处。大小写不敏感、分隔符归一、去掉 `\\?\` 与尾部分隔符 ——
@@ -491,9 +513,10 @@ pub fn install_kind() -> InstallKind {
     let Some(dir) = current_exe_dir() else {
         return InstallKind::Portable;
     };
-    // ① 安装器自己记的目录（放第一：换盘符、改目录都靠它）
-    if let Some(rec) = recorded_user_install_dir() {
-        if same_dir(&rec, &dir) {
+    // ① 安装器自己记的目录（Qt 6 Uninstall\InstallLocation 优先，兼容旧 NSIS 键）
+    let recs = recorded_user_install_dirs();
+    if !recs.is_empty() {
+        if recs.iter().any(|rec| same_dir(rec, &dir)) {
             return InstallKind::PerUser;
         }
         // 记录指向别处：说明当前这份是被拷出来的副本，别按「已安装」处理
@@ -849,6 +872,13 @@ fn prune_stale_setups(dir: &std::path::Path, keep: &std::path::Path) {
 /// 国内网络下 `github.com` 常被干扰（连接直接重置）而 `api.github.com` 可用，
 /// 只试直连的话「下载并安装」永远失败 —— 这正是用户反馈的问题。
 /// 每条通道下载完都要过同一把 SHA-256（官方 digest），通道内容被篡改照样拦下。
+static DOWNLOAD_CANCELLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 协作式取消正在进行的更新包下载（退出软件时调用，避免析构阻塞在长超时下载上）。
+pub fn cancel_download() {
+    DOWNLOAD_CANCELLED.store(true, std::sync::atomic::Ordering::Release);
+}
+
 pub fn download_setup(
     sink: &dyn EventSink,
     url: &str,
@@ -856,6 +886,7 @@ pub fn download_setup(
     want_sha: &str,
     asset_id: u64,
 ) -> Result<String, String> {
+    DOWNLOAD_CANCELLED.store(false, std::sync::atomic::Ordering::Release);
     crate::diag::log(&format!("[update] download start {name} <- {url}"));
     if !setup_name_ok(name) {
         return Err(format!("安装包文件名不合法：{name}"));
@@ -884,6 +915,9 @@ pub fn download_setup(
     let channels = download_channels(url, asset_id);
     let mut errs: Vec<String> = Vec::new();
     for ch in &channels {
+        if DOWNLOAD_CANCELLED.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("更新下载已取消".into());
+        }
         // 只有直连通道的 URL 来自外部（Releases API 的 browser_download_url），
         // 必须过一遍白名单；镜像 / asset API 是内部拼的，格式自证。
         if ch.label == "direct" && !download_url_ok(&ch.url) {
@@ -910,7 +944,7 @@ pub fn download_setup(
     ))
 }
 
-/// 走单条通道把文件下到 `.part`，SHA-256 校验通过后挪到 `dest`。
+/// 走单条通道把文件下到唯一 `.part`，SHA-256 校验通过后挪到 `dest`。
 fn try_channel(
     sink: &dyn EventSink,
     ch: &DlChannel,
@@ -920,15 +954,17 @@ fn try_channel(
     dest: &std::path::Path,
 ) -> Result<(), String> {
     use std::io::{Read as _, Write as _};
+    use std::sync::atomic::{AtomicU64, Ordering};
 
-    let partial = dir.join(format!("{name}.part"));
+    const MAX_UPDATE_BYTES: u64 = 256 * 1024 * 1024;
+    static PART_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = PART_SEQ.fetch_add(1, Ordering::Relaxed);
+    let partial = dir.join(format!("{name}.{}.{seq}.part", std::process::id()));
     let client = {
         let mut b = reqwest::blocking::Client::builder()
             .user_agent(UA)
             .redirect(reqwest::redirect::Policy::limited(5))
             .timeout(Duration::from_secs(600));
-        // 环回目标（FM_UPDATE_ENDPOINT 的本机假服务）绝不走代理：
-        // 用户的 HTTP_PROXY 常常没配 no_proxy，代理进程会拒收「连回本机」的请求。
         if is_loopback_url(&ch.url) {
             b = b.no_proxy();
         }
@@ -943,7 +979,6 @@ fn try_channel(
         .send()
         .and_then(|r| r.error_for_status())
         .map_err(|e| format!("{e}"))?;
-    // 重定向后的落点也要在白名单里（GitHub 的下载会 302 到 objects.githubusercontent.com）
     if !download_resp_host_ok(resp.url().as_str()) {
         return Err(format!(
             "下载被重定向到非预期站点：{}",
@@ -951,35 +986,60 @@ fn try_channel(
         ));
     }
     let total = resp.content_length().unwrap_or(0);
+    if total > MAX_UPDATE_BYTES {
+        return Err(format!("安装包体积异常（{total} 字节，超出 256 MB 上限）"));
+    }
 
-    {
+    let dl_res: Result<(), String> = (|| {
         let mut f = std::fs::File::create(&partial).map_err(|e| format!("写临时文件失败：{e}"))?;
         let mut received: u64 = 0;
         let mut last_emit = Instant::now();
         let mut buf = [0u8; 65536];
         loop {
+            if DOWNLOAD_CANCELLED.load(Ordering::Acquire) {
+                return Err("更新下载已取消".into());
+            }
             let n = resp.read(&mut buf).map_err(|e| format!("下载中断：{e}"))?;
             if n == 0 {
                 break;
             }
+            received = received.saturating_add(n as u64);
+            if received > MAX_UPDATE_BYTES {
+                return Err("下载体积超过 256 MB 上限，已中止".into());
+            }
             f.write_all(&buf[..n]).map_err(|e| format!("写临时文件失败：{e}"))?;
-            received += n as u64;
             if last_emit.elapsed() >= Duration::from_millis(200) {
                 emit_progress(sink, "download", received, total, None);
                 last_emit = Instant::now();
             }
         }
         f.flush().ok();
+        Ok(())
+    })();
+    if let Err(e) = dl_res {
+        let _ = std::fs::remove_file(&partial);
+        return Err(e);
     }
 
     emit_progress(sink, "verify", total, total, None);
-    let got = sha256_file(&partial)?;
+    let got = match sha256_file(&partial) {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(e);
+        }
+    };
     if got != want {
         let _ = std::fs::remove_file(&partial);
-        emit_progress(sink, "error", 0, 0, Some("校验失败"));
         return Err("安装包校验失败（内容与发布页的 SHA-256 不一致），已删除，没有安装".into());
     }
-    std::fs::rename(&partial, dest).map_err(|e| format!("保存安装包失败：{e}"))?;
+    if dest.exists() {
+        let _ = std::fs::remove_file(dest);
+    }
+    if let Err(e) = std::fs::rename(&partial, dest) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("保存安装包失败：{e}"));
+    }
     Ok(())
 }
 
@@ -1017,7 +1077,35 @@ fn ps1_script(
     want_version: &str,
     log: &std::path::Path,
 ) -> String {
-    ps1_script_with_options(pid, setup, exe, want_version, log, true)
+    ps1_script_with_options(pid, setup, exe, want_version, "", log, true)
+}
+
+fn ps_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3F) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 0x3F) as usize] as char } else { '=' });
+    }
+    out
+}
+
+/// Safe PowerShell 5.1 string expression: avoids smart-quote (U+2018..=U+201B) and newline breakout.
+fn ps_str_expr(s: &str) -> String {
+    if s.chars().any(|c| matches!(c, '\u{2018}'..='\u{201B}' | '\0' | '\r' | '\n')) {
+        format!(
+            "([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{}')))",
+            ps_base64(s.as_bytes())
+        )
+    } else {
+        format!("'{}'", s.replace('\'', "''"))
+    }
 }
 
 fn ps1_script_with_options(
@@ -1025,10 +1113,11 @@ fn ps1_script_with_options(
     setup: &std::path::Path,
     exe: &std::path::Path,
     want_version: &str,
+    want_sha: &str,
     log: &std::path::Path,
     relaunch: bool,
 ) -> String {
-    let q = |p: &std::path::Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
+    let q = |p: &std::path::Path| ps_str_expr(&p.display().to_string());
     let install_dir_arg = exe
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -1036,7 +1125,8 @@ fn ps1_script_with_options(
     let mut s = String::from("\u{feff}"); // UTF-8 BOM：PowerShell 5.1 才认得出中文路径
     s.push_str("$ErrorActionPreference = 'SilentlyContinue'\r\n");
     s.push_str(&format!("$log = {}\r\n", q(log)));
-    s.push_str(&format!("$want = '{}'\r\n", want_version.replace('\'', "''")));
+    s.push_str(&format!("$want = {}\r\n", ps_str_expr(want_version)));
+    s.push_str(&format!("$wantSha = {}\r\n", ps_str_expr(&want_sha.trim().to_ascii_lowercase())));
     s.push_str(
         "function Note($m) { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8 }\r\n",
     );
@@ -1065,13 +1155,23 @@ fn ps1_script_with_options(
     s.push_str("}\r\n");
     s.push_str("Note ('webview gone after ' + ($j * 250) + ' ms')\r\n");
     s.push_str("Start-Sleep -Milliseconds 500\r\n");
+    // Pre-execution SHA-256 re-verification closes the %TEMP% TOCTOU window during host exit wait
+    s.push_str(&format!("$setupPath = {}\r\n", q(setup)));
+    s.push_str("if ($wantSha) {\r\n");
+    s.push_str("  $gotSha = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash\r\n");
+    s.push_str("  if (-not $gotSha -or ($gotSha.ToLowerInvariant() -ne $wantSha)) {\r\n");
+    s.push_str("    Note ('ERROR sha256 mismatch before install: got=' + $gotSha + ', want=' + $wantSha)\r\n");
+    s.push_str("    Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue\r\n");
+    s.push_str("    Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force\r\n");
+    s.push_str("    exit 2\r\n");
+    s.push_str("  }\r\n");
+    s.push_str("}\r\n");
     // -PassThru -Wait：要拿退出码判断静默安装器到底跑没跑成（0 = 成功）
     if let Some(dir_arg) = install_dir_arg {
-        let dir_arg_ps = dir_arg.replace('\'', "''");
         s.push_str(&format!(
-            "$p = Start-Process -FilePath {} -ArgumentList '/S', '{}' -Wait -PassThru\r\n",
+            "$p = Start-Process -FilePath {} -ArgumentList '/S', {} -Wait -PassThru\r\n",
             q(setup),
-            dir_arg_ps
+            ps_str_expr(&dir_arg)
         ));
     } else {
         s.push_str(&format!(
@@ -1175,6 +1275,7 @@ pub fn spawn_silent_install(
             std::path::Path::new(&setup_for_script),
             std::path::Path::new(&exe_for_script),
             want_version.trim(),
+            want_sha.trim(),
             &log,
             relaunch,
         ),
@@ -1711,7 +1812,7 @@ mod tests {
         let setup = std::path::Path::new("C:\\Users\\a b\\Temp\\FontManager-update\\fm-setup.exe");
         let exe = std::path::Path::new("D:\\My Apps\\FontManager\\FontManagerQt.exe");
         let log = std::path::Path::new("C:\\Users\\a b\\Temp\\FontManager-update\\apply-update.log");
-        let s = ps1_script_with_options(4321, setup, exe, "1.0.2", log, false);
+        let s = ps1_script_with_options(4321, setup, exe, "1.0.2", &"a".repeat(64), log, false);
         assert!(s.contains("-ArgumentList '/S', '\"/D=D:\\My Apps\\FontManager\"'"));
         assert!(s.contains("relaunch skipped"));
         assert!(!s.contains("Start-Process -FilePath 'D:\\My Apps\\FontManager\\FontManagerQt.exe'"));
@@ -1736,5 +1837,31 @@ mod tests {
             );
             assert!(!s.starts_with('"'), "引号必须剥掉：{s}");
         }
+    }
+
+    #[test]
+    fn loopback_url_rejects_spoofed_domains() {
+        assert!(is_loopback_url("http://127.0.0.1:8080/releases/latest"));
+        assert!(is_loopback_url("http://localhost:3000/setup.exe"));
+        assert!(is_loopback_url("http://[::1]:9000/setup.exe"));
+        assert!(!is_loopback_url("http://127.0.0.1.evil.com/setup.exe"));
+        assert!(!is_loopback_url("http://localhost.attacker.test/setup.exe"));
+        assert!(!is_loopback_url("https://github.com/LLLEIHH/FontManager-Qt"));
+    }
+
+    #[test]
+    fn ps1_script_embeds_sha256_reverification() {
+        let sha = "deadbeef".repeat(8);
+        let s = ps1_script_with_options(
+            1234,
+            std::path::Path::new("C:\\Temp\\setup.exe"),
+            std::path::Path::new("C:\\App\\FontManagerQt.exe"),
+            "1.0.4",
+            &sha,
+            std::path::Path::new("C:\\Temp\\apply.log"),
+            true,
+        );
+        assert!(s.contains("Get-FileHash -LiteralPath $setupPath -Algorithm SHA256"));
+        assert!(s.contains(&sha));
     }
 }

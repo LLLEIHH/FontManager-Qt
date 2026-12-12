@@ -14,16 +14,16 @@ Rectangle {
 
     function ask(t, msg, btnLabel, isDanger, callback) {
         title = t || Theme.t("qt.confirm.title", "确认操作"); message = msg || ""; confirmLabel = btnLabel || Theme.t("qt.confirm.ok", "确认")
-        danger = isDanger !== undefined ? isDanger : true; onConfirmed = callback || null; visible = true
+        danger = isDanger !== undefined ? isDanger : true; onConfirmed = callback || null; visible = true; forceActiveFocus()
     }
     function dismiss() { visible = false; onConfirmed = null }
 
-    MouseArea { anchors.fill: parent; onClicked: dlg.dismiss() }
+    MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true }; onClicked: dlg.dismiss() }
 
     Rectangle {
         anchors.centerIn: parent; width: Math.min(parent.width - Theme.dp(48), Theme.dp(420)); implicitHeight: bodyCol.implicitHeight + Theme.dp(36)
         radius: Theme.radiusLg; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
-        MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
 
         ColumnLayout {
             id: bodyCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(18); spacing: Theme.dp(12)

@@ -88,8 +88,25 @@ Rectangle {
         for (var i = 0; i < navItems.length; i++) if (navItems[i].key === secKey) return navItems[i].label
         return Theme.t("settings.title", "设置")
     }
+    function findFlashedItem(item) {
+        if (!item || !item.visible) return null
+        if (item.flashed === true) return item
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i) {
+            var hit = findFlashedItem(kids[i])
+            if (hit) return hit
+        }
+        return null
+    }
+    function scrollToFlashed() {
+        var hit = findFlashedItem(bodyCol)
+        if (!hit) return
+        var pos = hit.mapToItem(bodyCol, 0, 0)
+        var maxY = Math.max(0, bodyFlick.contentHeight - bodyFlick.height)
+        bodyFlick.contentY = Math.max(0, Math.min(maxY, pos.y - Theme.dp(16)))
+    }
     function jumpToRow(secKey, rowId) {
-        overlay.section = secKey; overlay.flashKey = rowId; bodyFlick.contentY = 0; flashResetTimer.restart()
+        overlay.section = secKey; overlay.flashKey = rowId; bodyFlick.contentY = 0; flashResetTimer.restart(); scrollFlashTimer.restart()
     }
     function maskToken(tok) { return !tok ? "" : (tok.length <= 10 ? "••••••••••••" : (tok.slice(0, 4) + "••••••••••••••••" + tok.slice(-4))) }
     function todayYmd() { var d = new Date(), p = function(n) { return n < 10 ? ("0" + n) : String(n) }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) }
@@ -128,6 +145,7 @@ Rectangle {
     }
 
     Timer { id: flashResetTimer; interval: 1200; onTriggered: overlay.flashKey = "" }
+    Timer { id: scrollFlashTimer; interval: 25; onTriggered: overlay.scrollToFlashed() }
 
     MouseArea {
         anchors.fill: parent
@@ -283,7 +301,7 @@ Rectangle {
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(8)
                                 LucideIcon { name: navBtn.modelData.icon; size: Theme.dp(14); color: navBtn.sel ? Theme.textPrimary : Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
-                                Text { text: navBtn.modelData.label; color: navBtn.sel ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: navBtn.sel ? Font.Medium : Font.Normal; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
+                                Text { text: navBtn.modelData.label; color: navBtn.sel ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: navBtn.sel ? Font.Medium : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
                             }
                             MouseArea {
                                 id: nMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -547,7 +565,9 @@ Rectangle {
                                                 id: portInput; anchors.fill: parent; anchors.leftMargin: Theme.dp(8); anchors.rightMargin: Theme.dp(8)
                                                 verticalAlignment: TextInput.AlignVCenter; horizontalAlignment: TextInput.AlignHCenter; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
                                                 validator: IntValidator { bottom: 0; top: 65535 }
-                                                text: (Backend.apiPort > 0 ? Backend.apiPort : Backend.apiRequestedPort) > 0 ? String(Backend.apiPort > 0 ? Backend.apiPort : Backend.apiRequestedPort) : ""
+                                                function currentPortText() { var p = Backend.apiPort > 0 ? Backend.apiPort : Backend.apiRequestedPort; return p > 0 ? String(p) : "" }
+                                                Component.onCompleted: text = currentPortText()
+                                                Connections { target: Backend; function onApiChanged() { if (!portInput.activeFocus) portInput.text = portInput.currentPortText() } }
                                                 function commitPort() { var raw = text.trim(); var want = raw === "" ? 0 : parseInt(raw); var cur = Backend.apiPort > 0 ? Backend.apiPort : Backend.apiRequestedPort; if (want !== cur) Backend.setApiPort(want) }
                                                 onAccepted: commitPort(); onActiveFocusChanged: if (!activeFocus) commitPort()
                                             }
@@ -622,7 +642,7 @@ Rectangle {
                                                 Text { visible: allowIn.text.length === 0; anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: Theme.dp(9); text: Theme.t("settings.apiClientAddHint", "mcp:claude"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
                                                 TextInput { id: allowIn; anchors.fill: parent; anchors.leftMargin: Theme.dp(9); anchors.rightMargin: Theme.dp(9); verticalAlignment: TextInput.AlignVCenter; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); onAccepted: addClientBtn.clicked() }
                                             }
-                                            UiBtn { id: addClientBtn; label: Theme.t("settings.apiClientAdd", "添加"); onClicked: { var cid = allowIn.text.trim().toLowerCase(); if (/^[a-z0-9._-]+:[a-z0-9._-]+$/.test(cid)) { Backend.setApiDangerousAllow(cid, true); allowIn.text = "" } } }
+                                            UiBtn { id: addClientBtn; label: Theme.t("settings.apiClientAdd", "添加"); onClicked: { var cid = allowIn.text.trim().toLowerCase(); if (/^(api|mcp):[a-z0-9._-]+$/.test(cid)) { Backend.setApiDangerousAllow(cid, true); allowIn.text = "" } } }
                                         }
                                         Text { text: Theme.t("settings.apiDangerousAllowHint", "勾 api / mcp = 这一类全部允许（含带名字的）；想只放行某一个，就按 mcp:名字 单独添加。"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); wrapMode: Text.Wrap; Layout.fillWidth: true }
                                     }
@@ -664,7 +684,7 @@ Rectangle {
                                     heading: Theme.t("settings.affinity", "Affinity by Canva 自动启用"); headingHint: Theme.t("settings.affinityHelp", "需要 Affinity 3.2+，并在“设置 > Model Context Protocol”中启用（之后请重启）。")
                                     UiRow {
                                         title: Theme.t("settings.affinityConnection", "连接"); flashed: overlay.flashKey === "affinity"
-                                        desc: !Backend.affinityEnabled ? Theme.t("settings.affinityDisabled", "已停用") : (Backend.affinityStatus && Backend.affinityStatus.reachable ? (Theme.t("settings.affinityOnline", "在线") + (Backend.affinityStatus.version ? (" · " + Backend.affinityStatus.version) : "") + " · " + Theme.t("settings.affinityDocs_other", "{count} 个打开的文档", { count: Backend.affinityStatus.docCount || 0 })) : ((Backend.affinityStatus && Backend.affinityStatus.error) ? (Theme.t("settings.affinityOffline", "离线") + " · " + Backend.affinityStatus.error) : Theme.t("settings.affinityOffline", "离线")))
+                                        desc: !Backend.affinityEnabled ? Theme.t("settings.affinityDisabled", "已停用") : (Backend.affinityStatus && Backend.affinityStatus.reachable ? (Theme.t("settings.affinityOnline", "在线") + (Backend.affinityStatus.version ? (" · " + Backend.affinityStatus.version) : "") + " · " + Theme.tp("settings.affinityDocs", Backend.affinityStatus.docCount || 0, "{count} 个打开的文档")) : ((Backend.affinityStatus && Backend.affinityStatus.error) ? (Theme.t("settings.affinityOffline", "离线") + " · " + Backend.affinityStatus.error) : Theme.t("settings.affinityOffline", "离线")))
                                         Rectangle { implicitWidth: Theme.dp(9); implicitHeight: Theme.dp(9); radius: width / 2; color: Backend.affinityEnabled && Backend.affinityStatus && Backend.affinityStatus.reachable ? Theme.activeGreen : Theme.expiryRed }
                                     }
                                     UiRow { showDivider: true; title: Theme.t("settings.affinityEnable", "启用"); hint: Theme.t("settings.affinityEnableSub", "为打开的文档自动启用字体"); UiToggle { checked: Backend.affinityEnabled; onToggled: function(n) { Backend.affinityEnabled = n } } }
@@ -726,6 +746,9 @@ Rectangle {
                                     UiRow {
                                         showDivider: true; title: Theme.t("settings.dedupe", "与系统重复的字体"); flashed: overlay.flashKey === "dedupe"
                                         hint: Theme.t("settings.dedupeSub", "系统里已经装好的字体，字体库又收了一份时，列表里会出现两个同名字族、样式数也会翻倍。") + "\n" + Theme.t("settings.dedupeWhy", "归置只挪位置、不删文件：移到「_重复字体」目录后不再扫描和显示，需要时去那个目录就能拿回来。") + "\n" + Theme.t("settings.dedupeRule", "判定标准：文件里每个字重系统都有、且与系统那份逐字节完全相同，才会被挪走；同名但版本不同的会保留。")
+                                    }
+                                    Flow {
+                                        Layout.fillWidth: true; Layout.leftMargin: Theme.dp(4); Layout.bottomMargin: Theme.dp(6); spacing: Theme.dp(8)
                                         UiBtn { label: Theme.t("settings.dedupePreview", "预览"); enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.runSystemDedupe(true) }
                                         UiBtn { label: Theme.t("settings.dedupeRun", "立即归置"); enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.runSystemDedupe(false) }
                                         UiBtn { label: Theme.t("settings.dedupeRestore", "还原归置"); enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.restoreSystemDeduped() }
@@ -824,6 +847,7 @@ Rectangle {
                                             : Theme.t("qt.update.modeManualDesc", "发现新版本后仅提示，点击「下载安装包」并校验通过后，由你手动运行安装向导完成更新。")
                                         flashed: overlay.flashKey === "updateMode"
                                         UiSeg {
+                                            enabledSeg: Backend.updatePhase !== "installing"
                                             options: {
                                                 var _r = Theme.localeRev
                                                 return [
@@ -835,7 +859,7 @@ Rectangle {
                                             onPicked: function(id) { Backend.updateMode = id }
                                         }
                                     }
-                                    RowLayout {
+                                    Flow {
                                         Layout.leftMargin: Theme.dp(4); Layout.fillWidth: true; spacing: Theme.dp(8)
                                         UiBtn {
                                             label: Backend.checkingUpdate ? Theme.t("settings.updateChecking", "正在检查…") : Theme.t("settings.updateCheck", "检查更新")
@@ -882,9 +906,9 @@ Rectangle {
                                             trailingIcon: "arrow-up-right"
                                             onClicked: WinHelper.openExternalUrl(Backend.updateUrl.length > 0 ? Backend.updateUrl : "https://github.com/LLLEIHH/FontManager-Qt/releases")
                                         }
-                                        Item { Layout.fillWidth: true }
                                         Text {
                                             visible: Backend.updateAvailable || Backend.latestVersion.length > 0
+                                            height: Theme.dp(28); verticalAlignment: Text.AlignVCenter
                                             text: Backend.updateAvailable ? Theme.t("settings.updateAvailable", "有新版本 {latest}", { latest: "v" + Backend.latestVersion }) : Theme.t("settings.updateLatest", "已是最新版本")
                                             color: Backend.updateAvailable ? Theme.activeGreen : Theme.textTertiary
                                             font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Backend.updateAvailable ? Font.Medium : Font.Normal
@@ -916,14 +940,25 @@ Rectangle {
                                                 }
                                             }
                                             Rectangle {
+                                                id: progTrack
                                                 Layout.fillWidth: true; implicitHeight: Theme.dp(4); radius: Theme.dp(2); color: Theme.e3; clip: true
+                                                readonly property bool indeterminate: Backend.updatePhase === "downloading" && Backend.updateTotalBytes <= 0
                                                 Rectangle {
+                                                    id: progBar
                                                     height: parent.height; radius: parent.radius
                                                     width: (Backend.updatePhase === "verifying" || Backend.updatePhase === "installing")
-                                                        ? parent.width
-                                                        : Math.max(Theme.dp(8), Math.round(parent.width * Math.max(0, Math.min(100, Backend.updateProgressPercent)) / 100.0))
+                                                        ? progTrack.width
+                                                        : (progTrack.indeterminate
+                                                            ? Math.max(Theme.dp(48), Math.round(progTrack.width * 0.32))
+                                                            : Math.max(Theme.dp(8), Math.round(progTrack.width * Math.max(0, Math.min(100, Backend.updateProgressPercent)) / 100.0)))
+                                                    x: progTrack.indeterminate && Theme.reduceMotion ? Math.round((progTrack.width - width) / 2) : 0
                                                     color: Theme.accent
-                                                    Behavior on width { NumberAnimation { duration: Theme.animMs(160) } }
+                                                    Behavior on width { enabled: !progTrack.indeterminate; NumberAnimation { duration: Theme.animMs(160) } }
+                                                    SequentialAnimation on x {
+                                                        running: progTrack.visible && progTrack.indeterminate && !Theme.reduceMotion
+                                                        loops: Animation.Infinite
+                                                        NumberAnimation { from: -progBar.width; to: progTrack.width; duration: 1150; easing.type: Easing.InOutQuad }
+                                                    }
                                                 }
                                             }
                                         }
@@ -965,7 +1000,7 @@ Rectangle {
 
                                     // Error notice
                                     Rectangle {
-                                        visible: Backend.updatePhase === "error" && Backend.updateError.length > 0
+                                        visible: Backend.updateError.length > 0 && Backend.updatePhase !== "downloading" && Backend.updatePhase !== "verifying" && Backend.updatePhase !== "installing"
                                         Layout.fillWidth: true; implicitHeight: errRow.implicitHeight + Theme.dp(14)
                                         radius: Theme.dp(6); color: Theme.redBg; border.width: Theme.hairline(); border.color: Theme.expiryRed
                                         RowLayout {
@@ -1025,11 +1060,11 @@ Rectangle {
     // ══════════ LABEL RESYNC SUB-DIALOG ══════════
     Rectangle {
         visible: overlay.resyncDialogOpen; anchors.fill: parent; color: Theme.dark ? "#8008080a" : "#3012121a"; z: 10
-        MouseArea { anchors.fill: parent; onClicked: { if (!Backend.labelResyncBusy) overlay.resyncDialogOpen = false } onWheel: function(w) { w.accepted = true } }
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onClicked: { if (!Backend.labelResyncBusy) overlay.resyncDialogOpen = false } onWheel: function(w) { w.accepted = true } }
         Rectangle {
             anchors.centerIn: parent; width: Math.min(parent.width - Theme.dp(48), Theme.dp(460)); implicitHeight: resyncCol.implicitHeight + Theme.dp(32)
             radius: Theme.dp(10); color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
-            MouseArea { anchors.fill: parent }
+            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
             ColumnLayout {
                 id: resyncCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(16); spacing: Theme.dp(12)
                 RowLayout { Layout.fillWidth: true; spacing: Theme.dp(8); LucideIcon { name: "folder-sync"; size: Theme.dp(15); color: Theme.textPrimary } Text { text: Theme.t("settings.labelResync", "按证据重算目录名"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold; Layout.fillWidth: true } }

@@ -6,8 +6,9 @@ Rectangle {
     id: bar
     visible: opacity > 0.01
     opacity: Backend.selectionCount > 0 ? 1.0 : 0.0
-    width: barRow.implicitWidth + Theme.dp(28)
-    height: Theme.dp(46)
+    readonly property real maxW: parent ? Math.max(Theme.dp(260), parent.width - Theme.dp(32)) : Theme.dp(920)
+    width: Math.min(maxW, Math.max(Theme.dp(200), barFlow.childrenRect.width) + Theme.dp(28))
+    height: barFlow.implicitHeight + Theme.dp(16)
     radius: Theme.radiusLg
     color: Theme.panelBg
     border.width: Theme.hairline()
@@ -24,7 +25,7 @@ Rectangle {
         property string placeholder: ""
         signal submitted(string v)
         function focusIn() { ipIn.forceActiveFocus() }
-        implicitWidth: Theme.dp(120); implicitHeight: Theme.ctlSmH; Layout.alignment: Qt.AlignVCenter
+        width: Theme.dp(120); height: Theme.dp(26)
         radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.accent
         TextInput {
             id: ipIn; anchors.fill: parent; anchors.leftMargin: Theme.dp(6); anchors.rightMargin: Theme.dp(6); verticalAlignment: TextInput.AlignVCenter
@@ -34,11 +35,13 @@ Rectangle {
         }
     }
 
-    RowLayout {
-        id: barRow
-        anchors.fill: parent; anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); spacing: Theme.dp(8)
+    Flow {
+        id: barFlow
+        x: Theme.dp(14); y: Theme.dp(8)
+        width: bar.maxW - Theme.dp(28)
+        spacing: Theme.dp(8)
 
-        Text { text: Theme.t("sel.count", "已选 {count} 个", { count: Backend.selectionCount }); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+        Text { height: Theme.dp(26); verticalAlignment: Text.AlignVCenter; text: Theme.t("sel.count", "已选 {count} 个", { count: Backend.selectionCount }); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
         UiBtn { label: Theme.t("qt.sel.activate", "批量启用"); btnHeight: 26; hPad: 8; customFg: Theme.activeGreen; accent: true; enabledBtn: !Backend.busy; onClicked: Backend.bulkSetSelectedActive(true) }
         UiBtn { label: Theme.t("qt.sel.session", "临时启用"); btnHeight: 26; hPad: 7; customFg: Theme.blueAccent; enabledBtn: !Backend.busy; onClicked: Backend.activateSelectedSession() }
         UiBtn { label: Theme.t("qt.sel.deactivate", "批量停用"); btnHeight: 26; hPad: 8; enabledBtn: !Backend.busy; onClicked: Backend.bulkSetSelectedActive(false) }
@@ -59,6 +62,7 @@ Rectangle {
             onClicked: bar.requestConfirm(Theme.t("trashConfirm.title", "将 {count} 个字族移到回收站？", { count: Backend.selectionCount }), Theme.t("trashConfirm.note", "字体文件会挪进应用内的回收站，随时可以还原；从库里移出的族也会同时从分组里移除。"), Theme.t("trashConfirm.confirm", "移到回收站"), function() { Backend.trashSelected() })
         }
         Text {
+            height: Theme.dp(26); verticalAlignment: Text.AlignVCenter
             text: Theme.t("bulk.cancel", "取消"); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
             MouseArea { anchors.fill: parent; anchors.margins: -Theme.dp(4); cursorShape: Qt.PointingHandCursor; onClicked: Backend.clearSelection() }
         }

@@ -147,8 +147,9 @@ pub fn set_note(store: &Store, family: &str, note: &str) -> Result<(), String> {
 /// 按版权分类筛字族（API / Agent 常用：「把版权过期的全部停用」）
 pub fn families_by_license(class: &str) -> Vec<String> {
     let want = class.trim().to_lowercase();
-    let mut out: Vec<String> = super::fonts::snapshot_faces()
-        .into_iter()
+    let faces = super::fonts::snapshot_faces_shared();
+    let mut out: Vec<String> = faces
+        .iter()
         .filter(|f| {
             f.copyright_class
                 .as_deref()
@@ -156,7 +157,7 @@ pub fn families_by_license(class: &str) -> Vec<String> {
                 .as_deref()
                 == Some(want.as_str())
         })
-        .map(|f| f.family)
+        .map(|f| f.family.clone())
         .collect();
     out.sort();
     out.dedup();

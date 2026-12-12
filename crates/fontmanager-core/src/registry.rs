@@ -415,13 +415,18 @@ impl RegCache {
             .unwrap_or_else(|| base.to_string())
     }
 
-    pub fn set(&mut self, name: &str, path: &str) -> Result<(), String> {
-        set_user_entry(name, path)?;
+    /// 记住一条值名并同步维护 `raw` / `dups` / `by_path`
+    fn insert_index(&mut self, name: &str, path: &str) {
         self.remember(name, path);
         let names = self.by_path.entry(normalize(path)).or_default();
         if !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
             names.push(name.to_string());
         }
+    }
+
+    pub fn set(&mut self, name: &str, path: &str) -> Result<(), String> {
+        set_user_entry(name, path)?;
+        self.insert_index(name, path);
         Ok(())
     }
 
@@ -477,6 +482,7 @@ impl RegCache {
                     continue;
                 }
                 if let Err(e) = delete_user_entry(&old) {
+                    self.insert_index(&new, &path);
                     crate::diag::log(&format!(
                         "registry compact: 旧名 \"{old}\" 删不掉（{e}）；新名 \"{new}\" 已写入，这条按现状留着"
                     ));
@@ -508,14 +514,8 @@ impl RegCache {
 
     /// 改名成功后的索引跟账（注册表那边已经写完，这里只同步内存）
     fn rename_in_index(&mut self, old: &str, new: &str, path: &str) {
-        let key = normalize(path);
-        let names = self.by_path.entry(key).or_default();
-        names.retain(|n| !n.eq_ignore_ascii_case(old));
-        if !names.iter().any(|n| n.eq_ignore_ascii_case(new)) {
-            names.push(new.to_string());
-        }
         self.forget(old);
-        self.remember(new, path);
+        self.insert_index(new, path);
     }
 }
 
@@ -542,10 +542,15 @@ pub fn broadcast_font_change() {
 }
 
 pub fn load_registered_outside(dir: &Path) {
-    let inside = normalize(&dir.to_string_lossy());
+    let mut inside = normalize(&dir.to_string_lossy());
+    while inside.ends_with('\\') {
+        inside.pop();
+    }
+    let inside_prefix = format!("{inside}\\");
     let mut loaded = 0;
     for (_, path) in user_entries() {
-        if normalize(&path).starts_with(&inside) || !Path::new(&path).is_file() {
+        let norm = normalize(&path);
+        if norm == inside || norm.starts_with(&inside_prefix) || !Path::new(&path).is_file() {
             continue;
         }
         if add_font_resource(&path) > 0 {

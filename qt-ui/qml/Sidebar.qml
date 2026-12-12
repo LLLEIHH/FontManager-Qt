@@ -16,6 +16,8 @@ Rectangle {
     property bool newTagGroupOpen: false
     property string colFilter: ""
     property string tagFilter: ""
+    readonly property bool hasInlineInput: newColOpen || newSnapOpen || newTagGroupOpen
+    function cancelInlineInputs() { newColOpen = false; newSnapOpen = false; newTagGroupOpen = false }
 
     signal openSettings()
     signal openCompare()
@@ -158,7 +160,7 @@ Rectangle {
                         onCanceled: root.newSnapOpen = false
                     }
                     Repeater {
-                        model: Backend.snapshotList
+                        model: root.snapOpen ? Backend.snapshotList : []
                         delegate: Rectangle {
                             id: snapRow
                             property bool active: Backend.navMode === ("snapshot:" + modelData.name)
@@ -199,7 +201,7 @@ Rectangle {
                     }
                     FilterBox { visible: Backend.collectionList.length > 5; placeholder: Theme.t("side.collectionSearch", "搜索分组…"); value: root.colFilter; onEdited: function(t) { root.colFilter = t } }
                     Repeater {
-                        model: Backend.collectionList
+                        model: root.colOpen ? Backend.collectionList : []
                         delegate: Rectangle {
                             id: colRow
                             property bool matches: !root.colFilter.trim() || modelData.name.toLowerCase().indexOf(root.colFilter.trim().toLowerCase()) >= 0
@@ -240,7 +242,7 @@ Rectangle {
                     }
                     FilterBox { visible: Backend.tagList.length > 6; placeholder: Theme.t("tag.filterPlaceholder", "过滤标签…"); value: root.tagFilter; onEdited: function(t) { root.tagFilter = t } }
                     Repeater {
-                        model: Backend.tagList
+                        model: root.tagOpen ? Backend.tagList : []
                         delegate: Rectangle {
                             id: tagRow
                             property bool matches: !root.tagFilter.trim() || modelData.name.toLowerCase().indexOf(root.tagFilter.trim().toLowerCase()) >= 0

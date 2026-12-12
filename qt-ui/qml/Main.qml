@@ -27,6 +27,12 @@ ApplicationWindow {
 
     readonly property bool isBrowsableNav: Backend.navMode !== "trash" && Backend.navMode !== "online" && Backend.navMode !== "about"
     readonly property bool anyOverlayOpen: compareOpen || paletteOpen || settingsOpen || quickBarOpen || shortcutsOpen || duplicateOpen
+    readonly property bool settingsBusySubModal: !!(settingsLoader.item && (settingsLoader.item.recordingHotkey || settingsLoader.item.resyncDialogOpen))
+    readonly property bool textInputFocused: !!(activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition"))
+    readonly property int clampedSidebarW: Math.max(Theme.dp(176), Math.min(Theme.dp(win.sidebarWidthDp), Math.round(win.width * 0.42)))
+    readonly property int clampedDetailW: (win.isBrowsableNav && win.selectedFamily !== "")
+        ? Math.max(Theme.dp(280), Math.min(Theme.dp(win.detailWidthDp), Math.max(Theme.dp(280), win.width - clampedSidebarW - Theme.dp(240))))
+        : 0
 
     function closeAllOverlays() { compareOpen = paletteOpen = settingsOpen = quickBarOpen = shortcutsOpen = duplicateOpen = false }
     function toggleOverlay(prop) { var next = !win[prop]; closeAllOverlays(); win[prop] = next }
@@ -105,9 +111,16 @@ ApplicationWindow {
 
     function openTagContextMenu(tagName, colorKey, groupName, gx, gy) {
         var palette = [
-            { k: "gray", l: "Gray" }, { k: "red", l: "Red" }, { k: "orange", l: "Orange" }, { k: "amber", l: "Amber" },
-            { k: "green", l: "Green" }, { k: "teal", l: "Teal" }, { k: "blue", l: "Blue" }, { k: "indigo", l: "Indigo" },
-            { k: "violet", l: "Violet" }, { k: "pink", l: "Pink" }
+            { k: "gray", l: Theme.t("qt.color.gray", "灰") },
+            { k: "red", l: Theme.t("qt.color.red", "红") },
+            { k: "orange", l: Theme.t("qt.color.orange", "橙") },
+            { k: "amber", l: Theme.t("qt.color.amber", "琥珀") },
+            { k: "green", l: Theme.t("qt.color.green", "绿") },
+            { k: "teal", l: Theme.t("qt.color.teal", "青") },
+            { k: "blue", l: Theme.t("qt.color.blue", "蓝") },
+            { k: "indigo", l: Theme.t("qt.color.indigo", "靛蓝") },
+            { k: "violet", l: Theme.t("qt.color.violet", "紫") },
+            { k: "pink", l: Theme.t("qt.color.pink", "粉") }
         ]
         var items = [{ kind: "heading", label: Theme.t("side.tags", "标签") + " · #" + tagName }]
         for (var i = 0; i < palette.length; ++i)
@@ -161,19 +174,24 @@ ApplicationWindow {
         else if (cmdId === "family:open" && arg) { if (!win.isBrowsableNav) Backend.navMode = "all"; win.selectedFamily = arg }
     }
 
-    // Global Keyboard Shortcuts
-    Shortcut { sequence: "Ctrl+K"; onActivated: win.toggleOverlay("paletteOpen") }
-    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: win.toggleOverlay("compareOpen") }
-    Shortcut { sequence: "Ctrl+Shift+Q"; onActivated: win.toggleOverlay("quickBarOpen") }
-    Shortcut { sequence: "Ctrl+Shift+D"; onActivated: win.toggleOverlay("duplicateOpen") }
-    Shortcut { sequence: "Ctrl+,"; onActivated: win.toggleOverlay("settingsOpen") }
-    Shortcut { sequence: "F5"; onActivated: Backend.startScan() }
-    Shortcut { sequence: "F1"; onActivated: win.toggleOverlay("shortcutsOpen") }
-    Shortcut { sequence: "Ctrl+A"; enabled: win.isBrowsableNav && !win.anyOverlayOpen && !confirmDlg.visible; onActivated: Backend.selectAllFiltered() }
+    // Global Keyboard Shortcuts (gated against confirm dialogs, hotkey recording, and focused text inputs)
+    readonly property bool globalShortcutAllowed: !confirmDlg.visible && !win.settingsBusySubModal
+    Shortcut { sequence: "Ctrl+K"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("paletteOpen") }
+    Shortcut { sequence: "Ctrl+Shift+C"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("compareOpen") }
+    Shortcut { sequence: "Ctrl+Shift+Q"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("quickBarOpen") }
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("duplicateOpen") }
+    Shortcut { sequence: "Ctrl+,"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("settingsOpen") }
+    Shortcut { sequence: "F5"; enabled: win.globalShortcutAllowed; onActivated: Backend.startScan() }
+    Shortcut { sequence: "F1"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("shortcutsOpen") }
+    Shortcut { sequence: "Ctrl+A"; enabled: win.isBrowsableNav && !win.anyOverlayOpen && !confirmDlg.visible && !win.textInputFocused; onActivated: Backend.selectAllFiltered() }
     Shortcut {
         sequence: "Escape"
         onActivated: {
             if (confirmDlg.visible) confirmDlg.dismiss()
+            else if (settingsLoader.item && settingsLoader.item.recordingHotkey) settingsLoader.item.recordingHotkey = false
+            else if (settingsLoader.item && settingsLoader.item.resyncDialogOpen) { if (!Backend.labelResyncBusy) settingsLoader.item.resyncDialogOpen = false }
+            else if (colSnapBar && colSnapBar.renaming) colSnapBar.renaming = false
+            else if (sidebar && sidebar.hasInlineInput) sidebar.cancelInlineInputs()
             else if (win.anyOverlayOpen) win.closeAllOverlays()
             else if (win.selectedFamily !== "") win.selectedFamily = ""
             else if (Backend.selectionCount > 0) Backend.clearSelection()
@@ -186,7 +204,7 @@ ApplicationWindow {
         Theme.dpr = WinHelper.monitorScaleFactor(win)
         Theme.uiScale = Backend.uiScalePref > 0.1 ? Backend.uiScalePref : WinHelper.recommendedUiScale(win)
         WinHelper.installFramelessChrome(win)
-        WinHelper.applyNativeChrome(win, Theme.dark, true)
+        WinHelper.applyNativeChrome(win, Theme.dark, !Backend.reduceTransparency)
         WinHelper.applyFrameGlow(win, Backend.frameGlow, Theme.dark)
         syncTitleBarHitTest()
     }
@@ -256,8 +274,9 @@ ApplicationWindow {
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
 
             Sidebar {
+                id: sidebar
                 hostWindow: win
-                Layout.preferredWidth: Math.max(Theme.dp(176), Math.min(Theme.dp(win.sidebarWidthDp), Math.round(win.width * 0.42)))
+                Layout.preferredWidth: win.clampedSidebarW
                 Layout.fillHeight: true
                 onOpenSettings: win.openOverlay("settingsOpen")
                 onOpenCompare: win.openOverlay("compareOpen")
@@ -284,6 +303,7 @@ ApplicationWindow {
                 }
 
                 CollectionSnapshotBar {
+                    id: colSnapBar
                     hostWindow: win; Layout.fillWidth: true
                     onRequestConfirm: function(t, m, b, cb) { confirmDlg.ask(t, m, b, true, cb) }
                 }
@@ -301,7 +321,12 @@ ApplicationWindow {
                                 : topBar.viewMode === "list" ? listComp
                                 : topBar.viewMode === "specimen" ? specimenComp : gridComp
                         }
-                        Component { id: trashComp; TrashView {} }
+                        Component {
+                            id: trashComp
+                            TrashView {
+                                onRequestConfirm: function(t, m, b, cb) { confirmDlg.ask(t, m, b, true, cb) }
+                            }
+                        }
                         Component { id: onlineComp; OnlineView {} }
                         Component { id: aboutComp; AboutView {} }
                         Component {
@@ -339,7 +364,7 @@ ApplicationWindow {
 
                     Loader {
                         active: win.isBrowsableNav && win.selectedFamily !== ""; visible: active
-                        Layout.preferredWidth: active ? Math.max(Theme.dp(280), Math.min(Theme.dp(win.detailWidthDp), Math.round(win.width * 0.62))) : 0
+                        Layout.preferredWidth: win.clampedDetailW
                         Layout.fillHeight: true
                         sourceComponent: DetailPanel {
                             hostWindow: win; familyName: win.selectedFamily; sampleText: topBar.sampleText
@@ -362,17 +387,34 @@ ApplicationWindow {
     ToastBanner { id: toastBanner; anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Theme.dp(14); z: 80 }
 
     DropArea {
-        id: dropArea; anchors.fill: parent; z: 40
+        id: dropArea; anchors.fill: parent; z: 40; enabled: !win.anyOverlayOpen && !confirmDlg.visible
         onEntered: function(drag) { if (drag.hasUrls) drag.accept(Qt.CopyAction) }
         onDropped: function(drop) { if (drop.hasUrls) { Backend.importDroppedUrls(drop.urls, Backend.importMode); drop.acceptProposedAction() } }
         Rectangle {
             anchors.fill: parent; visible: dropArea.containsDrag; color: Theme.scrim
             Rectangle {
-                anchors.centerIn: parent; width: Theme.dp(380); height: Theme.dp(136); radius: Theme.radiusLg; color: Theme.panelBg; border.width: 2; border.color: Theme.accent
+                anchors.centerIn: parent
+                width: Math.min(parent.width - Theme.dp(48), Theme.dp(440))
+                height: dropCol.implicitHeight + Theme.dp(44)
+                radius: Theme.radiusLg; color: Theme.panelBg; border.width: 2; border.color: Theme.accent
                 ColumnLayout {
-                    anchors.centerIn: parent; spacing: Theme.dp(8)
-                    Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("qt.drop.title", "松开以导入字体到字体库"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
-                    Text { Layout.alignment: Qt.AlignHCenter; text: Theme.t("qt.drop.sub", "支持 .ttf / .otf / .ttc / .woff / .zip 与字体文件夹（模式：{mode}）", { mode: Backend.importMode }); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
+                    id: dropCol
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Theme.dp(24); anchors.rightMargin: Theme.dp(24); spacing: Theme.dp(8)
+                    Text {
+                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                        text: Theme.t("qt.drop.title", "松开以导入字体到字体库")
+                        color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
+                    }
+                    Text {
+                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                        text: Theme.t("qt.drop.sub", "支持 .ttf / .otf / .ttc / .woff / .zip 与字体文件夹（模式：{mode}）", {
+                            mode: Backend.importMode === "move" ? Theme.t("qt.importMode.move", "移动")
+                                : (Backend.importMode === "link" ? Theme.t("qt.importMode.link", "链接")
+                                : Theme.t("qt.importMode.copy", "复制"))
+                        })
+                        color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                    }
                 }
             }
         }
@@ -389,12 +431,12 @@ ApplicationWindow {
     }
 
     // Lazy-loaded Modal Overlays
-    Loader { anchors.fill: parent; z: 50; active: win.compareOpen; sourceComponent: CompareOverlay { sampleText: topBar.sampleText; previewSize: Math.max(24, topBar.previewSize); onCloseRequested: win.compareOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
+    Loader { anchors.fill: parent; z: 50; active: win.compareOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: CompareOverlay { sampleText: topBar.sampleText; previewSize: Math.max(24, topBar.previewSize); onCloseRequested: win.compareOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
     Loader { anchors.fill: parent; z: 55; active: win.quickBarOpen; sourceComponent: QuickBar { sampleText: topBar.sampleText; onCloseRequested: win.quickBarOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
-    Loader { anchors.fill: parent; z: 60; active: win.settingsOpen; sourceComponent: SettingsOverlay { hostWindow: win; section: win.settingsInitialSection; onCloseRequested: { win.settingsOpen = false; win.settingsInitialSection = "general" } onOpenDuplicates: win.openOverlay("duplicateOpen") } }
-    Loader { anchors.fill: parent; z: 62; active: win.duplicateOpen; sourceComponent: DuplicateOverlay { onCloseRequested: win.duplicateOpen = false } }
+    Loader { id: settingsLoader; anchors.fill: parent; z: 60; active: win.settingsOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: SettingsOverlay { hostWindow: win; section: win.settingsInitialSection; onCloseRequested: { win.settingsOpen = false; win.settingsInitialSection = "general" } onOpenDuplicates: win.openOverlay("duplicateOpen") } }
+    Loader { anchors.fill: parent; z: 62; active: win.duplicateOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: DuplicateOverlay { onCloseRequested: win.duplicateOpen = false } }
     Loader { anchors.fill: parent; z: 65; active: win.paletteOpen; sourceComponent: CommandPalette { onCloseRequested: win.paletteOpen = false; onRunAction: function(id, arg) { win.dispatchCommand(id, arg) } } }
-    Loader { anchors.fill: parent; z: 70; active: win.shortcutsOpen; sourceComponent: ShortcutsOverlay { onCloseRequested: win.shortcutsOpen = false } }
+    Loader { anchors.fill: parent; z: 70; active: win.shortcutsOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: ShortcutsOverlay { onCloseRequested: win.shortcutsOpen = false } }
 
     Loader {
         active: win.standaloneQuickBarOpen

@@ -176,13 +176,14 @@ Item {
                     }
                 }
 
-                // Centered Action Buttons Row
+                // Centered / Responsive Action Buttons
                 Item {
                     Layout.fillWidth: true
-                    implicitHeight: btnRow.implicitHeight
-                    Row {
-                        id: btnRow
-                        anchors.horizontalCenter: parent.horizontalCenter
+                    implicitHeight: btnFlow.implicitHeight
+                    Flow {
+                        id: btnFlow
+                        width: parent.width
+                        x: Math.max(0, Math.round((parent.width - childrenRect.width) / 2))
                         spacing: Theme.dp(10)
                         UiBtn {
                             label: Theme.t("qt.about.repoBtn", "FontManager-Qt 仓库")

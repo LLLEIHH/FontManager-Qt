@@ -9,7 +9,7 @@
  *     宽容的结果是 Agent 拿着「看起来正常」的答案说错话 —— 只有 MCP 层拦住才有效；
  *   · 每个用例在改动回退后都会变红（校验不在 → 请求照发 / 值被静默改掉）。
  */
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -29,6 +29,7 @@ import {
   isFileLockError,
   isPidAlive,
   licenseClasses,
+  listRegistryInstallDirs,
   parseInstallLocations,
   parseLicense,
   parseLimit,
@@ -45,7 +46,9 @@ import {
 } from "../mcp/index.mjs";
 
 // ── 让 readApi() 读得到东西：造一份临时 api.json，指向一个不会真的被连接的地址 ──
+const tempCleanupPaths: string[] = [];
 const apiFile = path.join(os.tmpdir(), `zfm-mcp-test-${process.pid}.json`);
+tempCleanupPaths.push(apiFile);
 fs.writeFileSync(
   apiFile,
   JSON.stringify({
@@ -56,6 +59,15 @@ fs.writeFileSync(
 );
 process.env.ZFM_API_JSON = apiFile;
 process.env.ZFM_CLIENT_NAME = "workbuddy";
+after(() => {
+  for (const p of tempCleanupPaths) {
+    try {
+      fs.rmSync(p, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  }
+});
 
 type Call = { url: string; method: string; body: unknown };
 
@@ -156,9 +168,17 @@ test("parseOffset 默认 0，负数拒绝", () => {
   assert.throws(() => parseOffset("x"), /整数/);
 });
 
-test("parseLicense 1.5.0：认服务端四类真值 + free 聚合别名，timelimited 明确拒绝（不再静默回空）", () => {
+test("parseLicense：认服务端五类真值（含 timelimited）+ free 聚合别名，拒绝非法值", () => {
   // 服务端 copyrightClass 的真值（大小写无关）
-  for (const v of ["free_commercial", "free_personal", "paid", "unknown", "FREE_COMMERCIAL", " paid "]) {
+  for (const v of [
+    "free_commercial",
+    "free_personal",
+    "paid",
+    "timelimited",
+    "unknown",
+    "FREE_COMMERCIAL",
+    " paid ",
+  ]) {
     assert.equal(parseLicense(v), v.trim().toLowerCase());
   }
   // free 保留为聚合别名：老的 list_fonts{license:"free"} 不能突然报错
@@ -166,15 +186,7 @@ test("parseLicense 1.5.0：认服务端四类真值 + free 聚合别名，timeli
   assert.equal(parseLicense(" Free "), "free");
   assert.deepEqual(licenseClasses("free"), ["free_commercial", "free_personal"]);
   assert.deepEqual(licenseClasses("paid"), ["paid"], "真值不展开");
-  // timelimited 是服务端根本不存在的分类（1.4.0 白名单里的幽灵）—— 必须明说并指路
-  assert.throws(
-    () => parseLicense("timelimited"),
-    (e: Error) => {
-      assert.match(e.message, /服务端没有这个分类/);
-      assert.match(e.message, /license:"free"/, "要指路到聚合别名");
-      return true;
-    }
-  );
+  assert.deepEqual(licenseClasses("timelimited"), ["timelimited"], "timelimited 是服务端真值");
   for (const bad of ["xyz", "expired", "", undefined, null]) {
     assert.throws(() => parseLicense(bad as string), /license/, String(bad));
   }
@@ -186,6 +198,7 @@ test("parseLicense 1.5.0：认服务端四类真值 + free 聚合别名，timeli
     "free_commercial",
     "free_personal",
     "paid",
+    "timelimited",
     "unknown",
   ]);
 });
@@ -779,6 +792,15 @@ test("E. parseInstallLocations: 真实 reg query 输出里只认带 InstallLocat
     ["E:\\Users\\me\\Desktop\\FontManager", "C:\\Program Files\\FontManager"],
     "只有 DisplayName 没有 InstallLocation 的干扰块不能被当成命中；非 FontManager 的 InstallLocation 也不能要"
   );
+  assert.deepEqual(
+    parseInstallLocations(
+      "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FontManager\r\n" +
+        '    DisplayName    REG_SZ    FontManager\r\n' +
+        '    InstallLocation    REG_SZ    "D:\\Apps\\FontManager"\r\n'
+    ),
+    ["D:\\Apps\\FontManager"],
+    "带引号的 InstallLocation 应剥掉引号"
+  );
   assert.deepEqual(parseInstallLocations(""), []);
   assert.deepEqual(parseInstallLocations("no key header here"), []);
   assert.deepEqual(parseInstallLocations(undefined as unknown as string), []);
@@ -1183,22 +1205,22 @@ test("P1-1a. fonts_by_license{license:'free'}：两类各扫一遍，totalFaces 
   }
 });
 
-test("P1-1b. timelimited 在发请求前就被拒绝，并指路 free（不再静默回 0）", async () => {
-  const s = stubFetchByUrl(() => json({ total: 0, faces: [] }));
+test("P1-1b. timelimited 作为合法版权分类透传到服务端查询", async () => {
+  const totals = {
+    faces: 10,
+    byClass: { free_commercial: 2, free_personal: 1, paid: 2, timelimited: 1, unknown: 4 },
+  };
+  const s = stubFetchByUrl(
+    licenseRouter(totals, { timelimited: [{ id: "tl1", family: "TrialFont" }] })
+  );
   try {
-    await assert.rejects(
-      () => runTool("fonts_by_license", { license: "timelimited" }),
-      (e: Error) => {
-        assert.match(e.message, /服务端没有这个分类/);
-        assert.match(e.message, /license:"free"/);
-        return true;
-      }
-    );
-    await assert.rejects(
-      () => runTool("list_fonts", { license: "timelimited" }),
-      /服务端没有这个分类/
-    );
-    assert.equal(s.calls.length, 0, "白名单没通过就不该发任何请求");
+    const out = await runTool("fonts_by_license", { license: "timelimited" });
+    assert.equal(out.license, "timelimited");
+    assert.deepEqual(out.families, ["TrialFont"]);
+    assert.equal(out.totalFaces, 1);
+    const lf = await runTool("list_fonts", { license: "timelimited" });
+    assert.equal(lf.total, 1);
+    assert.ok(s.calls.some((c) => c.url.includes("license=timelimited")));
   } finally {
     s.restore();
   }
@@ -1220,7 +1242,7 @@ test("P1-1c. fonts_by_license 的 coverage：classified + unclassified === faces
     assert.match(out.note, /copyrightClass/);
     assert.match(out.note, /list_fonts\{query\}/, "要给出「怎么查到未分类的那些」的路子");
     const light = s.calls.filter((c) => c.url.includes("limit=1"));
-    assert.equal(light.length, 5, "全库 + 四类，一共 5 个轻量请求（不拉全量）");
+    assert.equal(light.length, 6, "全库 + 五类，一共 6 个轻量请求（不拉全量）");
   } finally {
     s.restore();
   }
@@ -1359,6 +1381,7 @@ test("B3. list_plugins 瘦身视图变 10 个字段（含 running）：enabled �
 /** 造一个真的存在的 zip（parseZipPath 会 statSync，路径不存在就报错）。 */
 function makeTempZip(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zfm-plugin-zip-"));
+  tempCleanupPaths.push(dir);
   const file = path.join(dir, "FM-FAKE.zip");
   fs.writeFileSync(file, "PK\u0005\u0006");
   return file;
@@ -2303,4 +2326,62 @@ test("1.7.0 set_tags / manage_collection / set_note / batch_curate 正常调用�
   } finally {
     s.restore();
   }
+});
+
+test("FontManager-Qt 404 时插件与运行时工具返回明确不可用提示", async () => {
+  const zip = makeTempZip();
+  const s = stubFetchByUrl(() => json({ error: "Not Found" }, 404));
+  try {
+    for (const [tool, args] of [
+      ["list_plugins", {}],
+      ["set_plugin_enabled", { id: "FM-X", enabled: true }],
+      ["uninstall_plugin", { id: "FM-X", confirm: true }],
+      ["install_plugin", { path: zip }],
+      ["list_runtimes", {}],
+    ] as Array<[string, Record<string, unknown>]>) {
+      await assert.rejects(
+        () => runTool(tool, args),
+        (e: Error) => {
+          assert.match(e.message, /FontManager-Qt/);
+          assert.match(e.message, /404/);
+          assert.ok(e.message.includes(tool), `应点名工具 ${tool}`);
+          return true;
+        }
+      );
+    }
+  } finally {
+    s.restore();
+  }
+});
+
+test("listRegistryInstallDirs 直查 Uninstall\\FontManager 并在 /s 权限报错时抢救 stdout", () => {
+  if (process.platform !== "win32") return;
+  const calls: string[][] = [];
+  const dirs = listRegistryInstallDirs({
+    execFileSync: (_bin: string, args: string[]) => {
+      calls.push(args);
+      if (args.includes("/v")) {
+        if (args[1].startsWith("HKCU\\")) {
+          return (
+            "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FontManager\r\n" +
+            '    InstallLocation    REG_SZ    "D:\\Apps\\FontManager"\r\n'
+          );
+        }
+        throw Object.assign(new Error("not found"), { status: 1 });
+      }
+      if (args[1].startsWith("HKLM\\Software\\Microsoft")) {
+        const err = Object.assign(new Error("access denied"), {
+          status: 1,
+          stdout:
+            "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{OLD}\r\n" +
+            "    DisplayName    REG_SZ    FontManager\r\n" +
+            "    InstallLocation    REG_SZ    C:\\Program Files\\FontManager\r\n",
+        });
+        throw err;
+      }
+      return "";
+    },
+  });
+  assert.deepEqual(dirs, ["D:\\Apps\\FontManager", "C:\\Program Files\\FontManager"]);
+  assert.ok(calls.some((c) => c.includes("/v") && c[1].endsWith("\\FontManager")));
 });

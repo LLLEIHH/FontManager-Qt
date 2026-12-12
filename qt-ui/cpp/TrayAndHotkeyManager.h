@@ -29,6 +29,22 @@ public:
     /// Show a native Windows tray balloon notification (used when minimizing to tray).
     Q_INVOKABLE void showTrayNotice(const QString &title, const QString &message);
 
+    /// Update localized tray menu labels and tooltip text (called on startup and locale change).
+    void updateTrayStrings(const QString &tipFormat,
+                           const QString &showLabel,
+                           const QString &quickBarFormat,
+                           const QString &rescanLabel,
+                           const QString &trimLabel,
+                           const QString &quitLabel);
+
+    QString trayShowLabel() const { return m_strShow; }
+    QString trayQuickBarFormat() const { return m_strQuickBarFmt; }
+    QString trayRescanLabel() const { return m_strRescan; }
+    QString trayTrimLabel() const { return m_strTrim; }
+    QString trayQuitLabel() const { return m_strQuit; }
+    unsigned int taskbarCreatedMsg() const { return m_taskbarCreatedMsg; }
+    void readdTrayIcon();
+
 signals:
     void hotkeyChanged();
     void showMainWindowRequested();
@@ -36,17 +52,28 @@ signals:
     void rescanRequested();
     void trimMemoryRequested();
     void quitRequested();
+    void openCliFileRequested(const QString &path);
 
 private:
     void initNative();
     void teardownNative();
+    void updateTrayTip();
 
     void *m_hwnd = nullptr;
     void *m_icon = nullptr;
     bool m_ownsIcon = false;
     bool m_trayAdded = false;
     bool m_hotkeyOk = false;
+    unsigned int m_hotkeyMods = 0;
+    unsigned int m_hotkeyVk = 0;
+    unsigned int m_taskbarCreatedMsg = 0;
     QString m_hotkeyLabel = QStringLiteral("Alt+`");
+    QString m_strTipFmt = QStringLiteral("FontManager ({hotkey})");
+    QString m_strShow = QStringLiteral("显示主窗口 FontManager");
+    QString m_strQuickBarFmt = QStringLiteral("速览选字浮窗 ({hotkey})");
+    QString m_strRescan = QStringLiteral("重新扫描字库");
+    QString m_strTrim = QStringLiteral("释放缓存与显存");
+    QString m_strQuit = QStringLiteral("退出 FontManager");
 };
 
 } // namespace zfm

@@ -54,8 +54,8 @@ public:
 
     void reload();
     void notifyFamilyMutated(const QString &familyName);
-    QStringList allFilteredNames() const;
-    QStringList rangeNames(const QString &fromFamily, const QString &toFamily) const;
+    Q_INVOKABLE QStringList allFilteredNames() const;
+    Q_INVOKABLE QStringList rangeNames(const QString &fromFamily, const QString &toFamily) const;
 
 signals:
     void countChanged();
@@ -65,6 +65,7 @@ private:
 
     const FontManagerCore *m_core;
     int m_cachedCount = 0;
+    mutable uint64_t m_cachedGen = 0;
     mutable std::unordered_map<int, FamilyRowDto> m_rowCache;
 };
 

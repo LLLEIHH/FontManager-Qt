@@ -78,7 +78,7 @@ pub(crate) fn face_portable_key(ps: Option<&str>, family: &str, style: &str, wei
 
 fn face_to_snapshot_entry(f: &FontFace) -> SnapshotEntry {
     SnapshotEntry {
-        key: face_portable_key(f.postscript_name.as_deref(), &f.family, &f.style, f.weight),
+        key: fontmanager_core::services::fonts::face_key(f),
         path: None,
         family: f.family.clone(),
         style: f.style.clone(),
@@ -434,10 +434,12 @@ impl FontManagerCore {
     pub fn remove_missing_from_snapshot(&self, name: &str) -> Result<u32, String> {
         let (alive_keys, alive_families): (HashSet<String>, HashSet<String>) = {
             let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
-            (
-                idx.faces.iter().map(|f| face_portable_key(f.postscript_name.as_deref(), &f.family, &f.style, f.weight)).collect(),
-                idx.families.iter().map(|f| f.name.clone()).collect(),
-            )
+            let mut keys = HashSet::with_capacity(idx.faces.len() * 2);
+            for f in idx.faces.iter() {
+                keys.insert(fontmanager_core::services::fonts::face_key(f));
+                keys.insert(face_portable_key(f.postscript_name.as_deref(), &f.family, &f.style, f.weight));
+            }
+            (keys, idx.families.iter().map(|f| f.name.clone()).collect())
         };
         let removed = {
             let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
@@ -542,7 +544,7 @@ impl FontManagerCore {
         Ok(format!("已导出 {count} 个字族到 {dest_path}"))
     }
 
-    pub fn export_curation_json(&self, dest_path: &str) -> Result<String, String> {
+    pub(crate) fn build_curation_json(&self) -> Result<(String, usize, usize, usize), String> {
         let st = self.store.0.lock().map_err(|e| e.to_string())?;
         let payload = serde_json::json!({
             "format": "fontmanager-curation", "version": 1,
@@ -552,14 +554,18 @@ impl FontManagerCore {
             "copyrightStatus": st.prefs.get("copyrightStatus").cloned().unwrap_or_else(|| serde_json::json!({})),
             "copyrightExpiry": st.prefs.get("copyrightExpiry").cloned().unwrap_or_else(|| serde_json::json!({})),
         });
-        fs::write(dest_path, serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?)
-            .map_err(|e| format!("导出整理数据失败：{e}"))?;
-        Ok(format!("已导出整理数据（{} 收藏 · {} 分组 · {} 快照）", st.favorites.len(), st.collections.len(), st.snapshots.len()))
+        let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+        Ok((text, st.favorites.len(), st.collections.len(), st.snapshots.len()))
     }
 
-    pub fn import_curation_json(&self, src_path: &str) -> Result<String, String> {
-        let raw = fs::read_to_string(src_path).map_err(|e| format!("读取整理数据失败：{e}"))?;
-        let val: serde_json::Value = serde_json::from_str(&raw).map_err(|e| format!("JSON 解析失败：{e}"))?;
+    pub fn export_curation_json(&self, dest_path: &str) -> Result<String, String> {
+        let (text, favs, cols, snaps) = self.build_curation_json()?;
+        fs::write(dest_path, text).map_err(|e| format!("导出整理数据失败：{e}"))?;
+        Ok(format!("已导出整理数据（{favs} 收藏 · {cols} 分组 · {snaps} 快照）"))
+    }
+
+    pub(crate) fn merge_curation_json_str(&self, raw: &str) -> Result<String, String> {
+        let val: serde_json::Value = serde_json::from_str(raw).map_err(|e| format!("JSON 解析失败：{e}"))?;
         {
             let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
             let get_val = |k: &str| val.get(k).cloned();
@@ -597,25 +603,76 @@ impl FontManagerCore {
         Ok("已合并导入整理数据（标签 / 分组 / 快照 / 收藏 / 备注 / 评分 / 版权）".into())
     }
 
+    pub fn import_curation_json(&self, src_path: &str) -> Result<String, String> {
+        let raw = fs::read_to_string(src_path).map_err(|e| format!("读取整理数据失败：{e}"))?;
+        self.merge_curation_json_str(&raw)
+    }
+
     // ── Multi-Library Directories & Label Resync ────────────────────────────
 
-    pub fn set_library_dir_enabled(&self, enabled: bool) -> Result<(), String> {
+    fn resolved_scope_dir(st: &store::AppState) -> Option<String> {
+        if let Some(d) = st.active_library_dir() {
+            let clean = d.trim();
+            if !clean.is_empty() { return Some(clean.to_string()); }
+        }
+        if cfg!(test) {
+            None
+        } else {
+            Some(scanner::managed_font_dir().to_string_lossy().into_owned())
+        }
+    }
+
+    pub(crate) fn transition_library_scope(
+        st: &mut store::AppState,
+        mutate: impl FnOnce(&mut store::AppState) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let old_dir = Self::resolved_scope_dir(st);
+        if let Some(ref old) = old_dir {
+            let _ = fontmanager_core::library_scope::save_from(st, Some(old.as_str()));
+        }
+        mutate(st)?;
+        let new_dir = Self::resolved_scope_dir(st);
+        let changed = match (&old_dir, &new_dir) {
+            (Some(a), Some(b)) => activation::norm_path(a) != activation::norm_path(b),
+            (None, None) => false,
+            _ => true,
+        };
+        if changed {
+            fontmanager_core::library_scope::clear(st);
+            if let Some(ref next) = new_dir {
+                let _ = fontmanager_core::library_scope::load_into(st, Some(next.as_str()));
+            }
+        }
+        Ok(changed)
+    }
+
+    fn mutate_library_dir_and_reload_scope(
+        &self,
+        mutate: impl FnOnce(&mut store::AppState) -> Result<(), String>,
+    ) -> Result<(), String> {
         {
             let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
-            st.library_dir_enabled = enabled;
-            if enabled && st.library_dir.is_none() { st.library_dir = st.library_dirs.first().cloned(); }
+            Self::transition_library_scope(&mut st, mutate)?;
             self.save_state(&st)?;
         }
+        self.recompute_filter();
         self.restart_watcher_if_enabled();
         Ok(())
+    }
+
+    pub fn set_library_dir_enabled(&self, enabled: bool) -> Result<(), String> {
+        self.mutate_library_dir_and_reload_scope(|st| {
+            st.library_dir_enabled = enabled;
+            if enabled && st.library_dir.is_none() { st.library_dir = st.library_dirs.first().cloned(); }
+            Ok(())
+        })
     }
 
     fn activate_library_dir_inner(&self, dir: &str, require_exists: bool) -> Result<(), String> {
         let clean = dir.trim();
         if clean.is_empty() { return Err("字体库路径不能为空".into()); }
         if require_exists && !Path::new(clean).is_dir() { return Err(format!("字体库目录不存在：{clean}")); }
-        {
-            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        self.mutate_library_dir_and_reload_scope(|st| {
             if !st.library_dirs.iter().any(|d| d.eq_ignore_ascii_case(clean)) {
                 if st.library_dirs.len() >= store::MAX_LIBRARY_DIRS {
                     return Err(format!("最多保存 {} 个自定义字体库目录", store::MAX_LIBRARY_DIRS));
@@ -624,10 +681,8 @@ impl FontManagerCore {
             }
             st.library_dir = Some(clean.to_string());
             st.library_dir_enabled = true;
-            self.save_state(&st)?;
-        }
-        self.restart_watcher_if_enabled();
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn add_library_dir(&self, dir: &str) -> Result<(), String> { self.activate_library_dir_inner(dir, true) }
@@ -637,8 +692,7 @@ impl FontManagerCore {
         let (old_c, new_c) = (old_dir.trim(), new_dir.trim());
         if new_c.is_empty() || old_c.eq_ignore_ascii_case(new_c) { return Ok(()); }
         if !Path::new(new_c).is_dir() { return Err(format!("目录不存在：{new_c}")); }
-        {
-            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        self.mutate_library_dir_and_reload_scope(|st| {
             if st.library_dirs.iter().any(|d| d.eq_ignore_ascii_case(new_c)) {
                 st.library_dir = Some(new_c.to_string());
                 st.library_dir_enabled = true;
@@ -648,25 +702,20 @@ impl FontManagerCore {
                     st.library_dir = Some(new_c.to_string());
                 }
             }
-            self.save_state(&st)?;
-        }
-        self.restart_watcher_if_enabled();
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn remove_library_dir(&self, dir: &str) -> Result<(), String> {
         let clean = dir.trim();
-        {
-            let mut st = self.store.0.lock().map_err(|e| e.to_string())?;
+        self.mutate_library_dir_and_reload_scope(|st| {
             st.library_dirs.retain(|d| !d.eq_ignore_ascii_case(clean));
             if st.library_dir.as_deref().is_some_and(|cur| cur.eq_ignore_ascii_case(clean)) {
                 st.library_dir = st.library_dirs.first().cloned();
                 if st.library_dir.is_none() { st.library_dir_enabled = false; }
             }
-            self.save_state(&st)?;
-        }
-        self.restart_watcher_if_enabled();
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn resync_library_labels(&self, dry_run: bool) -> Result<LabelResyncReportDto, String> {
@@ -754,7 +803,9 @@ impl FontManagerCore {
             .unwrap_or_default();
         if allowed { if !cur.iter().any(|x| x == &clean) { cur.push(clean); } } else { cur.retain(|x| x != &clean); }
         ensure_prefs_object(&mut st).insert("apiDangerousAllow".into(), serde_json::json!(cur));
-        self.save_state(&st)?;
+        #[cfg(test)]
+        if self.skip_disk_save { return Ok(cur); }
+        store::save_prefs(&st)?;
         Ok(cur)
     }
 

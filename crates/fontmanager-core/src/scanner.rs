@@ -122,7 +122,10 @@ fn font_dirs() -> Vec<(PathBuf, FontSource)> {
     }
     #[cfg(target_os = "windows")]
     {
-        dirs_list.push((PathBuf::from("C:\\Windows\\Fonts"), FontSource::System));
+        let sys_root = std::env::var("SystemRoot")
+            .or_else(|_| std::env::var("WINDIR"))
+            .unwrap_or_else(|_| "C:\\Windows".into());
+        dirs_list.push((PathBuf::from(sys_root).join("Fonts"), FontSource::System));
         if let Some(local) = dirs::data_local_dir() {
             dirs_list.push((local.join("Microsoft\\Windows\\Fonts"), FontSource::User));
         }
@@ -467,8 +470,21 @@ fn system_font_dir() -> Option<PathBuf> {
 ///
 /// 归置前必须过这一关：PostScript 名只说明「同一个字体谱系」，不说明「同一份文件」——
 /// 系统里是 v7、库里是 v5，名字一模一样但笔画细节不同，替用户挪走就是毁资料。
-fn same_bytes(a: &Path, b: &Path) -> bool {
+fn read_chunk(f: &mut std::fs::File, buf: &mut [u8]) -> Result<usize, std::io::Error> {
     use std::io::Read;
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        match f.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
+}
+
+fn same_bytes(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
         return false;
     };
@@ -481,13 +497,11 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
     let mut ba = vec![0u8; 64 * 1024];
     let mut bb = vec![0u8; 64 * 1024];
     loop {
-        let na = match fa.read(&mut ba) {
-            Ok(n) => n,
-            Err(_) => return false,
+        let Ok(na) = read_chunk(&mut fa, &mut ba) else {
+            return false;
         };
-        let nb = match fb.read(&mut bb) {
-            Ok(n) => n,
-            Err(_) => return false,
+        let Ok(nb) = read_chunk(&mut fb, &mut bb) else {
+            return false;
         };
         if na != nb {
             return false;
@@ -669,8 +683,18 @@ pub fn dedupe_library(library: &Path, dry_run: bool) -> DedupeReport {
                 continue;
             }
         }
-        let ok = std::fs::rename(&p, &target).is_ok()
-            || (std::fs::copy(&p, &target).is_ok() && std::fs::remove_file(&p).is_ok());
+        let ok = if std::fs::rename(&p, &target).is_ok() {
+            true
+        } else if std::fs::copy(&p, &target).is_ok() {
+            if std::fs::remove_file(&p).is_ok() {
+                true
+            } else {
+                let _ = std::fs::remove_file(&target);
+                false
+            }
+        } else {
+            false
+        };
         if ok {
             moved_ok += 1;
             items.push(DedupeItem {
@@ -685,8 +709,8 @@ pub fn dedupe_library(library: &Path, dry_run: bool) -> DedupeReport {
         let mut log = read_dedupe_log(library);
         log.version = 1;
         log.items.extend(items);
-        if let Ok(s) = serde_json::to_string_pretty(&log) {
-            let _ = std::fs::write(dedupe_log_path(library), s);
+        if let Ok(s) = serde_json::to_vec_pretty(&log) {
+            let _ = crate::store::write_bytes_atomic(&dedupe_log_path(library), &s);
         }
     }
     report.moved = moved_ok;

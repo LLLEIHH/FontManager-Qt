@@ -41,28 +41,32 @@ Rectangle {
     border.color: danger ? Theme.expiryRed : (active || isHot ? Theme.borderHover : Theme.border)
     opacity: enabledBtn ? 1.0 : 0.45
 
-    Canvas {
-        id: dashCanvas
-        visible: btn.dashed
+    Loader {
         anchors.fill: parent
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            ctx.strokeStyle = btn.isHot ? Theme.borderHover : Theme.border
-            ctx.lineWidth = Math.max(1, Theme.hairline())
-            ctx.setLineDash([4, 3])
-            var r = Theme.dp(btn.radiusDp), x = 0.5, y = 0.5, w = width - 1, h = height - 1
-            ctx.beginPath()
-            ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r)
-            ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-            ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r)
-            ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y)
-            ctx.closePath(); ctx.stroke()
+        active: btn.dashed
+        sourceComponent: Component {
+            Canvas {
+                id: dashCanvas
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    ctx.strokeStyle = btn.isHot ? Theme.borderHover : Theme.border
+                    ctx.lineWidth = Math.max(1, Theme.hairline())
+                    ctx.setLineDash([4, 3])
+                    var r = Theme.dp(btn.radiusDp), x = 0.5, y = 0.5, w = width - 1, h = height - 1
+                    ctx.beginPath()
+                    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+                    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+                    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+                    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y)
+                    ctx.closePath(); ctx.stroke()
+                }
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                Connections { target: btn; function onIsHotChanged() { dashCanvas.requestPaint() } }
+                Connections { target: Theme; function onDarkChanged() { dashCanvas.requestPaint() } }
+            }
         }
-        onWidthChanged: if (visible) requestPaint()
-        onHeightChanged: if (visible) requestPaint()
-        Connections { target: btn; function onIsHotChanged() { if (btn.dashed) dashCanvas.requestPaint() } }
-        Connections { target: Theme; function onDarkChanged() { if (btn.dashed) dashCanvas.requestPaint() } }
     }
 
     RowLayout {

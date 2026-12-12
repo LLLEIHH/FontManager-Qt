@@ -14,9 +14,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$ExeSrc = Join-Path $RepoRoot (Join-Path $BuildDir "FontManagerQt.exe")
+$BuildPath = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $RepoRoot $BuildDir }
+$ExeSrc = Join-Path $BuildPath "FontManagerQt.exe"
 $QmlDir = Join-Path $RepoRoot "qt-ui\qml"
-$Dest = Join-Path $RepoRoot $OutDir
+$Dest = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $RepoRoot $OutDir }
 $Windeployqt = Join-Path $QtBinDir "windeployqt.exe"
 
 if (-not (Test-Path $ExeSrc)) {
@@ -51,6 +52,56 @@ if (Test-Path $McpSrc) {
     --no-system-dxc-compiler `
     --no-opengl-sw `
     (Join-Path $Dest "FontManagerQt.exe")
+if ($LASTEXITCODE -ne 0) {
+    throw "windeployqt.exe failed with exit code $LASTEXITCODE"
+}
+
+# Deploy app-local MSVC x64 CRT DLLs so clean Windows machines without VC++ Redist launch reliably
+$CrtDir = $null
+$RedistRoots = @()
+if ($env:VCToolsRedistDir -and (Test-Path $env:VCToolsRedistDir)) {
+    $RedistRoots += $env:VCToolsRedistDir
+}
+$VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $VsWhere) {
+    $vsInst = & $VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null | Select-Object -First 1
+    if ($vsInst) {
+        $redistParent = Join-Path $vsInst "VC\Redist\MSVC"
+        if (Test-Path $redistParent) {
+            $RedistRoots += (Get-ChildItem $redistParent -Directory | Sort-Object Name -Descending | Select-Object -ExpandProperty FullName)
+        }
+    }
+}
+foreach ($fallbackVs in @(
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC",
+    "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Redist\MSVC",
+    "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC",
+    "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Redist\MSVC"
+)) {
+    if (Test-Path $fallbackVs) {
+        $RedistRoots += (Get-ChildItem $fallbackVs -Directory | Sort-Object Name -Descending | Select-Object -ExpandProperty FullName)
+    }
+}
+foreach ($root in $RedistRoots) {
+    $x64Dir = Join-Path $root "x64"
+    if (Test-Path $x64Dir) {
+        $hit = Get-ChildItem $x64Dir -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+        if ($hit -and (Test-Path (Join-Path $hit.FullName "vcruntime140.dll"))) {
+            $CrtDir = $hit.FullName
+            break
+        }
+    }
+}
+if (-not $CrtDir) {
+    throw "Could not locate MSVC x64 CRT redistributable directory (vcruntime140.dll / msvcp140.dll)."
+}
+$CrtDlls = @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "concrt140.dll")
+foreach ($dll in $CrtDlls) {
+    $src = Join-Path $CrtDir $dll
+    if (Test-Path $src) {
+        Copy-Item $src (Join-Path $Dest $dll) -Force
+    }
+}
 
 # Prune unused Qt Quick Controls styles (app locks QQuickStyle::setStyle("Basic"))
 # and unused QML modules / runtime shader compilers not imported by our QML.
@@ -91,6 +142,13 @@ foreach ($rel in $UnusedQmlDirs) {
 
 # Remove Qt Creator IDE-only QML type metadata (*.qmltypes) — unused at runtime
 Get-ChildItem -Path (Join-Path $Dest "qml") -Recurse -Filter "*.qmltypes" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
+# Verify critical runtime files exist before succeeding
+foreach ($req in @("FontManagerQt.exe", "Qt6Core.dll", "platforms\qwindows.dll", "vcruntime140.dll", "msvcp140.dll")) {
+    if (-not (Test-Path (Join-Path $Dest $req))) {
+        throw "Packaged output is missing required runtime file: $req"
+    }
+}
 
 $TotalBytes = (Get-ChildItem $Dest -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $TotalMb = [math]::Round($TotalBytes / 1MB, 1)

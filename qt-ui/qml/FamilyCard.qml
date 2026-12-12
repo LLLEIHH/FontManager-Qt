@@ -194,7 +194,6 @@ Rectangle {
                         onClicked: function(m) {
                             m.accepted = true
                             Backend.setFaceActive(fRow.faceData.id, card.familyName, !fRow.faceData.active)
-                            card.expandedFaces = Backend.familyFaces(card.familyName)
                         }
                     }
                     ToolTip.visible: eyeMa.containsMouse; ToolTip.delay: 450; ToolTip.text: fRow.faceData.active ? Theme.t("hint.faceToggleOn", "这个字重已启用，点击可停用") : Theme.t("hint.faceToggleOff", "这个字重未启用，点击可启用")
@@ -268,7 +267,7 @@ Rectangle {
                 RowLayout {
                     id: stRow; anchors.centerIn: parent; spacing: Theme.dp(3)
                     LucideIcon { name: "chevron-right"; size: Theme.dp(12); color: Theme.textTertiary; rotation: card.expanded ? 90 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } } }
-                    Text { text: card.partialActive ? Theme.t("card.stylesPartial", "{active}/{total} 已启用", { active: card.activeCount, total: card.faceCount }) : Theme.t("card.stylesCount_other", "{count} 种样式", { count: card.faceCount }); color: card.partialActive ? Theme.activeGreen : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                    Text { text: card.partialActive ? Theme.t("card.stylesPartial", "{active}/{total} 已启用", { active: card.activeCount, total: card.faceCount }) : Theme.tp("card.stylesCount", card.faceCount, "{count} 种样式"); color: card.partialActive ? Theme.activeGreen : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
                 }
                 MouseArea {
                     id: stMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -393,6 +392,12 @@ Rectangle {
         width: Math.min(card.width - Theme.dp(24), Theme.dp(360))
         height: Math.min(Theme.dp(280), facePopList.contentHeight + Theme.dp(14))
         padding: Theme.dp(5); closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onAboutToShow: {
+            var popH = Math.min(Theme.dp(280), facePopList.contentHeight + Theme.dp(14))
+            var gp = card.mapToItem(null, 0, Theme.dp(38))
+            var winH = Overlay.overlay ? Overlay.overlay.height : 800
+            y = (gp.y + popH > winH - Theme.dp(12)) ? Math.max(-gp.y + Theme.dp(12), Theme.dp(30) - popH) : Theme.dp(38)
+        }
         onClosed: card.hoveredFaceId = ""
         background: Rectangle { radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover }
         contentItem: ListView {

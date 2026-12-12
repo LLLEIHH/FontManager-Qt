@@ -7,9 +7,12 @@ Rectangle {
     property var options: []
     property string value: ""
     property bool fillWidth: false
+    property bool enabledSeg: true
     property int segHeight: 28
     property int fontSize: 11
     signal picked(string id)
+
+    opacity: enabledSeg ? 1.0 : 0.55
 
     implicitHeight: Theme.dp(segHeight)
     implicitWidth: segRow.implicitWidth + Theme.dp(6)
@@ -59,7 +62,8 @@ Rectangle {
                     id: oMa
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    enabled: seg.enabledSeg
+                    cursorShape: seg.enabledSeg ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: seg.picked(String(opt.modelData.id))
                 }
             }

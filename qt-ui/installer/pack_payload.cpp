@@ -94,7 +94,9 @@ int wmain(int argc, wchar_t *argv[]) {
     }
     std::sort(files.begin(), files.end(), [](const Entry &a, const Entry &b) { return a.relUtf8 < b.relUtf8; });
 
-    fs::create_directories(outPath.parent_path());
+    if (!outPath.parent_path().empty()) {
+        fs::create_directories(outPath.parent_path());
+    }
     std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
     if (!out) { std::wcerr << L"Cannot create output: " << outPath.wstring() << L"\n"; return 1; }
 
@@ -167,6 +169,7 @@ int wmain(int argc, wchar_t *argv[]) {
     ph.blockCount = blockCount;
     out.seekp(static_cast<std::streamoff>(payloadOffset), std::ios::beg);
     out.write(reinterpret_cast<const char *>(&ph), sizeof(ph));
+    if (!out) { std::wcerr << L"Failed writing PackHeader\n"; return 1; }
 
     // 4. Write SFX trailer at EOF
     out.seekp(0, std::ios::end);
@@ -175,6 +178,8 @@ int wmain(int argc, wchar_t *argv[]) {
     tr.payloadSize = compBytes;
     std::memcpy(tr.magic, zfm_sfx::kTrailerMagic, 8);
     out.write(reinterpret_cast<const char *>(&tr), sizeof(tr));
+    out.flush();
+    if (!out) { std::wcerr << L"Failed writing SFX trailer\n"; return 1; }
     out.close();
 
     const double rawMb = static_cast<double>(totalRawFiles) / (1024.0 * 1024.0);

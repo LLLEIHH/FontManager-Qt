@@ -8,7 +8,7 @@ Popup {
     property var hostWindow: null
     property string activeSubKind: "" // "" | "tag" | "collection" | "snapshot"
 
-    width: Theme.dp(188)
+    width: Theme.dp(216)
     height: Math.min(Theme.dp(480), Math.max(Theme.dp(240), (hostWindow ? hostWindow.height - Theme.dp(130) : Theme.dp(480))))
     topPadding: Theme.dp(4); bottomPadding: Theme.dp(4); leftPadding: Theme.dp(4); rightPadding: Theme.dp(2)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -20,7 +20,7 @@ Popup {
     component SectionHeading: Item {
         property string title: ""
         width: menuCol.width; height: Theme.dp(22)
-        Text { anchors.left: parent.left; anchors.leftMargin: Theme.dp(10); anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.dp(2); text: parent.title; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
+        Text { anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.dp(2); text: parent.title; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold; elide: Text.ElideRight }
     }
     component OptionRow: Rectangle {
         id: optRow
@@ -50,7 +50,7 @@ Popup {
             width: acc.width; height: Theme.dp(28); radius: Theme.dp(4); color: (acc.open || hMa.containsMouse) ? Theme.e2 : "transparent"
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: Theme.dp(8); anchors.rightMargin: Theme.dp(6); spacing: Theme.dp(6)
-                Text { text: acc.title; color: acc.open ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); Layout.fillWidth: true }
+                Text { text: acc.title; color: acc.open ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); elide: Text.ElideRight; Layout.fillWidth: true }
                 Rectangle {
                     visible: acc.badge > 0; implicitWidth: Theme.dp(16); implicitHeight: Theme.dp(16); radius: implicitHeight / 2; color: Theme.e3
                     Text { anchors.centerIn: parent; text: acc.badge.toString(); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
@@ -94,7 +94,7 @@ Popup {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(6)
                         LucideIcon { name: "rotate-ccw"; size: Theme.dp(12); color: Theme.blueAccent }
-                        Text { text: Theme.t("qt.filter.clearAll", "清除全部筛选 ({count})", { count: Backend.activeFilterCount }); color: Theme.blueAccent; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; Layout.fillWidth: true }
+                        Text { text: Theme.t("qt.filter.clearAll", "清除全部筛选 ({count})", { count: Backend.activeFilterCount }); color: Theme.blueAccent; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                     MouseArea { id: rstMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Backend.resetAllFilters() }
                 }
@@ -210,7 +210,9 @@ Popup {
                             implicitWidth: Theme.dp(36); implicitHeight: Theme.dp(26); radius: Theme.dp(5); color: Theme.e1; border.width: Theme.hairline(); border.color: charIn.activeFocus ? Theme.accent : Theme.borderHover
                             TextInput {
                                 id: charIn; anchors.fill: parent; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); maximumLength: 2
-                                text: Backend.charFilter; onTextChanged: if (Backend.charFilter !== text) Backend.charFilter = text
+                                Component.onCompleted: text = Backend.charFilter
+                                onTextChanged: if (Backend.charFilter !== text) Backend.charFilter = text
+                                Connections { target: Backend; function onFilterChanged() { if (charIn.text !== Backend.charFilter) charIn.text = Backend.charFilter } }
                                 Text { visible: !charIn.text; anchors.centerIn: parent; text: Theme.t("filter.containsCharPlaceholder", "Aa"); color: Theme.textDisabled; font: charIn.font }
                             }
                         }

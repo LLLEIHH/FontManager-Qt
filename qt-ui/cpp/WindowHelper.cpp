@@ -97,13 +97,38 @@ public:
         if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE) {
             auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(msg->lParam);
             if (::IsZoomed(hwnd)) {
-                const UINT dpi = queryWindowDpi(hwnd);
-                const int fx = querySystemMetricForDpi(SM_CXSIZEFRAME, dpi) + querySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
-                const int fy = querySystemMetricForDpi(SM_CYSIZEFRAME, dpi) + querySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
-                params->rgrc[0].left += fx;
-                params->rgrc[0].top += fy;
-                params->rgrc[0].right -= fx;
-                params->rgrc[0].bottom -= fy;
+                HMONITOR mon = ::MonitorFromRect(&params->rgrc[0], MONITOR_DEFAULTTONEAREST);
+                MONITORINFO mi{};
+                mi.cbSize = sizeof(mi);
+                if (mon && ::GetMonitorInfoW(mon, &mi)) {
+                    params->rgrc[0] = mi.rcWork;
+                    // If auto-hide taskbar is active on this monitor (rcWork == rcMonitor), inset 2px on its edge.
+                    APPBARDATA abd{};
+                    abd.cbSize = sizeof(abd);
+                    if ((::SHAppBarMessage(ABM_GETSTATE, &abd) & ABS_AUTOHIDE) != 0 &&
+                        mi.rcWork.left == mi.rcMonitor.left && mi.rcWork.top == mi.rcMonitor.top &&
+                        mi.rcWork.right == mi.rcMonitor.right && mi.rcWork.bottom == mi.rcMonitor.bottom) {
+                        if (::SHAppBarMessage(ABM_GETTASKBARPOS, &abd)) {
+                            switch (abd.uEdge) {
+                            case ABE_LEFT:   params->rgrc[0].left += 2; break;
+                            case ABE_TOP:    params->rgrc[0].top += 2; break;
+                            case ABE_RIGHT:  params->rgrc[0].right -= 2; break;
+                            case ABE_BOTTOM:
+                            default:         params->rgrc[0].bottom -= 2; break;
+                            }
+                        } else {
+                            params->rgrc[0].bottom -= 2;
+                        }
+                    }
+                } else {
+                    const UINT dpi = queryWindowDpi(hwnd);
+                    const int fx = querySystemMetricForDpi(SM_CXSIZEFRAME, dpi) + querySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+                    const int fy = querySystemMetricForDpi(SM_CYSIZEFRAME, dpi) + querySystemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+                    params->rgrc[0].left += fx;
+                    params->rgrc[0].top += fy;
+                    params->rgrc[0].right -= fx;
+                    params->rgrc[0].bottom -= fy;
+                }
             }
             if (result) *result = 0;
             return true;
@@ -140,11 +165,16 @@ public:
             }
 
             if (dragEnabled && titleBarHeightDip > 0) {
-                const int tbH = qRound(titleBarHeightDip * dpr);
-                const int rightEx = qRound(rightExcludeDip * dpr);
-                if (ly >= 0 && ly < tbH && lx >= 0 && lx < (w - rightEx)) {
-                    if (result) *result = HTCAPTION;
-                    return true;
+                POINT cpt{x, y};
+                RECT crc{};
+                if (::ScreenToClient(hwnd, &cpt) && ::GetClientRect(hwnd, &crc)) {
+                    const int cw = crc.right - crc.left;
+                    const int tbH = qRound(titleBarHeightDip * dpr);
+                    const int rightEx = qRound(rightExcludeDip * dpr);
+                    if (cpt.y >= 0 && cpt.y < tbH && cpt.x >= 0 && cpt.x < (cw - rightEx)) {
+                        if (result) *result = HTCAPTION;
+                        return true;
+                    }
                 }
             }
             return false;
@@ -233,10 +263,18 @@ void WindowHelper::restoreAndActivate(QQuickWindow *window) const {
     if (!window) return;
 #ifdef Q_OS_WIN
     if (HWND hwnd = reinterpret_cast<HWND>(window->winId())) {
-        if (::IsIconic(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
+        if (::IsIconic(hwnd)) {
+            ::ShowWindow(hwnd, SW_RESTORE);
+        } else if (::IsZoomed(hwnd)) {
+            window->showMaximized();
+            window->raise();
+            window->requestActivate();
+            return;
+        }
     }
 #endif
     if (window->visibility() == QWindow::Minimized) window->showNormal();
+    else if (window->visibility() == QWindow::Maximized) window->showMaximized();
     else window->show();
     window->raise();
     window->requestActivate();
@@ -302,7 +340,21 @@ bool WindowHelper::isSystemDarkTheme() const {
 void WindowHelper::openLocalFile(const QString &path) const {
     if (path.isEmpty()) return;
     const QFileInfo fi(path);
-    if (!fi.exists()) return;
+    if (!fi.exists() || !fi.isFile()) return;
+    // Allow only non-executable document/font/image file types so untrusted font packs cannot launch scripts/binaries.
+    static const QStringList kSafeExts = {
+        QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("pdf"), QStringLiteral("rtf"),
+        QStringLiteral("html"), QStringLiteral("htm"), QStringLiteral("png"), QStringLiteral("jpg"),
+        QStringLiteral("jpeg"), QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp"),
+        QStringLiteral("svg"), QStringLiteral("ttf"), QStringLiteral("otf"), QStringLiteral("ttc"),
+        QStringLiteral("otc"), QStringLiteral("woff"), QStringLiteral("woff2"), QStringLiteral("json"),
+        QStringLiteral("log")
+    };
+    const QString ext = fi.suffix().toLower();
+    if (!kSafeExts.contains(ext)) {
+        openPathInExplorer(fi.absoluteFilePath());
+        return;
+    }
 #ifdef Q_OS_WIN
     const std::wstring wp = QDir::toNativeSeparators(fi.absoluteFilePath()).toStdWString();
     ::ShellExecuteW(nullptr, L"open", wp.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -348,9 +400,13 @@ void WindowHelper::positionWindowAtCursorScreen(QQuickWindow *window) const {
     QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
     if (!screen) screen = QGuiApplication::primaryScreen();
     if (!screen) return;
+    window->setScreen(screen);
     const QRect avail = screen->availableGeometry();
-    window->setPosition(avail.x() + (avail.width() - window->width()) / 2,
-                        avail.y() + qMax(48, (avail.height() - window->height()) / 4));
+    const int x = qBound(avail.left(), avail.x() + (avail.width() - window->width()) / 2,
+                         qMax(avail.left(), avail.right() - window->width() + 1));
+    const int y = qBound(avail.top(), avail.y() + qMax(48, (avail.height() - window->height()) / 4),
+                         qMax(avail.top(), avail.bottom() - window->height() + 1));
+    window->setPosition(x, y);
 }
 
 void WindowHelper::openExternalUrl(const QString &url) const {
@@ -362,14 +418,15 @@ void WindowHelper::openExternalUrl(const QString &url) const {
 void WindowHelper::openPathInExplorer(const QString &path) const {
     if (path.isEmpty()) return;
     const QFileInfo fi(path);
+    if (!fi.exists()) return;
 #ifdef Q_OS_WIN
     const QString native = QDir::toNativeSeparators(fi.absoluteFilePath());
     if (fi.isFile()) {
         const std::wstring arg = L"/select,\"" + native.toStdWString() + L"\"";
         ::ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
-    } else {
-        const std::wstring dirW = native.toStdWString();
-        ::ShellExecuteW(nullptr, L"open", dirW.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (fi.isDir()) {
+        const std::wstring arg = L"\"" + native.toStdWString() + L"\"";
+        ::ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
     }
 #else
     QDesktopServices::openUrl(QUrl::fromLocalFile(fi.isFile() ? fi.absolutePath() : fi.absoluteFilePath()));
