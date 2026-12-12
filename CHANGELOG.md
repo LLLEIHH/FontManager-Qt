@@ -4,6 +4,28 @@ All notable changes to **FontManager-Qt** are documented here. The format follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.4] — 2026-12-12
+
+### 安全与稳定性修复
+
+- **核心引擎与解析安全加固**：
+  - 修复 Adobe / CorelDRAW 脚本引号转义与 Unicode 行分隔符（`\u2028`/`\u2029`）注入风险；修复更新器 PowerShell 字符串构造与安装前 `SHA-256` 二次校验；
+  - 为 ZIP、字库整包、字体文件探测与 WOFF1 解压增加严格大小上限，防范压缩炸弹与 OOM；修复在线字库 UTF-8 弯引号切片 panic 与 `preview_font` CMAP 越界回退；
+  - 多字库切换（`library_scope`）在全部增删改路径下严格隔离并落盘/恢复各自整理数据，新增不变式测试 `inv_16`；关键 JSON/缓存写入改为进程安全原子替换，日志轮转加互斥保护。
+- **本地 HTTP API 与 MCP Server v1.7.0 加固**：
+  - 本地 HTTP API 使用 Windows `BCryptGenRandom` 签发令牌、原子写入 `api.json`、严格校验回环 `Host` 头与 `apiDangerousAllow` 两道危险操作闸门、支持 2 秒有界优雅停机并实现 `Drop` 自动清理；
+  - MCP Server 升级至 `v1.7.0`，补全 AI 审计与批量整理工具支持、动态 `x-zfm-client`、请求超时保护、`timelimited` 版权分类支持与 FontManager-Qt 404 引导提示。
+- **桌面端、托盘与安装器修复**：
+  - 修复命令面板索引映射、详情面板跨字族草稿串扰、多线程 `FontPreviewItem` GUI 线程调度与隐藏到托盘时的预览纹理自动释放；
+  - 完善无边框最大化 `WM_NCCALCSIZE`/`WM_NCHITTEST` 与多屏边界钳制；新增单实例 `WM_COPYDATA` 唤醒/参数转发、`TaskbarCreated` 托盘自动恢复、热键冲突回滚与无锁崩溃日志；
+  - 自解压安装器补充 64 位溢出/块数上限校验、严格 UTF-8 路径穿越防护与卸载目录安全守卫；便携版打包脚本自动随包附带 MSVC 运行库（`vcruntime140.dll`/`msvcp140.dll`），主程序与安装器版本号统一由 `CMakeLists.txt` 单源注入。
+
+### 国际化、界面与文档
+
+- **9 语言全覆盖与 CLDR 复数支持**：补全托盘菜单、语义色、导入模式与全部 44 条 C++ Toast 提示的 9 语言地道本地化；新增 `Theme.tp(...)` CLDR 复数引擎，`inv_15` 契约测试升级为同步校验 QML `Theme.t`/`Theme.tp`、C++ `qt.*` 键及 `{placeholder}` 一致性。
+- **响应式排版与性能微调**：优化多选栏、快照栏、对比/查重/设置/在线/关于弹窗的流式换行，修复设置项搜索跳转定位、字重浮层底边防裁切与未展开侧栏惰性渲染。
+- **架构文档全面同步**：重写 [docs/PLUGINS.md](docs/PLUGINS.md) 与 [mcp/README.md](mcp/README.md) 以准确匹配当前 Qt 6 38 个本地 API 路由与 18 个核心/AI 整理 MCP 工具，并同步更新 [README.md](README.md)、[qt-ui/README.md](qt-ui/README.md)、[docs/TRANSLATING.md](docs/TRANSLATING.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 ## [1.0.3] — 2026-12-11
 
 ### 修复与优化

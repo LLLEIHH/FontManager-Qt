@@ -32,7 +32,7 @@ namespace fs = std::filesystem;
 namespace {
 
 #ifndef ZFM_VERSION_STR
-#define ZFM_VERSION_STR "1.0.3"
+#define ZFM_VERSION_STR "1.0.4"
 #endif
 #define ZFM_WIDEN2(x) L##x
 #define ZFM_WIDEN(x) ZFM_WIDEN2(x)

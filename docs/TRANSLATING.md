@@ -39,7 +39,12 @@ Currently shipping (9 locales):
   - Use authentic regional software terminology (e.g., `zh-TW` uses 繁體中文慣用語 such as `字型`、`啟用`、`停用`、`檢視`、`偏好設定`, not mainland `zh-CN` terms converted character-by-character).
   - Avoid rigid literal translations in Japanese, German, French, Spanish, Portuguese, and Russian — match native desktop app phrasing.
 - **Keep `{placeholders}` intact**:
-  - Runtime variables like `{count}`, `{name}`, `{ver}`, `{dir}` must keep their exact key names. You may reorder them freely to fit natural grammar.
+  - Runtime variables like `{count}`, `{name}`, `{ver}`, `{dir}` must keep their exact key names (validated automatically across all 9 locales for all `qt.*` keys). You may reorder them freely to fit natural grammar.
+- **Plural forms (`Theme.tp`)**:
+  - Pluralized keys use CLDR category suffixes (`<base>_one`, `<base>_few`, `<base>_many`, `<base>_other`):
+    - All 9 locales must define `<base>_other`;
+    - `en`, `de`, `es`, `fr`, `pt-BR`, and `ru` must also define `<base>_one`;
+    - `ru` must additionally define `<base>_few` and `<base>_many`.
 - **Sample preview text (`qt.sample.default`)**:
   - `qt.sample.default` is the default specimen preview text shown in the font preview views. Use a natural, culturally appropriate pangram or typography sample for your language.
 - **Do not translate technical terms & proper nouns**:
@@ -52,9 +57,11 @@ Currently shipping (9 locales):
 ## Verifying Your Changes
 
 ```powershell
-# Validates JSON syntax for all locales and checks that every QML Theme.t(...) key
-# exists and is non-empty across all 9 locale files (inv_15_qml_i18n_keys_exist_in_all_locales)
+# Validates JSON syntax for all locales and runs inv_15_qml_i18n_keys_exist_in_all_locales:
+# - Every QML Theme.t(...) key and Theme.tp(...) CLDR plural suffix exists and is non-empty across all 9 locales
+# - Every C++ QStringLiteral("qt.*") key (tray menus & backend toasts) exists across all 9 locales
+# - All qt.* keys share identical {placeholder} sets across all 9 locales
 cargo test --workspace --lib
 ```
 
-To preview your translation live in the app, build `qt-ui` and switch languages in **Settings → Appearance → Language** (takes effect immediately without restarting).
+To preview your translation live in the app, build `qt-ui` and switch languages in **Settings → General → Language** (takes effect immediately without restarting).

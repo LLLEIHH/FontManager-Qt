@@ -25,7 +25,7 @@ Not a coder? Translations are one of the easiest and most valuable ways to help 
 
 ### QML & Static Contracts
 - **Keep QML reactive and clean**: Avoid `parent.parent.` chains, and ensure every `LucideIcon` name exists in `qt-ui/cpp/IconImageProvider.cpp`.
-- **Reactive localization**: All user-facing QML strings must go through `Theme.t("key", "fallback", { ... })`. For JS array models (`Repeater.model`, `UiSeg.options`), read `var _r = Theme.localeRev;` inside the binding block so runtime language switching updates immediately.
+- **Reactive localization**: All user-facing QML strings must go through `Theme.t("key", "fallback", { ... })` (or `Theme.tp("baseKey", count, "fallback", { ... })` for CLDR pluralized counts), and C++ user-facing tray/toast strings must use `trKey` / `trFmt` with `QStringLiteral("qt.*")`. For JS array models (`Repeater.model`, `UiSeg.options`), read `var _r = Theme.localeRev;` inside the binding block so runtime language switching updates immediately.
 - **No WebView2 / Chromium**: Keep the shell purely native Qt 6 Quick + Rust to preserve low memory footprint and instant startup.
 - **Memory & background hygiene**: Avoid unbounded image/font caches or unnecessary polling timers when the window is hidden to the tray.
 
@@ -35,7 +35,7 @@ FontManager-Qt ships in 9 languages under `crates/fontmanager-ffi/locales/`:
 
 Whenever you add, rename, or remove any user-visible string:
 1. Update **all 9 JSON files** in `crates/fontmanager-ffi/locales/` using natural, regionally idiomatic phrasing (avoid literal machine translation).
-2. Run `cargo test --workspace --lib` — the automated contract test `inv_15_qml_i18n_keys_exist_in_all_locales` verifies that every static `Theme.t(...)` key in `qt-ui/qml/*.qml` exists and is non-empty across all 9 locales.
+2. Run `cargo test --workspace --lib` — the automated contract test `inv_15_qml_i18n_keys_exist_in_all_locales` verifies QML `Theme.t(...)` keys, `Theme.tp(...)` CLDR plural forms, C++ `QStringLiteral("qt.*")` keys, and exact `{placeholder}` parity across all 9 locales (while `inv_16_library_scope_isolates_curation_across_dir_switches` verifies per-library curation isolation).
 
 ---
 

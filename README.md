@@ -17,7 +17,7 @@
 <br>
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-1.0.3-gray?style=flat-square)](../../releases)
+[![Version](https://img.shields.io/badge/Version-1.0.4-gray?style=flat-square)](../../releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-gray?style=flat-square)](#-从源码构建)
 [![Built with Qt 6 + Rust](https://img.shields.io/badge/Built%20with-Qt%206%20Quick%20%2B%20Rust-41CD52?style=flat-square)](qt-ui/README.md)
 
@@ -26,8 +26,10 @@
 **[⬇ 下载最新版本](../../releases/latest)** ·
 **[🐛 反馈问题](../../issues)** ·
 **[🛠 构建说明](qt-ui/README.md)** ·
-**[🔌 插件规范](docs/PLUGINS.md)** ·
-**[🤖 MCP 服务](mcp/README.md)**
+**[🔌 本地 API 规范](docs/PLUGINS.md)** ·
+**[🤖 MCP 服务](mcp/README.md)** ·
+**[📝 更新日志](CHANGELOG.md)** ·
+**[🤝 参与贡献](CONTRIBUTING.md)**
 
 </div>
 
@@ -49,14 +51,14 @@
 - **按需启停与临时会话启用**：支持按字族或单字重即时启用/停用，支持关闭软件自动卸载的会话级启用，不污染系统字体目录。
 - **一键套用设计软件**：自动检测并一键将当前字体套用到 Photoshop、Illustrator、CorelDRAW 等设计软件。
 - **完整整理工作流**：
-  - 最多 3 个独立字体库一键切换，带自定义库文件夹图标；
-  - 10 色语义标签、标签分组、收藏/评分、版权状态与到期提醒；
+  - 最多 3 个独立字体库一键切换，带自定义库文件夹图标，且各字库的标签/分组/评分/备注/快照独立隔离（`library_scope`）；
+  - 10 色语义标签、标签分组、收藏/评分、版权状态（含限时授权 `timelimited` 与到期提醒）；
   - 可导入导出的 `.S-FontManager` 快照、`.P-FontManager` 整包与 `.D-FontManager` 整理数据；
   - 最多 6 个字族同屏对比，支持可变字体轴与 OpenType 特性预览；
   - SHA-256 查重与系统字体去重清理。
-- **全局快捷面板与系统托盘**：支持 `Alt+\`` 全局唤起 QuickBar、自定义无边框标题栏、系统托盘驻留。
-- **9 种语言实时切换与智能更新**：内置简体中文、繁體中文、English、日本語、Deutsch、Español、Français、Português (BR)、Русский 9 套地道本地化语言包，设置内即时生效无需重启；支持可选「下载安装包手动更新 / 后台自动静默更新」与官方 SHA-256 校验。
-- **在线字库与外部生态**：内置 Google Fonts / Fontsource 在线浏览与下载；提供 `127.0.0.1` 受令牌保护的本地 HTTP API，并随包附带零依赖独立 MCP Server（[mcp/index.mjs](mcp/index.mjs)）。
+- **全局快捷面板与系统托盘**：支持 `Alt+\`` 全局唤起 QuickBar、自定义无边框标题栏、单实例唤醒与命令行转发、资源管理器重启后托盘自动恢复。
+- **9 种语言实时切换与智能更新**：内置简体中文、繁體中文、English、日本語、Deutsch、Español、Français、Português (BR)、Русский 9 套地道本地化语言包（覆盖全部 QML 界面、CLDR 复数规则、托盘菜单与 C++ Toast 提示，设置内即时生效无需重启）；支持可选「下载安装包手动更新 / 后台自动静默更新」与官方 SHA-256 校验。
+- **在线字库、本地 API 与 AI MCP 生态**：内置 Google Fonts / Fontsource 在线浏览与下载；提供 `127.0.0.1` 回环本地 HTTP API（Bearer 令牌 + 两道危险操作授权闸门，支持按 `ZFM_CLIENT_NAME` 区分客户端）；随包附带零依赖独立 MCP Server（[mcp/index.mjs](mcp/index.mjs)，提供 18 个 Qt 6 核心工具，支持 AI 版权审计 `inspect_fonts` 与 500 字族原子批量整理 `batch_curate`）。
 
 ## 📁 仓库结构
 
@@ -71,8 +73,8 @@ FontManager-Qt/
 │   ├── installer/          # 原生 Win32/GDI+ + LZMS 自解压安装/卸载程序
 │   └── resources/          # 应用图标与 Windows 资源文件
 ├── mcp/                    # 零依赖 Node.js MCP Server（对接本地 HTTP API）
-├── scripts/                # 精简绿色版打包脚本与安装包构建脚本
-├── docs/                   # 插件开发规范与多语言翻译文档
+├── scripts/                # 精简绿色版打包脚本（含 MSVC 运行库）与安装包构建脚本
+├── docs/                   # 本地 HTTP API / 外部集成规范与多语言翻译指南
 └── tests/                  # MCP 工具集单元测试
 ```
 
@@ -105,10 +107,11 @@ cmake --build qt-ui/build
 ### 打包精简绿色版与安装程序
 
 ```powershell
-# 1. 生成仅包含必要 Qt 运行时 DLL 的精简便携目录（dist/FontManagerQt-win-x64/）
+# 1. 生成仅包含必要 Qt 与 MSVC 运行库 DLL 的精简便携目录（dist/FontManagerQt-win-x64/）
 .\scripts\package-qt-release.ps1
 
-# 2. 构建自定义 Win32/GDI+ 自解压安装包（dist/FontManager-1.0.3-Setup-x64.exe）
+# 2. 构建自定义 Win32/GDI+ LZMS 自解压安装包（dist/FontManager-1.0.4-Setup-x64.exe）
+#    主程序与安装包版本信息统一由 qt-ui/CMakeLists.txt 单源注入
 .\scripts\build-qt-installer.ps1
 ```
 
@@ -153,9 +156,9 @@ Zero WebView2 / Chromium overhead · Crisp 1:1 physical-pixel 4K previews · Off
 
 - **Native Low-Memory Shell**: Qt 6 Quick + Rust core (`fontmanager-core` / `fontmanager-ffi`), zero WebView2 or `QtWebEngine` (~`110–140 MB` active private working set depending on library size & display DPI with automatic idle font-file cache eviction, `< 40 MB` when minimized to tray with automatic cache/GPU resource release).
 - **True 4K & Multi-Monitor HiDPI**: `PassThrough` fractional scaling, per-monitor DPI awareness, and a pure Rust `swash` 1:1 physical-pixel glyph rasterizer backed by a strictly byte-bounded LRU cache.
-- **Full Font Workflow**: Instant family/face activation, session-only activation, one-click apply to Photoshop / Illustrator / CorelDRAW, multi-library management, 10-color tags, collections, `.S-FontManager` snapshots, side-by-side comparison (up to 6 families with variable axes & OpenType features), SHA-256 deduplication, global `Alt+\`` QuickBar, and Google Fonts / Fontsource browsing.
-- **9-Language Live Switching & Auto-Updates**: Built-in culturally idiomatic localization across 9 locales (`zh-CN`, `zh-TW`, `en`, `ja`, `de`, `es`, `fr`, `pt-BR`, `ru`) with instant runtime switching; supports SHA-256 verified updates in either manual installer or silent background auto-update mode.
-- **Local API & Bundled MCP**: Token-protected `127.0.0.1` HTTP API and a bundled zero-dependency MCP server ([mcp/index.mjs](mcp/index.mjs)).
+- **Full Font Workflow**: Instant family/face activation, session-only activation, one-click apply to Photoshop / Illustrator / CorelDRAW, up to 3 isolated multi-libraries (`library_scope`), 10-color tags, collections, `.S-FontManager` snapshots, side-by-side comparison (up to 6 families with variable axes & OpenType features), SHA-256 deduplication, global `Alt+\`` QuickBar with single-instance wake & tray recovery, and Google Fonts / Fontsource browsing.
+- **9-Language Live Switching & Auto-Updates**: Built-in culturally idiomatic localization across 9 locales (`zh-CN`, `zh-TW`, `en`, `ja`, `de`, `es`, `fr`, `pt-BR`, `ru`) covering QML UI, CLDR pluralization, tray menus, and C++ toasts with instant runtime switching; supports SHA-256 verified updates in either manual installer or silent background auto-update mode.
+- **Local API & Bundled AI-Ready MCP**: Loopback `127.0.0.1` HTTP API protected by Bearer token + two-gate dangerous-operation authorization (`apiDangerousAllow`, per-client `ZFM_CLIENT_NAME`), paired with a bundled zero-dependency MCP server ([mcp/index.mjs](mcp/index.mjs), 18 Qt 6 tools including `inspect_fonts` copyright audit & atomic `batch_curate`). See [docs/PLUGINS.md](docs/PLUGINS.md) and [mcp/README.md](mcp/README.md).
 - **Custom Native Installer**: Win32/GDI+ self-extracting installer with Windows LZMS compression ([qt-ui/installer/](qt-ui/installer/)).
 
 ## Building from Source (Windows x64 MSVC)

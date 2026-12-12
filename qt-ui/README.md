@@ -7,12 +7,16 @@ Native Qt 6 Quick (QML) + Rust (`fontmanager-core` / `fontmanager-ffi`) desktop 
 1. **Low Memory (~110–140 MB active depending on DPI & library size, < 40 MB in tray)**:
    - Zero Chromium / WebView2 / `QtWebEngine` baseline overhead.
    - Single-source-of-truth font index in Rust shared via `Arc<Vec<FontFace>>` and exposed through `QAbstractListModel` (`FontFamilyModel`) without full-library JSON copies.
-   - Rust `swash` 4K DPR-aware glyph rasterizer (`FontPreviewItem`) backed by a strictly byte-bounded LRU cache (default 24 MB bitmaps + 16 MB idle-evicting raw font bytes, freeing CPU `QImage` buffers immediately after GPU texture upload).
-   - Automatic `QQuickWindow::releaseResources()` + preview cache purge when minimized to tray.
+   - Rust `swash` 4K DPR-aware glyph rasterizer (`FontPreviewItem`) backed by a strictly byte-bounded LRU cache (default 24 MB bitmaps + 16 MB idle-evicting raw font bytes, freeing CPU `QImage` buffers immediately after GPU texture upload and dropping preview textures when hidden to tray).
+   - Automatic `QQuickWindow::releaseResources()` + preview cache purge when minimized to tray, with clean re-rendering on window restore.
 2. **True 4K & Multi-Monitor HiDPI**:
    - `Qt::HighDpiScaleFactorRoundingPolicy::PassThrough` for crisp fractional Windows scaling (125% / 150% / 175% / 200%).
    - Per-Monitor DPI via `GetDpiForWindow(hwnd)` (fixing legacy `GetDeviceCaps` primary-screen DPI mismatch).
    - Independent UI density scaling (`Auto`, `80%` .. `200%`), physical-pixel hairline alignment (`Theme.hairline(dpr)`), native DirectWrite small-text rendering, Windows 11 hardware DWM Mica/Acrylic backdrop, and responsive multi-column 4K layout.
+3. **Native Windows Integration & Runtime i18n**:
+   - Single-instance wake & CLI forwarding (`WM_COPYDATA`), Windows Explorer restart tray auto-recovery (`TaskbarCreated`), global hotkey conflict rollback (`TrayAndHotkeyManager`), and lock-free crash logging.
+   - Single-source version stamping via `qt-ui/CMakeLists.txt` → `qt-ui/resources/app.rc.in` and `qt-ui/installer/installer.rc`.
+   - Zero-restart 9-locale runtime localization with CLDR pluralization (`Theme.t` / `Theme.tp`) plus localized tray menus and C++ backend toasts (`trKey` / `trFmt`).
 
 ## Prerequisites (Windows x64 MSVC)
 
