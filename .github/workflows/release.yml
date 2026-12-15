@@ -204,12 +204,25 @@ jobs:
           ) -join "`n"
           [System.IO.File]::WriteAllText((Join-Path (Resolve-Path "dist").Path "SHA256SUMS.txt"), "$sums`n", [System.Text.UTF8Encoding]::new($false))
 
+          $changelogBlock = ""
+          if (Test-Path "CHANGELOG.md") {
+            $clText = [System.IO.File]::ReadAllText((Resolve-Path "CHANGELOG.md").Path, [System.Text.UTF8Encoding]::new($false))
+            $escapedVer = [regex]::Escape($ver)
+            $m = [regex]::Match($clText, "(?ms)^##\s+\[$escapedVer\][^\r\n]*\r?\n(.*?)(?=^##\s+\[|\z)")
+            if ($m.Success) {
+              $changelogBlock = $m.Groups[1].Value.Trim()
+            }
+          }
+          if (-not $changelogBlock) {
+            $changelogBlock = "详见 [CHANGELOG.md](CHANGELOG.md)。"
+          }
+
           $bt = [char]96
           $fence = "$bt$bt$bt"
           $notes = @(
-            "## FontManager-Qt $($env:RELEASE_TAG)"
+            "## 更新日志（$($env:RELEASE_TAG)）"
             ""
-            "> 本项目基于 [IIEOzo/FontManager](https://github.com/706972745/FontManager)（Copyright © 2026 IIEOzo）衍生，采用 **Qt 6 Quick (QML) + Rust CXX FFI** 独立重写桌面端与安装程序（Copyright © 2026 LLLEIHH），遵循 **GNU General Public License v3.0** 开源协议。"
+            $changelogBlock
             ""
             "### 下载说明（Windows x64）"
             "- **$bt$($setupItem.Name)$bt**（$setupMb MB，推荐）：原生 Win32/GDI+ LZMS 自解压安装/升级/卸载程序，自动创建快捷方式与文件关联。"
