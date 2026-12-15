@@ -58,6 +58,7 @@ fn make_synthetic_core(num_families: usize) -> FontManagerCore {
                 format: if i % 3 == 0 { FontFormat::Otf } else { FontFormat::Ttf },
                 is_variable: i % 10 == 0,
                 axes: Vec::new(),
+                instances: Vec::new(),
                 weight,
                 italic,
                 monospaced: classes[i % classes.len()] == Classification::Mono,

@@ -8,6 +8,24 @@ pub struct VariationAxis {
     pub max: f32,
 }
 
+/// 可变字体预设实例的单个轴坐标（如 `wght = 700.0`）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariationCoordinate {
+    pub tag: String,
+    pub value: f32,
+}
+
+/// 可变字体 `fvar` 表内置的预设字重 / 命名实例（如 Thin / Regular / Bold / Black）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariationInstance {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postscript_name: Option<String>,
+    pub coordinates: Vec<VariationCoordinate>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FontFormat {
@@ -78,6 +96,9 @@ pub struct FontFace {
     pub format: FontFormat,
     pub is_variable: bool,
     pub axes: Vec<VariationAxis>,
+    /// 可变字体 `fvar` 表内置的预设字重 / 命名实例（如 Thin / Light / Regular / Medium / Bold / Black）
+    #[serde(default)]
+    pub instances: Vec<VariationInstance>,
     pub weight: u16,
     pub italic: bool,
     pub monospaced: bool,

@@ -608,6 +608,7 @@ mod seed_tests {
             format: FontFormat::Ttf,
             is_variable: false,
             axes: vec![],
+            instances: vec![],
             weight: 400,
             italic: false,
             monospaced: false,

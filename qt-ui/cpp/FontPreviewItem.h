@@ -6,6 +6,7 @@
 #include <QQuickItem>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -71,6 +72,8 @@ public:
     // Pre-warm the Rust preview cache in the background for a family's expanded styles
     // so hovering across weights hits the synchronous 0ms fast-path without flicker or lag.
     Q_INVOKABLE void prefetchFaces(const QStringList &faceIds);
+    // Pre-warm arbitrary `{faceId, variation}` pairs (for VF built-in preset weights).
+    Q_INVOKABLE void prefetchEntries(const QVariantList &entries);
 
 signals:
     void paramsChanged();

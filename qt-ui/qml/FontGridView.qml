@@ -28,7 +28,7 @@ Item {
     component BoundCard: FamilyCard {
         required property var rowModel
         familyName: rowModel.familyName; displayName: rowModel.displayName; format: rowModel.format
-        copyrightClass: rowModel.copyrightClass; source: rowModel.source; faceCount: rowModel.faceCount
+        copyrightClass: rowModel.copyrightClass; source: rowModel.source; faceCount: rowModel.faceCount; presetCount: rowModel.presetCount
         activeCount: rowModel.activeCount; allActive: rowModel.allActive; anyActive: rowModel.anyActive
         favorite: rowModel.favorite; rating: rowModel.rating; isVariable: rowModel.isVariable
         primaryFaceId: rowModel.primaryFaceId; tags: rowModel.tags; sessionActive: rowModel.sessionActive

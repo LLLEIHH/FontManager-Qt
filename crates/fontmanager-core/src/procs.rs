@@ -75,6 +75,33 @@ pub fn exe_of_pid(pid: u32) -> Option<String> {
     }
 }
 
+/// 查找匹配指定 exe 文件名（小写）的所有进程 PID（一次 Toolhelp32 快照）。
+pub fn pids_for_exes(exes: &[&str]) -> Vec<u32> {
+    let mut out = Vec::new();
+    // SAFETY: 快照句柄只在本次调用内使用，返回前一定关闭；entry 是栈上的合法结构体。
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap as isize == INVALID_HANDLE_VALUE || snap.is_null() {
+            return out;
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let exe = exe_of(&entry);
+                if exes.iter().any(|w| *w == exe) {
+                    out.push(entry.th32_process_id);
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+    out
+}
+
 /// 三个目标软件**一次快照查完**：返回 (photoshop, illustrator, coreldraw)。
 ///
 /// 调用方（`warm::tick` 每 400ms、`warm::snapshot` 每 2 秒）原来每个软件各拍一份

@@ -28,6 +28,7 @@ public:
         CopyrightClassRole,
         SourceRole,
         FaceCountRole,
+        PresetCountRole,
         ActiveCountRole,
         AllActiveRole,
         AnyActiveRole,
@@ -53,6 +54,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     void reload();
+    void refreshInPlace();
     void notifyFamilyMutated(const QString &familyName);
     Q_INVOKABLE QStringList allFilteredNames() const;
     Q_INVOKABLE QStringList rangeNames(const QString &fromFamily, const QString &toFamily) const;

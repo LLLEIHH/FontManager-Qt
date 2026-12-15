@@ -12,6 +12,7 @@ Rectangle {
     property string copyrightClass: ""
     property string source: ""
     property int faceCount: 0
+    property int presetCount: 0
     property int activeCount: 0
     property bool allActive: false
     property bool anyActive: false
@@ -32,8 +33,11 @@ Rectangle {
 
     property bool expanded: false
     property var expandedFaces: []
+    property var expandedRows: []
     property string hoveredFaceId: ""
-    property string copiedFaceId: ""
+    property string hoveredVariation: ""
+    property string hoveredRowKey: ""
+    property string copiedRowKey: ""
 
     readonly property var applyTargets: [
         { lbl: "PS",  app: "photoshop",   name: "Photoshop",   minW: 28 },
@@ -42,23 +46,74 @@ Rectangle {
     ]
 
     readonly property bool partialActive: activeCount > 0 && activeCount < faceCount
+    readonly property bool canExpand: faceCount > 1 || presetCount > 0
     readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : displayName
     readonly property string activePreviewFaceId: hoveredFaceId.length > 0 ? hoveredFaceId : primaryFaceId
+    readonly property string activePreviewVariation: hoveredVariation
     property bool multiChecked: { var _c = Backend.selectionCount; return Backend.isSelected(card.familyName) }
 
     signal clickedFamily(string name, int modifiers)
     signal contextMenuRequested(string name, real gx, real gy, string faceId)
 
+    function clearHoverPreview() {
+        card.hoveredRowKey = ""
+        card.hoveredFaceId = ""
+        card.hoveredVariation = ""
+    }
+    function buildExpandedRows(faces) {
+        var rows = []
+        if (!faces) return rows
+        for (var i = 0; i < faces.length; ++i) {
+            var f = faces[i]
+            if (!f) continue
+            if (f.instances && f.instances.length > 0) {
+                for (var j = 0; j < f.instances.length; ++j) {
+                    var inst = f.instances[j]
+                    rows.push({
+                        rowKey: f.id + "@" + (inst.variation || j),
+                        id: f.id,
+                        style: inst.name || f.style,
+                        variation: inst.variation || "",
+                        coordLabel: inst.coordLabel || "",
+                        postscriptName: inst.postscriptName || "",
+                        active: !!f.active,
+                        source: f.source || "",
+                        isPreset: true
+                    })
+                }
+            } else {
+                rows.push({
+                    rowKey: f.id,
+                    id: f.id,
+                    style: f.style || "",
+                    variation: "",
+                    coordLabel: "",
+                    postscriptName: f.postscriptName || "",
+                    active: !!f.active,
+                    source: f.source || "",
+                    isPreset: false
+                })
+            }
+        }
+        return rows
+    }
+    function refreshExpandedRows() {
+        card.expandedFaces = Backend.familyFaces(card.familyName)
+        card.expandedRows = card.buildExpandedRows(card.expandedFaces)
+    }
     function prefetchExpandedFaces() {
-        if (!previewItem || !card.expandedFaces || card.expandedFaces.length <= 1) return
-        var ids = []
-        for (var i = 0; i < card.expandedFaces.length; ++i) if (card.expandedFaces[i] && card.expandedFaces[i].id) ids.push(card.expandedFaces[i].id)
-        if (ids.length > 0) previewItem.prefetchFaces(ids)
+        if (!previewItem || !card.expandedRows || card.expandedRows.length <= 1) return
+        var entries = []
+        for (var i = 0; i < card.expandedRows.length; ++i) {
+            var r = card.expandedRows[i]
+            if (r && r.id) entries.push({ faceId: r.id, variation: r.variation || "" })
+        }
+        if (entries.length > 0) previewItem.prefetchEntries(entries)
     }
     function toggleExpand() {
-        if (card.faceCount <= 1) return
-        if (!card.expanded) { card.expandedFaces = Backend.familyFaces(card.familyName); card.expanded = true; card.prefetchExpandedFaces() }
-        else { card.expanded = false; card.hoveredFaceId = "" }
+        if (!card.canExpand) return
+        if (!card.expanded) { card.refreshExpandedRows(); card.expanded = true; card.prefetchExpandedFaces() }
+        else { card.expanded = false; card.clearHoverPreview() }
     }
     function tagColorFor(tagName) {
         var c = Backend.tagColor(tagName)
@@ -67,12 +122,13 @@ Rectangle {
 
     onFamilyNameChanged: {
         if (card.expanded) card.expanded = false
-        if (card.hoveredFaceId.length > 0) card.hoveredFaceId = ""
+        if (card.hoveredRowKey.length > 0 || card.hoveredFaceId.length > 0 || card.hoveredVariation.length > 0) card.clearHoverPreview()
         if (card.expandedFaces.length > 0) card.expandedFaces = []
+        if (card.expandedRows.length > 0) card.expandedRows = []
     }
     onEffectiveSampleChanged: if (card.expanded || facePopover.visible) Qt.callLater(card.prefetchExpandedFaces)
     onPreviewSizeChanged: if (card.expanded || facePopover.visible) Qt.callLater(card.prefetchExpandedFaces)
-    onActiveCountChanged: if (card.expanded || facePopover.visible) card.expandedFaces = Backend.familyFaces(card.familyName)
+    onActiveCountChanged: if (card.expanded || facePopover.visible) card.refreshExpandedRows()
 
     implicitHeight: mainCol.implicitHeight + Theme.dp(24)
     radius: Theme.radius
@@ -84,20 +140,28 @@ Rectangle {
     Behavior on border.color { ColorAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
 
     HoverHandler { id: cardHover }
-    Timer { id: hoverClearTimer; interval: 45; onTriggered: if (!stylesAreaHover.hovered && !popAreaHover.hovered) card.hoveredFaceId = "" }
-    Timer { id: copiedResetTimer; interval: 1400; onTriggered: card.copiedFaceId = "" }
+    Timer { id: hoverClearTimer; interval: 45; onTriggered: if (!stylesAreaHover.hovered && !popAreaHover.hovered) card.clearHoverPreview() }
+    Timer { id: copiedResetTimer; interval: 1400; onTriggered: card.copiedRowKey = "" }
 
-    // Shared zero-flicker style row (used in both inline expansion & multi-column popover)
+    // Shared zero-flicker style / VF preset row (used in both inline expansion & multi-column popover)
     component FaceRow: Item {
         id: fRow
         property var faceData: ({})
         property bool showExtras: true
         implicitHeight: Theme.dp(28)
-        readonly property bool isHot: card.hoveredFaceId === faceData.id
-        readonly property bool isCopied: card.copiedFaceId === faceData.id
+        readonly property string rowKey: faceData.rowKey || faceData.id || ""
+        readonly property bool isHot: card.hoveredRowKey === rowKey && rowKey.length > 0
+        readonly property bool isCopied: card.copiedRowKey === rowKey && rowKey.length > 0
 
         HoverHandler {
-            onHoveredChanged: if (hovered) { hoverClearTimer.stop(); if (card.hoveredFaceId !== fRow.faceData.id) card.hoveredFaceId = fRow.faceData.id }
+            onHoveredChanged: if (hovered) {
+                hoverClearTimer.stop()
+                if (card.hoveredRowKey !== fRow.rowKey) {
+                    card.hoveredRowKey = fRow.rowKey
+                    card.hoveredFaceId = fRow.faceData.id || ""
+                    card.hoveredVariation = fRow.faceData.variation || ""
+                }
+            }
         }
         Rectangle {
             anchors.fill: parent; anchors.topMargin: Theme.dp(1); anchors.bottomMargin: Theme.dp(1)
@@ -113,7 +177,7 @@ Rectangle {
                         card.contextMenuRequested(card.familyName, gp.x, gp.y, fid)
                         return
                     }
-                    if (fRow.showExtras) { card.copiedFaceId = fRow.faceData.id; copiedResetTimer.restart() }
+                    if (fRow.showExtras) { card.copiedRowKey = fRow.rowKey; copiedResetTimer.restart() }
                     Backend.copyText(card.familyName + " " + fRow.faceData.style, Theme.t("toast.copied", "已复制{what}", { what: " " + card.familyName + " " + fRow.faceData.style }))
                 }
             }
@@ -124,6 +188,12 @@ Rectangle {
                     text: fRow.faceData.style || ""; color: fRow.isHot ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
                     font.weight: (fRow.showExtras && fRow.isHot) ? Font.Medium : Font.Normal; Layout.alignment: Qt.AlignVCenter; elide: Text.ElideRight
                     Layout.fillWidth: !fRow.showExtras; Layout.maximumWidth: fRow.showExtras ? Theme.dp(220) : 10000
+                }
+                Rectangle {
+                    visible: fRow.showExtras && !!fRow.faceData.isPreset && !!fRow.faceData.coordLabel
+                    implicitHeight: Theme.dp(16); implicitWidth: coordLbl.implicitWidth + Theme.dp(8); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(3)
+                    color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
+                    Text { id: coordLbl; anchors.centerIn: parent; text: fRow.faceData.coordLabel || ""; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9) }
                 }
                 Text {
                     visible: fRow.showExtras; text: Theme.t("copy.done", "已复制"); color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
@@ -175,7 +245,10 @@ Rectangle {
                                 onClicked: function(m) {
                                     m.accepted = true
                                     if (!Backend.busy && fRow.faceData && fRow.faceData.id) {
-                                        Backend.applyFaceToApp(fRow.faceData.id, appBtn.modelData.app)
+                                        if (fRow.faceData.isPreset)
+                                            Backend.applyFaceInstanceToApp(fRow.faceData.id, appBtn.modelData.app, fRow.faceData.style || "", fRow.faceData.postscriptName || "")
+                                        else
+                                            Backend.applyFaceToApp(fRow.faceData.id, appBtn.modelData.app)
                                     }
                                 }
                             }
@@ -186,7 +259,7 @@ Rectangle {
                     }
                 }
                 Rectangle {
-                    visible: fRow.faceData.source !== "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                    visible: !fRow.faceData.isPreset && fRow.faceData.source !== "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
                     color: eyeMa.containsMouse ? Theme.e3 : "transparent"
                     LucideIcon { anchors.centerIn: parent; name: fRow.faceData.active ? "eye" : "eye-off"; size: Theme.dp(12); color: fRow.faceData.active ? Theme.activeGreen : Theme.textTertiary }
                     MouseArea {
@@ -260,21 +333,28 @@ Rectangle {
                 Text { id: brkTxt; anchors.centerIn: parent; text: Theme.t("qt.card.brokenCount", "损坏 {count}", { count: card.brokenFaces }); color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
             }
 
-            // Expandable styles button
+            // Expandable styles / VF preset weights button
             Rectangle {
-                visible: card.faceCount > 1; implicitHeight: Theme.dp(22); implicitWidth: stRow.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                visible: card.canExpand; implicitHeight: Theme.dp(22); implicitWidth: stRow.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
                 color: card.expanded ? Theme.e3 : (stMa.containsMouse ? Theme.e2 : "transparent"); border.width: (card.expanded || stMa.containsMouse) ? Theme.hairline() : 0; border.color: Theme.border
                 RowLayout {
                     id: stRow; anchors.centerIn: parent; spacing: Theme.dp(3)
                     LucideIcon { name: "chevron-right"; size: Theme.dp(12); color: Theme.textTertiary; rotation: card.expanded ? 90 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } } }
-                    Text { text: card.partialActive ? Theme.t("card.stylesPartial", "{active}/{total} 已启用", { active: card.activeCount, total: card.faceCount }) : Theme.tp("card.stylesCount", card.faceCount, "{count} 种样式"); color: card.partialActive ? Theme.activeGreen : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                    Text {
+                        text: card.partialActive
+                            ? Theme.t("card.stylesPartial", "{active}/{total} 已启用", { active: card.activeCount, total: card.faceCount })
+                            : (card.presetCount > 0 && card.faceCount <= 2
+                                ? Theme.tp("card.presetsCount", card.presetCount, "{count} 个预设字重")
+                                : Theme.tp("card.stylesCount", card.faceCount, "{count} 种样式"))
+                        color: card.partialActive ? Theme.activeGreen : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter
+                    }
                 }
                 MouseArea {
                     id: stMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: function(m) {
                         m.accepted = true
                         if (card.allowInlineExpand) card.toggleExpand()
-                        else { card.expandedFaces = Backend.familyFaces(card.familyName); card.prefetchExpandedFaces(); facePopover.open() }
+                        else { card.refreshExpandedRows(); card.prefetchExpandedFaces(); facePopover.open() }
                     }
                 }
             }
@@ -337,7 +417,7 @@ Rectangle {
         // Crisp 1:1 Physical-Pixel Rust Swash Font Preview
         Item {
             Layout.fillWidth: true; Layout.preferredHeight: Math.max(Theme.dp(48), Math.round(card.previewSize * 1.65)); clip: true
-            FontPreview { id: previewItem; anchors.fill: parent; faceId: card.activePreviewFaceId; text: card.effectiveSample; fontSize: card.previewSize; color: Theme.previewColor }
+            FontPreview { id: previewItem; anchors.fill: parent; faceId: card.activePreviewFaceId; text: card.effectiveSample; fontSize: card.previewSize; color: Theme.previewColor; variation: card.activePreviewVariation }
             Rectangle {
                 visible: !!(previewItem && previewItem.loading && !previewItem.ready); anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(parent.width * 0.55, Theme.dp(260)); height: Math.max(Theme.dp(18), card.previewSize * 0.65); radius: Theme.dp(4); color: Theme.e2
@@ -361,11 +441,11 @@ Rectangle {
             }
         }
 
-        // Inline expanded styles list (smooth clipped height + continuous HoverHandler)
+        // Inline expanded styles / VF preset weights list (smooth clipped height + continuous HoverHandler)
         Item {
             id: expandWrap
             Layout.fillWidth: true; clip: true; visible: implicitHeight > 0.5
-            implicitHeight: (card.allowInlineExpand && card.expanded && card.expandedFaces.length > 0) ? stylesInner.implicitHeight : 0
+            implicitHeight: (card.allowInlineExpand && card.expanded && card.expandedRows.length > 0) ? stylesInner.implicitHeight : 0
             opacity: (card.allowInlineExpand && card.expanded) ? 1.0 : 0.0
             Behavior on implicitHeight { NumberAnimation { duration: Theme.animMs(170); easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Theme.animMs(140); easing.type: Easing.OutCubic } }
@@ -378,7 +458,7 @@ Rectangle {
                     Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; height: Theme.hairline(); color: Theme.border }
                 }
                 Repeater {
-                    model: (card.allowInlineExpand && (card.expanded || expandWrap.implicitHeight > 0.5)) ? card.expandedFaces : []
+                    model: (card.allowInlineExpand && (card.expanded || expandWrap.implicitHeight > 0.5)) ? card.expandedRows : []
                     delegate: FaceRow { Layout.fillWidth: true; faceData: modelData; showExtras: true }
                 }
             }
@@ -398,10 +478,10 @@ Rectangle {
             var winH = Overlay.overlay ? Overlay.overlay.height : 800
             y = (gp.y + popH > winH - Theme.dp(12)) ? Math.max(-gp.y + Theme.dp(12), Theme.dp(30) - popH) : Theme.dp(38)
         }
-        onClosed: card.hoveredFaceId = ""
+        onClosed: card.clearHoverPreview()
         background: Rectangle { radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover }
         contentItem: ListView {
-            id: facePopList; clip: true; spacing: 0; model: card.expandedFaces
+            id: facePopList; clip: true; spacing: 0; model: card.expandedRows
             HoverHandler { id: popAreaHover; onHoveredChanged: if (hovered) hoverClearTimer.stop(); else hoverClearTimer.restart() }
             delegate: FaceRow { width: facePopList.width; faceData: modelData; showExtras: false }
         }

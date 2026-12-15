@@ -703,6 +703,12 @@ async fn audit_fonts(State(state): State<Arc<ApiState>>, Query(p): Query<AuditQu
         formats.sort_unstable();
         formats.dedup();
         let is_variable = faces.iter().any(|f| !f.axes.is_empty());
+        let preset_count: usize = faces.iter().map(|f| f.instances.len()).sum();
+        let presets: Vec<String> = faces
+            .iter()
+            .flat_map(|f| f.instances.iter().map(|i| i.name.clone()))
+            .take(24)
+            .collect();
         let mut scripts: Vec<String> = faces.iter().flat_map(|f| f.scripts.iter().cloned()).collect();
         scripts.sort();
         scripts.dedup();
@@ -713,7 +719,9 @@ async fn audit_fonts(State(state): State<Arc<ApiState>>, Query(p): Query<AuditQu
             "displayName": display_name,
             "source": source,
             "faceCount": faces.len(),
+            "presetCount": preset_count,
             "styles": styles,
+            "presets": presets,
             "formats": formats,
             "isVariable": is_variable,
             "foundry": foundry,

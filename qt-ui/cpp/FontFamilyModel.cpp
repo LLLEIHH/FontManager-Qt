@@ -89,6 +89,8 @@ QVariant FontFamilyModel::data(const QModelIndex &index, int role) const {
         return toQString(item.source);
     case FaceCountRole:
         return static_cast<int>(item.face_count);
+    case PresetCountRole:
+        return static_cast<int>(item.preset_count);
     case ActiveCountRole:
         return static_cast<int>(item.active_count);
     case AllActiveRole:
@@ -141,6 +143,7 @@ QHash<int, QByteArray> FontFamilyModel::roleNames() const {
         {CopyrightClassRole, "copyrightClass"},
         {SourceRole, "source"},
         {FaceCountRole, "faceCount"},
+        {PresetCountRole, "presetCount"},
         {ActiveCountRole, "activeCount"},
         {AllActiveRole, "allActive"},
         {AnyActiveRole, "anyActive"},
@@ -172,6 +175,20 @@ void FontFamilyModel::reload() {
     }
     endResetModel();
     emit countChanged();
+}
+
+void FontFamilyModel::refreshInPlace() {
+    if (!m_core || m_cachedCount <= 0) {
+        return;
+    }
+    const int liveCount = static_cast<int>(filtered_family_count(*m_core));
+    if (liveCount != m_cachedCount) {
+        reload();
+        return;
+    }
+    m_rowCache.clear();
+    m_cachedGen = index_generation(*m_core);
+    emit dataChanged(index(0, 0), index(m_cachedCount - 1, 0));
 }
 
 void FontFamilyModel::notifyFamilyMutated(const QString &familyName) {

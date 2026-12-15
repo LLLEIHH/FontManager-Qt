@@ -1,4 +1,7 @@
-use crate::font_types::{Classification, FontFace, FontFormat, FontSource, LocalizedName, VariationAxis};
+use crate::font_types::{
+    Classification, FontFace, FontFormat, FontSource, LocalizedName, VariationAxis,
+    VariationCoordinate, VariationInstance,
+};
 use std::fs;
 use std::path::Path;
 
@@ -318,6 +321,319 @@ fn name_string(names: &[RawName], id: u16) -> Option<String> {
         .filter(|n| !n.value.is_empty())
         .min_by_key(|n| name_rank(n))
         .map(|n| n.value.clone())
+}
+
+/// 为 `fvar` 命名实例解析 nameID：多语言字体里 `name` 表按 languageID 升序排列，
+/// 阿拉伯语(0x0401)/德语(0x0407)会排在英语(0x0409)前面，直接取第一条会拿到非预期语种。
+/// 优先 en-US / Unicode / 简体中文，再回退到编码可靠性排序。
+fn instance_name_string(names: &[RawName], id: u16) -> Option<String> {
+    names
+        .iter()
+        .filter(|n| n.name_id == id && !n.value.is_empty())
+        .min_by_key(|n| {
+            let lang_prio: u8 = match (n.platform, n.encoding, n.language) {
+                (3, 1 | 10, 0x0409) => 0, // Windows en-US
+                (0, _, _) => 1,           // Unicode platform
+                (1, 0, 0) => 2,           // Mac Roman English
+                (3, 1 | 10, 0x0804) => 3, // Windows zh-CN
+                (3, 1 | 10, 0x0404) => 4, // Windows zh-TW
+                _ => 5,
+            };
+            (lang_prio, name_rank(n))
+        })
+        .map(|n| n.value.clone())
+}
+
+/// 从原始 `fvar` 表字节解析所有内置预设字重 / 命名实例（OpenType `fvar` v1.0）。
+fn parse_fvar_instances_from_table(t: &[u8], names: &[RawName]) -> Vec<VariationInstance> {
+    if t.len() < 16 {
+        return Vec::new();
+    }
+    let major = u16::from_be_bytes([t[0], t[1]]);
+    if major != 1 {
+        return Vec::new();
+    }
+    let axes_offset = u16::from_be_bytes([t[4], t[5]]) as usize;
+    let axis_count = u16::from_be_bytes([t[8], t[9]]) as usize;
+    let axis_size = u16::from_be_bytes([t[10], t[11]]) as usize;
+    let instance_count = u16::from_be_bytes([t[12], t[13]]) as usize;
+    let instance_size = u16::from_be_bytes([t[14], t[15]]) as usize;
+
+    if axis_count == 0 || axis_size < 20 || instance_count == 0 {
+        return Vec::new();
+    }
+    let Some(coords_bytes) = axis_count.checked_mul(4) else {
+        return Vec::new();
+    };
+    let Some(min_inst_size) = coords_bytes.checked_add(4) else {
+        return Vec::new();
+    };
+    if instance_size < min_inst_size {
+        return Vec::new();
+    }
+    let Some(axes_total_bytes) = axis_count.checked_mul(axis_size) else {
+        return Vec::new();
+    };
+    let Some(instances_offset) = axes_offset.checked_add(axes_total_bytes) else {
+        return Vec::new();
+    };
+
+    let mut axis_tags = Vec::with_capacity(axis_count);
+    for i in 0..axis_count {
+        let Some(off) = i.checked_mul(axis_size).and_then(|d| axes_offset.checked_add(d)) else {
+            return Vec::new();
+        };
+        let Some(tag_bytes) = t.get(off..off + 4) else {
+            return Vec::new();
+        };
+        axis_tags.push(String::from_utf8_lossy(tag_bytes).into_owned());
+    }
+
+    let has_ps_id = instance_size >= min_inst_size + 2;
+    let max_possible = t.len().saturating_sub(instances_offset) / instance_size;
+    let count = instance_count.min(max_possible).min(512);
+    let mut out: Vec<VariationInstance> = Vec::with_capacity(count);
+
+    for i in 0..count {
+        let Some(off) = i
+            .checked_mul(instance_size)
+            .and_then(|d| instances_offset.checked_add(d))
+        else {
+            break;
+        };
+        let Some(rec) = t.get(off..off + instance_size) else {
+            break;
+        };
+        let subfamily_id = u16::from_be_bytes([rec[0], rec[1]]);
+        let mut coordinates = Vec::with_capacity(axis_count);
+        for (j, tag) in axis_tags.iter().enumerate() {
+            let c_off = 4 + j * 4;
+            let fixed = i32::from_be_bytes([
+                rec[c_off],
+                rec[c_off + 1],
+                rec[c_off + 2],
+                rec[c_off + 3],
+            ]);
+            coordinates.push(VariationCoordinate {
+                tag: tag.clone(),
+                value: (fixed as f32) / 65536.0,
+            });
+        }
+        let postscript_name = if has_ps_id {
+            let ps_off = min_inst_size;
+            let ps_id = u16::from_be_bytes([rec[ps_off], rec[ps_off + 1]]);
+            if ps_id != 0xFFFF && ps_id != 0 {
+                instance_name_string(names, ps_id)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let name = instance_name_string(names, subfamily_id).unwrap_or_else(|| {
+            coordinates
+                .iter()
+                .map(|c| {
+                    if (c.value - c.value.round()).abs() < 0.01 {
+                        format!("{} {}", c.tag, c.value.round() as i32)
+                    } else {
+                        format!("{} {:.1}", c.tag, c.value)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        let dup = out.iter().any(|ex| {
+            ex.name == name
+                && ex.coordinates.len() == coordinates.len()
+                && ex
+                    .coordinates
+                    .iter()
+                    .zip(&coordinates)
+                    .all(|(a, b)| a.tag == b.tag && (a.value - b.value).abs() < 1e-3)
+        });
+        if !dup {
+            out.push(VariationInstance {
+                name,
+                postscript_name,
+                coordinates,
+            });
+        }
+    }
+    out
+}
+
+/// 读取字体 `fvar` 表内置的预设字重 / 命名实例。
+fn read_fvar_instances(data: &[u8], index: u32, names: &[RawName]) -> Vec<VariationInstance> {
+    let Ok(raw) = ttf_parser::RawFace::parse(data, index) else {
+        return Vec::new();
+    };
+    let Some(t) = raw.table(ttf_parser::Tag::from_bytes(b"fvar")) else {
+        return Vec::new();
+    };
+    parse_fvar_instances_from_table(t, names)
+}
+
+/// 套用 VF 预设字重到 PS / AI / CDR 时，从字体文件按需提取的辅助名称线索。
+#[derive(Debug, Default, Clone)]
+pub struct FvarInstanceHints {
+    /// `fvar` 表显式记录的 `postScriptNameID`（若字体未写则为 `None`）
+    pub postscript_name: Option<String>,
+    /// `name` ID 25（`VARIATIONS_POST_SCRIPT_NAME_PREFIX`），或去掉默认样式后缀后的 PS 前缀
+    pub ps_prefix: Option<String>,
+    /// 该预设 `subfamilyNameID` 在 `name` 表中的所有本地化样式名（如 `["Medium", "中等"]`）
+    pub style_aliases: Vec<String>,
+    /// 字体 `name` 表中的所有字族名（ID 1 / 16 / 21 的全部语种）
+    pub family_aliases: Vec<String>,
+    /// 该预设对应的各轴坐标（用于合成 Adobe CoolType 风格的 `Prefix_500wght` 候选）
+    pub coordinates: Vec<VariationCoordinate>,
+}
+
+fn push_unique_ci(out: &mut Vec<String>, s: &str) {
+    let v = s.trim();
+    if !v.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(v)) {
+        out.push(v.to_string());
+    }
+}
+
+fn norm_ascii_tag(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, ' ' | '\t' | '-' | '_'))
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// 读取单个字体文件里某个 VF 预设实例的全部命名线索（不走缓存，只在点击套用到设计软件时按需读一次）。
+pub fn fvar_instance_apply_hints(
+    path: &Path,
+    face_index: u32,
+    instance_name: &str,
+) -> FvarInstanceHints {
+    let mut hints = FvarInstanceHints::default();
+    push_unique_ci(&mut hints.style_aliases, instance_name);
+
+    let Ok(data) = fs::read(path) else {
+        return hints;
+    };
+    let names = read_name_table(&data, face_index);
+
+    // 收集所有语种的字族名（nameID 16 Typographic Family / 1 Family / 21 WWS Family）
+    for id in [
+        ttf_parser::name_id::TYPOGRAPHIC_FAMILY,
+        ttf_parser::name_id::FAMILY,
+        ttf_parser::name_id::WWS_FAMILY,
+    ] {
+        for n in names.iter().filter(|n| n.name_id == id && !n.value.is_empty()) {
+            push_unique_ci(&mut hints.family_aliases, &n.value);
+        }
+    }
+
+    // nameID 25: VARIATIONS_POST_SCRIPT_NAME_PREFIX
+    hints.ps_prefix = instance_name_string(&names, 25).or_else(|| {
+        let base_ps = instance_name_string(&names, ttf_parser::name_id::POST_SCRIPT_NAME)?;
+        let prefix = base_ps.split_once('-').map(|(h, _)| h).unwrap_or(&base_ps).trim();
+        (!prefix.is_empty()).then(|| prefix.to_string())
+    });
+
+    let Ok(raw) = ttf_parser::RawFace::parse(&data, face_index) else {
+        return hints;
+    };
+    let Some(t) = raw.table(ttf_parser::Tag::from_bytes(b"fvar")) else {
+        return hints;
+    };
+    if t.len() < 16 || u16::from_be_bytes([t[0], t[1]]) != 1 {
+        return hints;
+    }
+    let axes_offset = u16::from_be_bytes([t[4], t[5]]) as usize;
+    let axis_count = u16::from_be_bytes([t[8], t[9]]) as usize;
+    let axis_size = u16::from_be_bytes([t[10], t[11]]) as usize;
+    let instance_count = u16::from_be_bytes([t[12], t[13]]) as usize;
+    let instance_size = u16::from_be_bytes([t[14], t[15]]) as usize;
+    if axis_count == 0 || axis_size < 20 || instance_count == 0 {
+        return hints;
+    }
+    let Some(min_inst_size) = axis_count.checked_mul(4).and_then(|n| n.checked_add(4)) else {
+        return hints;
+    };
+    if instance_size < min_inst_size {
+        return hints;
+    }
+    let Some(instances_offset) = axis_count
+        .checked_mul(axis_size)
+        .and_then(|n| axes_offset.checked_add(n))
+    else {
+        return hints;
+    };
+
+    let mut axis_tags = Vec::with_capacity(axis_count);
+    for i in 0..axis_count {
+        let Some(off) = i.checked_mul(axis_size).and_then(|d| axes_offset.checked_add(d)) else {
+            return hints;
+        };
+        let Some(tag_bytes) = t.get(off..off + 4) else {
+            return hints;
+        };
+        axis_tags.push(String::from_utf8_lossy(tag_bytes).into_owned());
+    }
+
+    let has_ps_id = instance_size >= min_inst_size + 2;
+    let want_norm = norm_ascii_tag(instance_name);
+    let max_possible = t.len().saturating_sub(instances_offset) / instance_size;
+    let count = instance_count.min(max_possible).min(512);
+
+    for i in 0..count {
+        let Some(off) = i
+            .checked_mul(instance_size)
+            .and_then(|d| instances_offset.checked_add(d))
+        else {
+            break;
+        };
+        let Some(rec) = t.get(off..off + instance_size) else {
+            break;
+        };
+        let subfamily_id = u16::from_be_bytes([rec[0], rec[1]]);
+        let mut all_sub_names: Vec<String> = Vec::new();
+        if let Some(primary) = instance_name_string(&names, subfamily_id) {
+            push_unique_ci(&mut all_sub_names, &primary);
+        }
+        for n in names
+            .iter()
+            .filter(|n| n.name_id == subfamily_id && !n.value.is_empty())
+        {
+            push_unique_ci(&mut all_sub_names, &n.value);
+        }
+        let matched = all_sub_names
+            .iter()
+            .any(|s| norm_ascii_tag(s) == want_norm);
+        if !matched {
+            continue;
+        }
+        for s in all_sub_names {
+            push_unique_ci(&mut hints.style_aliases, &s);
+        }
+        for (j, tag) in axis_tags.iter().enumerate() {
+            let c_off = 4 + j * 4;
+            let fixed = i32::from_be_bytes([
+                rec[c_off],
+                rec[c_off + 1],
+                rec[c_off + 2],
+                rec[c_off + 3],
+            ]);
+            hints.coordinates.push(VariationCoordinate {
+                tag: tag.clone(),
+                value: (fixed as f32) / 65536.0,
+            });
+        }
+        if has_ps_id {
+            let ps_id = u16::from_be_bytes([rec[min_inst_size], rec[min_inst_size + 1]]);
+            if ps_id != 0xFFFF && ps_id != 0 {
+                hints.postscript_name = instance_name_string(&names, ps_id);
+            }
+        }
+        break;
+    }
+
+    hints
 }
 
 /// 把连字符后面的纯风格词从族名里去掉。
@@ -1218,6 +1534,11 @@ fn parse_face(
             max: a.max_value,
         })
         .collect();
+    let instances = if face.is_variable() {
+        read_fvar_instances(data, index, &names)
+    } else {
+        Vec::new()
+    };
 
     let localized_names = localized_family_names(&face);
     let classification = classify(&face, &family, &localized_names);
@@ -1243,6 +1564,7 @@ fn parse_face(
         format,
         is_variable: face.is_variable(),
         axes,
+        instances,
         weight: face.weight().to_number(),
         italic: face.is_italic(),
         monospaced: face.is_monospaced(),
@@ -1301,6 +1623,7 @@ fn broken_face(
         format,
         is_variable: false,
         axes: Vec::new(),
+        instances: Vec::new(),
         weight: 400,
         italic: false,
         monospaced: false,
@@ -1382,6 +1705,7 @@ pub fn parse_font_file(path: &Path, source: FontSource) -> Vec<FontFace> {
             format,
             is_variable: false,
             axes: Vec::new(),
+            instances: Vec::new(),
             weight: 400,
             italic: false,
             monospaced: false,
@@ -2775,6 +3099,140 @@ mod tests {
                 None,
                 "{name} 不是手写体，不该被手写层接住"
             );
+        }
+    }
+
+    fn build_test_fvar(
+        axes: &[([u8; 4], f32, f32, f32)],
+        instances: &[(u16, &[f32], Option<u16>)],
+        include_ps_slot: bool,
+    ) -> Vec<u8> {
+        let axis_size: u16 = 20;
+        let inst_size: u16 = 4 + (axes.len() as u16) * 4 + if include_ps_slot { 2 } else { 0 };
+        let axes_offset: u16 = 16;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1u16.to_be_bytes()); // major
+        buf.extend_from_slice(&0u16.to_be_bytes()); // minor
+        buf.extend_from_slice(&axes_offset.to_be_bytes());
+        buf.extend_from_slice(&2u16.to_be_bytes()); // reserved
+        buf.extend_from_slice(&(axes.len() as u16).to_be_bytes());
+        buf.extend_from_slice(&axis_size.to_be_bytes());
+        buf.extend_from_slice(&(instances.len() as u16).to_be_bytes());
+        buf.extend_from_slice(&inst_size.to_be_bytes());
+
+        let to_fixed = |v: f32| -> [u8; 4] { ((v * 65536.0).round() as i32).to_be_bytes() };
+        for (tag, min_v, def_v, max_v) in axes {
+            buf.extend_from_slice(tag);
+            buf.extend_from_slice(&to_fixed(*min_v));
+            buf.extend_from_slice(&to_fixed(*def_v));
+            buf.extend_from_slice(&to_fixed(*max_v));
+            buf.extend_from_slice(&0u16.to_be_bytes()); // flags
+            buf.extend_from_slice(&256u16.to_be_bytes()); // axisNameID
+        }
+        for (sub_id, coords, ps_id) in instances {
+            buf.extend_from_slice(&sub_id.to_be_bytes());
+            buf.extend_from_slice(&0u16.to_be_bytes()); // flags
+            for &c in *coords {
+                buf.extend_from_slice(&to_fixed(c));
+            }
+            if include_ps_slot {
+                buf.extend_from_slice(&ps_id.unwrap_or(0xFFFF).to_be_bytes());
+            }
+        }
+        buf
+    }
+
+    #[test]
+    fn fvar_instances_parse_coordinates_names_and_postscript() {
+        let fvar = build_test_fvar(
+            &[(*b"wght", 100.0, 400.0, 900.0), (*b"wdth", 75.0, 100.0, 125.0)],
+            &[
+                (260, &[300.0, 100.0], Some(270)),
+                (261, &[400.0, 100.0], None),
+                (262, &[700.0, 87.5], Some(272)),
+                // Duplicate entry should be deduplicated
+                (262, &[700.0, 87.5], Some(272)),
+            ],
+            true,
+        );
+        let names = vec![
+            // Put German before English to verify language preference picks en-US
+            RawName { platform: 3, encoding: 1, language: 0x0407, name_id: 260, value: "Leicht".into() },
+            RawName { platform: 3, encoding: 1, language: 0x0409, name_id: 260, value: "Light".into() },
+            RawName { platform: 3, encoding: 1, language: 0x0409, name_id: 261, value: "Regular".into() },
+            RawName { platform: 3, encoding: 1, language: 0x0409, name_id: 262, value: "SemiCondensed Bold".into() },
+            RawName { platform: 3, encoding: 1, language: 0x0409, name_id: 270, value: "DemoVF-Light".into() },
+            RawName { platform: 3, encoding: 1, language: 0x0409, name_id: 272, value: "DemoVF-SemiCondBold".into() },
+        ];
+        let parsed = parse_fvar_instances_from_table(&fvar, &names);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].name, "Light");
+        assert_eq!(parsed[0].postscript_name.as_deref(), Some("DemoVF-Light"));
+        assert_eq!(parsed[0].coordinates[0].tag, "wght");
+        assert!((parsed[0].coordinates[0].value - 300.0).abs() < 1e-3);
+        assert_eq!(parsed[1].name, "Regular");
+        assert_eq!(parsed[1].postscript_name, None);
+        assert_eq!(parsed[2].name, "SemiCondensed Bold");
+        assert_eq!(parsed[2].postscript_name.as_deref(), Some("DemoVF-SemiCondBold"));
+        assert!((parsed[2].coordinates[1].value - 87.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fvar_instances_handle_missing_ps_slot_and_malformed_tables() {
+        let fvar_no_ps = build_test_fvar(
+            &[(*b"wght", 100.0, 400.0, 900.0)],
+            &[(280, &[600.0], None), (999, &[900.0], None)],
+            false,
+        );
+        let names = vec![RawName {
+            platform: 3,
+            encoding: 1,
+            language: 0x0409,
+            name_id: 280,
+            value: "SemiBold".into(),
+        }];
+        let parsed = parse_fvar_instances_from_table(&fvar_no_ps, &names);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].name, "SemiBold");
+        assert_eq!(parsed[0].postscript_name, None);
+        // Unresolved nameID falls back to formatted axis coordinates
+        assert_eq!(parsed[1].name, "wght 900");
+
+        // Truncated or wrong-version tables must never panic
+        assert!(parse_fvar_instances_from_table(&[], &names).is_empty());
+        assert!(parse_fvar_instances_from_table(&[0, 2, 0, 0, 0, 16, 0, 2, 0, 1, 0, 20, 0, 1, 0, 8], &names).is_empty());
+        assert!(parse_fvar_instances_from_table(&fvar_no_ps[..18], &names).is_empty());
+    }
+
+    #[test]
+    fn real_system_variable_fonts_expose_named_instances() {
+        for font_path in [
+            r"C:\Windows\Fonts\bahnschrift.ttf",
+            r"C:\Windows\Fonts\NotoSansSC-VF.ttf",
+            r"C:\Windows\Fonts\SitkaVF.ttf",
+            r"C:\Windows\Fonts\CascadiaCode.ttf",
+        ] {
+            let p = Path::new(font_path);
+            if !p.exists() {
+                continue;
+            }
+            let faces = parse_font_file(p, FontSource::System);
+            assert!(!faces.is_empty(), "{font_path} should parse");
+            let vf = &faces[0];
+            assert!(vf.is_variable, "{font_path} should be variable");
+            assert!(
+                !vf.instances.is_empty(),
+                "{font_path} should expose fvar named instances"
+            );
+            for inst in &vf.instances {
+                assert!(!inst.name.trim().is_empty(), "{font_path} instance name non-empty");
+                assert_eq!(
+                    inst.coordinates.len(),
+                    vf.axes.len(),
+                    "{font_path} instance {} coordinate count should match axes",
+                    inst.name
+                );
+            }
         }
     }
 }

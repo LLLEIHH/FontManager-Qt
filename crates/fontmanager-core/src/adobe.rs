@@ -50,31 +50,90 @@ fn js_string(s: &str) -> String {
  * 全库比对过一遍：352 个「激活了但名字对不上」的字面里，有 85 个是这种写法差异，
  * 多试几个变体就能救回来。剩下的多半是目标软件根本没加载（需要重启软件）。
  */
+fn push_candidate(out: &mut Vec<String>, v: &str) {
+    let v = v.trim();
+    if v.is_empty() {
+        return;
+    }
+    if !out.iter().any(|x: &String| x.eq_ignore_ascii_case(v)) {
+        out.push(v.to_string());
+    }
+}
+
+fn push_ps_variants(out: &mut Vec<String>, ps: &str) {
+    let ps = ps.trim();
+    if ps.is_empty() {
+        return;
+    }
+    push_candidate(out, ps);
+    push_candidate(out, &ps.replace(' ', "-"));
+    push_candidate(out, &ps.replace('-', " "));
+    push_candidate(out, &ps.replace([' ', '-'], ""));
+}
+
 fn font_candidates(postscript: &str, family: &str, label: &str, aliases: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let push = |out: &mut Vec<String>, v: &str| {
-        let v = v.trim();
-        if v.is_empty() {
-            return;
-        }
-        if !out.iter().any(|x: &String| x.eq_ignore_ascii_case(v)) {
-            out.push(v.to_string());
-        }
-    };
-    if !postscript.is_empty() {
-        push(&mut out, postscript);
-        push(&mut out, &postscript.replace(' ', "-"));
-        push(&mut out, &postscript.replace('-', " "));
-        push(&mut out, &postscript.replace([' ', '-'], ""));
-    }
-    push(&mut out, family);
-    push(&mut out, &family.replace(' ', "-"));
-    push(&mut out, label);
+    push_ps_variants(&mut out, postscript);
+    push_candidate(&mut out, family);
+    push_candidate(&mut out, &family.replace(' ', "-"));
+    push_candidate(&mut out, label);
     // 本地化族名（「思源宋体 CN」这类）：CorelDRAW 的中文字体就是按中文名登记的，
     // PS / AI 在中文系统上也常按本地化名匹配。放在最后，只在前面的名字都不认时才用，
     // 免得把西文字体误配到同名的中文变体上。
     for alias in aliases {
-        push(&mut out, alias);
+        push_candidate(&mut out, alias);
+    }
+    out
+}
+
+/// VF 预设实例专用候选：只放带具体字重/实例信息的名字，**绝不放裸族名或 Regular 默认 PostScript 名**，
+/// 否则 PS / AI 会先命中默认 Regular 而悄悄降级字重。
+fn instance_font_candidates(
+    postscript: &str,
+    extra_postscripts: &[String],
+    family: &str,
+    label: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    push_ps_variants(&mut out, postscript);
+    for ep in extra_postscripts {
+        push_ps_variants(&mut out, ep);
+    }
+    push_candidate(&mut out, label);
+    let mut fam_list: Vec<&str> = Vec::new();
+    if !family.trim().is_empty() {
+        fam_list.push(family.trim());
+    }
+    for a in aliases {
+        let a = a.trim();
+        if !a.is_empty() && !fam_list.iter().any(|x| x.eq_ignore_ascii_case(a)) {
+            fam_list.push(a);
+        }
+    }
+    for fam in fam_list {
+        for st in style_aliases {
+            let st = st.trim();
+            if st.is_empty() {
+                continue;
+            }
+            push_candidate(&mut out, &format!("{fam} {st}"));
+            push_candidate(&mut out, &format!("{fam}-{st}"));
+            let compact = st.replace(' ', "");
+            if compact != st {
+                push_candidate(&mut out, &format!("{fam}-{compact}"));
+            }
+        }
+    }
+    out
+}
+
+fn family_candidates(family: &str, aliases: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    push_candidate(&mut out, family);
+    for a in aliases {
+        push_candidate(&mut out, a);
     }
     out
 }
@@ -91,7 +150,29 @@ fn js_array(items: &[String]) -> String {
     format!("[{}]", body.join(", "))
 }
 
+#[allow(dead_code)]
 fn photoshop_script(postscript: &str, label: &str, family_name: &str, aliases: &[String]) -> String {
+    photoshop_script_with_style(postscript, label, family_name, aliases, &[], &[])
+}
+
+fn photoshop_script_with_style(
+    postscript: &str,
+    label: &str,
+    family_name: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+    extra_postscripts: &[String],
+) -> String {
+    let cands_vec = if style_aliases.is_empty() {
+        font_candidates(postscript, family_name, label, aliases)
+    } else {
+        instance_font_candidates(postscript, extra_postscripts, family_name, label, aliases, style_aliases)
+    };
+    let fam_cands_vec = family_candidates(family_name, aliases);
+    let mut style_cands_vec: Vec<String> = Vec::new();
+    for s in style_aliases {
+        push_candidate(&mut style_cands_vec, s);
+    }
     format!(
         r#"(function () {{
   var family = {family};
@@ -102,14 +183,9 @@ fn photoshop_script(postscript: &str, label: &str, family_name: &str, aliases: &
   // 前端于是弹「PS 不认识这个字体」（用户 2026-11 报的「在 PS 里用不了」）。
   var label = {label};
   var cands = {cands};
-  var font = cands[0];
-  // 软件登记的名字可能和字体文件里不一样（空格 / 连字符最常见），挨个试
-  for (var ci = 0; ci < cands.length; ci++) {{
-    try {{
-      var ff = app.fonts.getByName(cands[ci]);
-      if (ff) {{ font = ff.postscriptName || cands[ci]; break; }}
-    }} catch (e0) {{}}
-  }}
+  var famCands = {fam_cands};
+  var styleCands = {style_cands};
+  var strictStyle = styleCands.length > 0;
   /**
    * 字体名归一化比较。
    *
@@ -119,13 +195,136 @@ fn photoshop_script(postscript: &str, label: &str, family_name: &str, aliases: &
    * 规则与 CorelDRAW 那条链路一致（`comhost.ps1` 的 Norm-FontName，1.9.16 踩过同一个坑）：
    * 去掉空白 / 连字符 / 下划线后转小写。
    */
+  function norm(s) {{
+    if (!s) {{ return ""; }}
+    return String(s).replace(/[\s\-_]/g, "").toLowerCase();
+  }}
+  function normStripVar(s) {{
+    if (!s) {{ return ""; }}
+    return norm(String(s).replace(/\s*(variable|vf)\b/gi, ""));
+  }}
   function sameName(a, b) {{
     if (!a || !b) {{ return false; }}
-    var norm = function (s) {{ return String(s).replace(/[\s\-_]/g, "").toLowerCase(); }};
     return norm(a) === norm(b);
   }}
+  function psOf(tf) {{
+    if (!tf) {{ return ""; }}
+    try {{ if (tf.postScriptName) {{ return tf.postScriptName; }} }} catch (e) {{}}
+    try {{ if (tf.postscriptName) {{ return tf.postscriptName; }} }} catch (e) {{}}
+    try {{ if (tf.name) {{ return tf.name; }} }} catch (e) {{}}
+    return "";
+  }}
+  var styleSet = {{}};
+  for (var si = 0; si < styleCands.length; si++) {{
+    var nst = norm(styleCands[si]);
+    if (nst) {{ styleSet[nst] = true; }}
+  }}
+  var font = strictStyle ? null : (cands.length > 0 ? cands[0] : family);
+  var matchedFont = null;
+  // 1) 软件登记的名字可能和字体文件里不一样（空格 / 连字符最常见），挨个试 getByName；
+  //    VF 预设字重模式下必须校验 ff.style 匹配目标字重，防止命中默认 Regular。
+  for (var ci = 0; ci < cands.length; ci++) {{
+    try {{
+      var ff = app.fonts.getByName(cands[ci]);
+      if (ff) {{
+        var ffPs = psOf(ff) || cands[ci];
+        if (!strictStyle) {{
+          font = ffPs;
+          matchedFont = ff;
+          break;
+        }}
+        var ffStyle = "";
+        try {{ ffStyle = ff.style || ""; }} catch (es) {{}}
+        if ((ffStyle && styleSet[norm(ffStyle)]) || (!ffStyle && sameName(ffPs, cands[ci]))) {{
+          font = ffPs;
+          matchedFont = ff;
+          break;
+        }}
+      }}
+    }} catch (e0) {{}}
+  }}
+  // 2) VF 预设字重在 Photoshop 里常由 CoolType 动态合成 PostScript 名（如 Bahnschrift_500wght_100wdth），
+  //    直接按 (family, style) 遍历 app.fonts 即可拿到 PS 内部登记的精确 postScriptName。
+  if (strictStyle && !font) {{
+    var famSet = {{}}, famStripSet = {{}}, fullSet = {{}};
+    for (var fi = 0; fi < famCands.length; fi++) {{
+      var nf = norm(famCands[fi]);
+      if (nf) {{ famSet[nf] = true; }}
+      var nfs = normStripVar(famCands[fi]);
+      if (nfs) {{ famStripSet[nfs] = true; }}
+      for (var sk = 0; sk < styleCands.length; sk++) {{
+        var combo = norm(famCands[fi] + styleCands[sk]);
+        if (combo) {{ fullSet[combo] = true; }}
+      }}
+    }}
+    var fallbackMatch = null;
+    var fallbackObj = null;
+    for (var ai = 0; ai < app.fonts.length; ai++) {{
+      var tf = app.fonts[ai];
+      var tfFam = "", tfStyle = "", tfName = "", tfPs = "";
+      try {{
+        tfFam = tf.family || "";
+        tfStyle = tf.style || "";
+        tfName = tf.name || "";
+        tfPs = psOf(tf);
+      }} catch (e1) {{ continue; }}
+      if (!tfPs) {{ continue; }}
+      if (famSet[norm(tfFam)] && styleSet[norm(tfStyle)]) {{
+        font = tfPs;
+        matchedFont = tf;
+        break;
+      }}
+      if (!fallbackMatch && ((famStripSet[normStripVar(tfFam)] && styleSet[norm(tfStyle)]) || fullSet[norm(tfName)] || fullSet[norm(tfPs)])) {{
+        fallbackMatch = tfPs;
+        fallbackObj = tf;
+      }}
+    }}
+    if (!font && fallbackMatch) {{ font = fallbackMatch; matchedFont = fallbackObj; }}
+  }}
+  if (strictStyle && !font) {{ return "font-not-found"; }}
   if (app.documents.length === 0) {{ return "no-document"; }}
   var doc = app.activeDocument;
+
+  function applyFontToLayer(layer) {{
+    var prevActive = null;
+    var switched = false;
+    try {{
+      prevActive = doc.activeLayer;
+      if (prevActive !== layer) {{ doc.activeLayer = layer; switched = true; }}
+    }} catch (eSw) {{}}
+    var ok = false;
+    // 优先走 ActionManager setd TxtS：绕过 Photoshop ExtendScript DOM
+    // `layer.textItem.font = ...` 在同款可变字体内切换预设字重（如 Regular -> Medium）
+    // 被静默忽略的已知缺陷；PS 会据此自动同步 fontDesignAxes 与全部轴坐标。
+    if (matchedFont) {{
+      try {{
+        var r = new ActionReference();
+        r.putProperty(charIDToTypeID("Prpr"), charIDToTypeID("TxtS"));
+        r.putEnumerated(charIDToTypeID("TxLr"), charIDToTypeID("Ordn"), charIDToTypeID("Trgt"));
+        var d = new ActionDescriptor();
+        d.putReference(charIDToTypeID("null"), r);
+        var sd = new ActionDescriptor();
+        sd.putString(stringIDToTypeID("fontPostScriptName"), font);
+        var mfFam = "", mfStyle = "";
+        try {{ mfFam = matchedFont.family || ""; }} catch (ef) {{}}
+        try {{ mfStyle = matchedFont.style || ""; }} catch (es2) {{}}
+        if (mfFam) {{ sd.putString(stringIDToTypeID("fontName"), mfFam); }}
+        if (mfStyle) {{ sd.putString(stringIDToTypeID("fontStyleName"), mfStyle); }}
+        d.putObject(charIDToTypeID("T   "), charIDToTypeID("TxtS"), sd);
+        executeAction(charIDToTypeID("setd"), d, DialogModes.NO);
+        ok = true;
+      }} catch (eAm) {{}}
+    }}
+    if (!ok) {{
+      try {{ layer.textItem.font = font; ok = true; }} catch (e) {{
+        if (!strictStyle) {{
+          try {{ layer.textItem.font = family; ok = true; }} catch (e2) {{}}
+        }}
+      }}
+    }}
+    if (switched && prevActive) {{ try {{ doc.activeLayer = prevActive; }} catch (eRs) {{}} }}
+    return ok;
+  }}
 
   function hasBackground() {{ try {{ doc.backgroundLayer; return true; }} catch (e) {{ return false; }} }}
 
@@ -174,7 +373,7 @@ fn photoshop_script(postscript: &str, label: &str, family_name: &str, aliases: &
    * - 组（LayerSet）要递归进去，把里面所有文字图层都换掉——用户在图层面板里
    *   点中的往往是整个组，之前只看 activeLayer 的 kind，组一律不算文字，
    *   结果就是明明选中了文字却跑去新建图层；
-   * - PostScript 名认不出时再试一次字族名（部分字体在 PS 里以族名登记）；
+   * - 静态字体在 PostScript 名认不出时再试一次字族名；VF 预设字重严禁回退裸族名（否则会降级为 Regular）；
    * - 赋值抛异常或读回不一致都算「这个字体 PS 不认识」。
    */
   function applyTo(layer) {{
@@ -190,12 +389,10 @@ fn photoshop_script(postscript: &str, label: &str, family_name: &str, aliases: &
       return 0;
     }}
     sawText = true;
-    try {{ layer.textItem.font = font; }} catch (e) {{
-      try {{ layer.textItem.font = family; }} catch (e2) {{ unknown = true; return 0; }}
-    }}
+    if (!applyFontToLayer(layer)) {{ unknown = true; return 0; }}
     var cur = layer.textItem.font;
     // 归一化比较：PS 会改写字体名的空格 / 连字符 / 大小写（见 sameName）
-    if (sameName(cur, font) || sameName(cur, family)) {{ return 1; }}
+    if (sameName(cur, font) || (!strictStyle && sameName(cur, family))) {{ return 1; }}
     unknown = true;
     return 0;
   }}
@@ -229,8 +426,8 @@ fn photoshop_script(postscript: &str, label: &str, family_name: &str, aliases: &
     layer.textItem.contents = label;
     layer.textItem.size = 48;
     layer.textItem.position = [doc.width.value / 8, doc.height.value / 2];
-    try {{ layer.textItem.font = font; }} catch (e0) {{ layer.textItem.font = family; }}
-    if (!sameName(layer.textItem.font, font) && !sameName(layer.textItem.font, family)) {{ layer.remove(); return "font-not-found"; }}
+    if (!applyFontToLayer(layer)) {{ layer.remove(); return "font-not-found"; }}
+    if (!sameName(layer.textItem.font, font) && (strictStyle || !sameName(layer.textItem.font, family))) {{ layer.remove(); return "font-not-found"; }}
   }} catch (e) {{
     if (layer) {{ try {{ layer.remove(); }} catch (e2) {{}} }}
     return "font-not-found";
@@ -241,11 +438,35 @@ fn photoshop_script(postscript: &str, label: &str, family_name: &str, aliases: &
 }})();"#,
         family = js_string(family_name),
         label = js_string(label),
-        cands = js_array(&font_candidates(postscript, family_name, label, aliases)),
+        cands = js_array(&cands_vec),
+        fam_cands = js_array(&fam_cands_vec),
+        style_cands = js_array(&style_cands_vec),
     )
 }
 
+#[allow(dead_code)]
 fn illustrator_script(postscript: &str, label: &str, family_name: &str, aliases: &[String]) -> String {
+    illustrator_script_with_style(postscript, label, family_name, aliases, &[], &[])
+}
+
+fn illustrator_script_with_style(
+    postscript: &str,
+    label: &str,
+    family_name: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+    extra_postscripts: &[String],
+) -> String {
+    let cands_vec = if style_aliases.is_empty() {
+        font_candidates(postscript, family_name, label, aliases)
+    } else {
+        instance_font_candidates(postscript, extra_postscripts, family_name, label, aliases, style_aliases)
+    };
+    let fam_cands_vec = family_candidates(family_name, aliases);
+    let mut style_cands_vec: Vec<String> = Vec::new();
+    for s in style_aliases {
+        push_candidate(&mut style_cands_vec, s);
+    }
     format!(
         r#"(function () {{
   var family = {family};
@@ -254,14 +475,67 @@ fn illustrator_script(postscript: &str, label: &str, family_name: &str, aliases:
   // ReferenceError，被 catch 吞掉后一律返回 apply-failed（Illustrator 侧症状）。
   var label = {label};
   var cands = {cands};
-  var name = cands[0];
+  var famCands = {fam_cands};
+  var styleCands = {style_cands};
+  var strictStyle = styleCands.length > 0;
+  function norm(s) {{
+    if (!s) {{ return ""; }}
+    return String(s).replace(/[\s\-_]/g, "").toLowerCase();
+  }}
+  function normStripVar(s) {{
+    if (!s) {{ return ""; }}
+    return norm(String(s).replace(/\s*(variable|vf)\b/gi, ""));
+  }}
+  var styleSet = {{}};
+  for (var si = 0; si < styleCands.length; si++) {{
+    var nst = norm(styleCands[si]);
+    if (nst) {{ styleSet[nst] = true; }}
+  }}
+  var name = cands.length > 0 ? cands[0] : family;
   if (app.documents.length === 0) {{ return "no-document"; }}
   var doc = app.activeDocument;
   var font = null;
   // 名字变体逐个试：文件里叫 D3 Euronism、软件里叫 D3-Euronism 这种情况很常见
   for (var ci = 0; ci < cands.length; ci++) {{
-    try {{ font = app.textFonts.getByName(cands[ci]); }} catch (e0) {{}}
-    if (font) {{ name = cands[ci]; break; }}
+    try {{
+      var hit = app.textFonts.getByName(cands[ci]);
+      if (hit) {{
+        var hitStyle = "";
+        try {{ hitStyle = hit.style || ""; }} catch (es) {{}}
+        if (!strictStyle || !hitStyle || styleSet[norm(hitStyle)]) {{
+          font = hit;
+          name = cands[ci];
+          break;
+        }}
+      }}
+    }} catch (e0) {{}}
+  }}
+  if (strictStyle && !font) {{
+    var famSet = {{}}, famStripSet = {{}}, fullSet = {{}};
+    for (var fi = 0; fi < famCands.length; fi++) {{
+      var nf = norm(famCands[fi]);
+      if (nf) {{ famSet[nf] = true; }}
+      var nfs = normStripVar(famCands[fi]);
+      if (nfs) {{ famStripSet[nfs] = true; }}
+      for (var sk = 0; sk < styleCands.length; sk++) {{
+        var combo = norm(famCands[fi] + styleCands[sk]);
+        if (combo) {{ fullSet[combo] = true; }}
+      }}
+    }}
+    var fallbackHit = null;
+    for (var ai = 0; ai < app.textFonts.length; ai++) {{
+      var tf = app.textFonts[ai];
+      var tfFam = "", tfStyle = "", tfName = "";
+      try {{ tfFam = tf.family || ""; tfStyle = tf.style || ""; tfName = tf.name || ""; }} catch (e1) {{ continue; }}
+      if (famSet[norm(tfFam)] && styleSet[norm(tfStyle)]) {{
+        font = tf;
+        break;
+      }}
+      if (!fallbackHit && ((famStripSet[normStripVar(tfFam)] && styleSet[norm(tfStyle)]) || fullSet[norm(tfName)])) {{
+        fallbackHit = tf;
+      }}
+    }}
+    if (!font && fallbackHit) {{ font = fallbackHit; }}
   }}
   if (!font) {{ return "font-not-found"; }}
 
@@ -305,10 +579,13 @@ fn illustrator_script(postscript: &str, label: &str, family_name: &str, aliases:
 }})();"#,
         family = js_string(family_name),
         label = js_string(label),
-        cands = js_array(&font_candidates(postscript, family_name, label, aliases)),
+        cands = js_array(&cands_vec),
+        fam_cands = js_array(&fam_cands_vec),
+        style_cands = js_array(&style_cands_vec),
     )
 }
 
+#[allow(dead_code)]
 fn script_for(
     target: Target,
     postscript: &str,
@@ -316,9 +593,35 @@ fn script_for(
     family_name: &str,
     aliases: &[String],
 ) -> String {
+    script_for_with_style(target, postscript, label, family_name, aliases, &[], &[])
+}
+
+fn script_for_with_style(
+    target: Target,
+    postscript: &str,
+    label: &str,
+    family_name: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+    extra_postscripts: &[String],
+) -> String {
     match target {
-        Target::Photoshop => photoshop_script(postscript, label, family_name, aliases),
-        Target::Illustrator => illustrator_script(postscript, label, family_name, aliases),
+        Target::Photoshop => photoshop_script_with_style(
+            postscript,
+            label,
+            family_name,
+            aliases,
+            style_aliases,
+            extra_postscripts,
+        ),
+        Target::Illustrator => illustrator_script_with_style(
+            postscript,
+            label,
+            family_name,
+            aliases,
+            style_aliases,
+            extra_postscripts,
+        ),
         // CorelDRAW 不走 JavaScript，脚本由 Windows 分支直接生成
         Target::CorelDraw => String::new(),
     }
@@ -567,8 +870,28 @@ Write-Output (Get-FailCode)
 "#;
 
 #[cfg(target_os = "windows")]
+#[allow(dead_code)]
 fn coreldraw_script(family_name: &str, postscript: &str, label: &str, aliases: &[String]) -> String {
-    let fonts = corel_font_names(family_name, postscript, label, aliases)
+    coreldraw_script_with_style(family_name, postscript, label, aliases, &[], &[])
+}
+
+#[cfg(target_os = "windows")]
+fn coreldraw_script_with_style(
+    family_name: &str,
+    postscript: &str,
+    label: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+    extra_postscripts: &[String],
+) -> String {
+    let fonts = corel_font_names_with_style(
+        family_name,
+        postscript,
+        label,
+        aliases,
+        style_aliases,
+        extra_postscripts,
+    )
         .iter()
         .map(|n| ps_quote(n))
         .collect::<Vec<_>>()
@@ -614,12 +937,49 @@ fn coreldraw_script(family_name: &str, postscript: &str, label: &str, aliases: &
 /// 结果就是「双击 Light，画布上还是 Regular」。
 /// 现在把族名与「等于族名的别名」挪到最后，只在没有精确字重名时才降级。
 #[cfg(target_os = "windows")]
+#[allow(dead_code)]
 fn corel_font_names(family_name: &str, postscript: &str, label: &str, aliases: &[String]) -> Vec<String> {
+    corel_font_names_with_style(family_name, postscript, label, aliases, &[], &[])
+}
+
+#[cfg(target_os = "windows")]
+fn corel_font_names_with_style(
+    family_name: &str,
+    postscript: &str,
+    label: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+    extra_postscripts: &[String],
+) -> Vec<String> {
     fn push_unique(fonts: &mut Vec<String>, name: &str) {
         let n = name.trim();
         if !n.is_empty() && !fonts.iter().any(|x| x.eq_ignore_ascii_case(n)) {
             fonts.push(n.to_string());
         }
+    }
+
+    if !style_aliases.is_empty() {
+        let mut fonts: Vec<String> = Vec::new();
+        push_unique(&mut fonts, label);
+        push_unique(&mut fonts, postscript);
+        for ep in extra_postscripts {
+            push_unique(&mut fonts, ep);
+        }
+        let mut combos: Vec<String> = Vec::new();
+        let mut fams = family_candidates(family_name, aliases);
+        fams.sort_by_key(|a| std::cmp::Reverse(a.chars().count()));
+        for fam in &fams {
+            for st in style_aliases {
+                let st = st.trim();
+                if !st.is_empty() {
+                    combos.push(format!("{fam} {st}"));
+                }
+            }
+        }
+        for c in combos {
+            push_unique(&mut fonts, &c);
+        }
+        return fonts;
     }
 
     let mut fonts: Vec<String> = Vec::new();
@@ -668,6 +1028,19 @@ pub fn apply(
     family_name: &str,
     aliases: &[String],
 ) -> Result<String, String> {
+    apply_with_style(target, postscript, label, family_name, aliases, &[], &[])
+}
+
+#[cfg(target_os = "windows")]
+pub fn apply_with_style(
+    target: Target,
+    postscript: &str,
+    label: &str,
+    family_name: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+    extra_postscripts: &[String],
+) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -676,7 +1049,14 @@ pub fn apply(
     // 宿主出任何问题（起不来 / 超时 / 崩了）都回落到下面的一次性脚本，
     // 保证功能不会因为这一层而整体不可用。
     if target.is_corel() {
-        let names = corel_font_names(family_name, postscript, label, aliases);
+        let names = corel_font_names_with_style(
+            family_name,
+            postscript,
+            label,
+            aliases,
+            style_aliases,
+            extra_postscripts,
+        );
         match crate::comhost::apply(label, &names) {
             Ok(outcome) => return Ok(outcome),
             // 超时不要直接报给用户：宿主可能只是攥着一个已经卡住的连接（CorelDRAW
@@ -702,7 +1082,17 @@ pub fn apply(
     // CorelDRAW 没有脚本入口，整段 PowerShell 自己驱动 COM；Photoshop / Illustrator
     // 则把 JSX 落盘后交给 DoJavaScript 执行。
     let (ps, script_path) = if target.is_corel() {
-        (coreldraw_script(family_name, postscript, label, aliases), None)
+        (
+            coreldraw_script_with_style(
+                family_name,
+                postscript,
+                label,
+                aliases,
+                style_aliases,
+                extra_postscripts,
+            ),
+            None,
+        )
     } else {
         let prog_id = match target {
             Target::Photoshop => "Photoshop.Application",
@@ -720,7 +1110,15 @@ pub fn apply(
          * 中文族名（如「黑」JNR(1)）会整段乱码 → 名字匹配不上 → 用户看到
          * 「PS 不认识这个字体」。BOM 是它认 UTF-8 的唯一开关。
          */
-        let script = script_for(target, postscript, label, family_name, aliases);
+        let script = script_for_with_style(
+            target,
+            postscript,
+            label,
+            family_name,
+            aliases,
+            style_aliases,
+            extra_postscripts,
+        );
         let mut bytes = Vec::with_capacity(script.len() + 3);
         bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
         bytes.extend_from_slice(script.as_bytes());
@@ -989,6 +1387,19 @@ pub fn apply(
     family_name: &str,
     aliases: &[String],
 ) -> Result<String, String> {
+    apply_with_style(target, postscript, label, family_name, aliases, &[], &[])
+}
+
+#[cfg(target_os = "macos")]
+pub fn apply_with_style(
+    target: Target,
+    postscript: &str,
+    label: &str,
+    family_name: &str,
+    aliases: &[String],
+    style_aliases: &[String],
+    extra_postscripts: &[String],
+) -> Result<String, String> {
     let bundle = match target {
         Target::Photoshop => "com.adobe.Photoshop",
         Target::Illustrator => "com.adobe.illustrator",
@@ -1017,7 +1428,15 @@ pub fn apply(
             &format!(r#"tell application id "{bundle}" to do javascript (item 1 of argv)"#),
             "-e",
             "end run",
-            &script_for(target, postscript, label, family_name, aliases),
+            &script_for_with_style(
+                target,
+                postscript,
+                label,
+                family_name,
+                aliases,
+                style_aliases,
+                extra_postscripts,
+            ),
         ])
         .output()
         .map_err(|e| e.to_string())?;
@@ -1033,6 +1452,109 @@ pub fn apply(
     _aliases: &[String],
 ) -> Result<String, String> {
     Err("Photoshop and Illustrator integration is only available on Windows and macOS".into())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn apply_with_style(
+    _target: Target,
+    _postscript: &str,
+    _label: &str,
+    _family_name: &str,
+    _aliases: &[String],
+    _style_aliases: &[String],
+    _extra_postscripts: &[String],
+) -> Result<String, String> {
+    Err("Photoshop and Illustrator integration is only available on Windows and macOS".into())
+}
+
+/// 将目标设计软件的主窗口切到前台并获取焦点（用于「应用字体后自动切换至目标软件」开关）。
+#[cfg(target_os = "windows")]
+pub fn focus_app(target: Target) -> bool {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetWindow, GetWindowLongW,
+        GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_RESTORE, WS_EX_TOOLWINDOW,
+    };
+
+    let exes: &[&str] = match target {
+        Target::Photoshop => &["photoshop.exe"],
+        Target::Illustrator => &["illustrator.exe"],
+        Target::CorelDraw => &["coreldrw.exe", "coreldrw.exe.exe"],
+    };
+    let pids = crate::procs::pids_for_exes(exes);
+    if pids.is_empty() {
+        return false;
+    }
+
+    struct SearchState<'a> {
+        pids: &'a [u32],
+        found_hwnd: HWND,
+        found_pid: u32,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let state = &mut *(lparam as *mut SearchState<'_>);
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 || !state.pids.contains(&pid) {
+            return 1;
+        }
+        // 只挑顶层主窗口：排除从属浮窗（GW_OWNER 非空）、工具面板（WS_EX_TOOLWINDOW）和无标题辅助窗口
+        if !GetWindow(hwnd, GW_OWNER).is_null() {
+            return 1;
+        }
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW) != 0 {
+            return 1;
+        }
+        if GetWindowTextLengthW(hwnd) <= 0 {
+            return 1;
+        }
+        state.found_hwnd = hwnd;
+        state.found_pid = pid;
+        0
+    }
+
+    let mut state = SearchState {
+        pids: &pids,
+        found_hwnd: std::ptr::null_mut(),
+        found_pid: 0,
+    };
+    unsafe {
+        EnumWindows(Some(enum_proc), &mut state as *mut SearchState<'_> as LPARAM);
+        if state.found_hwnd.is_null() {
+            return false;
+        }
+        AllowSetForegroundWindow(state.found_pid);
+        if IsIconic(state.found_hwnd) != 0 {
+            ShowWindow(state.found_hwnd, SW_RESTORE);
+        }
+        BringWindowToTop(state.found_hwnd);
+        SetForegroundWindow(state.found_hwnd) != 0
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn focus_app(target: Target) -> bool {
+    let bundle = match target {
+        Target::Photoshop => "com.adobe.Photoshop",
+        Target::Illustrator => "com.adobe.illustrator",
+        Target::CorelDraw => return false,
+    };
+    Command::new("osascript")
+        .args(["-e", &format!(r#"tell application id "{bundle}" to activate"#)])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn focus_app(_target: Target) -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -1307,5 +1829,35 @@ mod tests {
         assert!(escaped.contains("\\u2028"), "U+2028 must be escaped: {escaped}");
         assert!(escaped.contains("\\u2029"), "U+2029 must be escaped: {escaped}");
         assert!(!escaped.contains('\u{2028}') && !escaped.contains('\u{2029}'));
+    }
+
+    #[test]
+    fn ps_vf_instance_script_never_downgrades_to_regular_or_bare_family() {
+        let ps = photoshop_script_with_style(
+            "",
+            "Noto Sans SC Medium",
+            "Noto Sans SC",
+            &["思源黑体 CN".into()],
+            &["Medium".into(), "中等".into()],
+            &["NotoSansSC-Medium".into(), "NotoSansSC_500wght".into()],
+        );
+        // Must use capital-S postScriptName (ExtendScript TextFont property)
+        assert!(ps.contains("tf.postScriptName"));
+        // Must pass styleCands and scan app.fonts by (family, style)
+        assert!(ps.contains(r#"var styleCands = ["Medium", "中等"];"#));
+        assert!(ps.contains("famSet[norm(tfFam)] && styleSet[norm(tfStyle)]"));
+        // Must NOT put bare family name in cands (which resolves to Regular!)
+        let cands_line = ps.lines().find(|l| l.trim_start().starts_with("var cands = ")).unwrap();
+        assert!(cands_line.contains("NotoSansSC-Medium"));
+        assert!(cands_line.contains("NotoSansSC_500wght"));
+        assert!(!cands_line.contains(r#""Noto Sans SC","#));
+        assert!(!cands_line.contains(r#""Noto Sans SC"]"#));
+        // Strict style guard prevents silent fallback to family (Regular)
+        assert!(ps.contains("if (strictStyle && !font) { return \"font-not-found\"; }"));
+        assert!(ps.contains("if (!strictStyle) {"));
+        // Uses ActionManager setd TxtS so switching weights within the same VF layer works
+        assert!(ps.contains(r#"charIDToTypeID("TxtS")"#));
+        assert!(ps.contains(r#"stringIDToTypeID("fontPostScriptName")"#));
+        assert!(ps.contains(r#"stringIDToTypeID("fontStyleName")"#));
     }
 }

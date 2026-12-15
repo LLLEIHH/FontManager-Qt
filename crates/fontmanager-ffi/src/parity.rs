@@ -535,6 +535,12 @@ impl FontManagerCore {
                 fmts.sort_unstable(); fmts.dedup();
                 lines.push(format!("## {} ({})", fam.display_name, fam.name));
                 lines.push(format!("- 样式: {}", styles.join(", ")));
+                let presets: Vec<&str> = fam.face_indices.iter()
+                    .flat_map(|&fi| idx.faces[fi].instances.iter().map(|inst| inst.name.as_str()))
+                    .collect();
+                if !presets.is_empty() {
+                    lines.push(format!("- 预设字重: {}", presets.join(", ")));
+                }
                 lines.push(format!("- 格式: {}{}", fmts.join(", ").to_uppercase(), if fam.is_variable { " (可变字体)" } else { "" }));
                 if let Some(foundry) = &idx.faces[fam.primary_face_idx].foundry { lines.push(format!("- 厂商: {foundry}")); }
                 lines.push(String::new());

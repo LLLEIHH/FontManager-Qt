@@ -23,6 +23,19 @@ pub mod ffi {
     }
 
     #[derive(Default)]
+    struct VariationCoordDto {
+        tag: String,
+        value: f32,
+    }
+
+    #[derive(Default)]
+    struct VariationInstanceDto {
+        name: String,
+        postscript_name: String,
+        coordinates: Vec<VariationCoordDto>,
+    }
+
+    #[derive(Default)]
     struct FaceSummaryDto {
         id: String,
         path: String,
@@ -41,6 +54,7 @@ pub mod ffi {
         glyph_count: u16,
         file_size: u64,
         axes: Vec<VariationAxisDto>,
+        instances: Vec<VariationInstanceDto>,
         scripts: Vec<String>,
         features: Vec<String>,
     }
@@ -54,6 +68,7 @@ pub mod ffi {
         copyright_class: String,
         source: String,
         face_count: u32,
+        preset_count: u32,
         active_count: u32,
         all_active: bool,
         any_active: bool,
@@ -213,6 +228,7 @@ pub mod ffi {
         close_to_tray: bool,
         start_minimized: bool,
         restore_on_launch: bool,
+        focus_app_after_apply: bool,
         reduce_motion: bool,
         sound_level: String,
         quickbar_hotkey: String,
@@ -537,6 +553,13 @@ pub mod ffi {
             face_id: &str,
             target_app: &str,
         ) -> Result<String>;
+        fn apply_face_instance_to_app(
+            core: &FontManagerCore,
+            face_id: &str,
+            target_app: &str,
+            instance_name: &str,
+            instance_postscript: &str,
+        ) -> Result<String>;
 
         // Phase 3: Online Fonts (Google Fonts / Fontsource)
         fn fetch_online_catalogue(
@@ -783,6 +806,7 @@ fwd_core! {
     export_library_pack(dest_path: &str) -> Result<String, String>;
     import_library_pack(src_path: &str) -> Result<String, String>;
     apply_face_to_app(face_id: &str, target_app: &str) -> Result<String, String>;
+    apply_face_instance_to_app(face_id: &str, target_app: &str, instance_name: &str, instance_postscript: &str) -> Result<String, String>;
     fetch_online_catalogue(force: bool) -> Result<Vec<ffi::OnlineFamilyDto>, String>;
     install_online_family(id: &str) -> Result<String, String>;
     get_api_status() -> ffi::ApiStatusDto;

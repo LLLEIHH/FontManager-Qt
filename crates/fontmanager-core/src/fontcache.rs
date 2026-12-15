@@ -41,7 +41,9 @@ use std::path::PathBuf;
 // 不升版本的话老缓存里这两个字段恒为 null，自动标签会少掉 vox / form 那一半
 // （真库 34.7% 的风格覆盖会掉到 11% 左右），而且用户没有任何提示。
 // 代价只是升级后第一次启动重解析一遍字体库（本机 5552 个文件，秒级）。
-const CACHE_VERSION: u32 = 12;
+// v13：FontFace 新增 `instances`（可变字体 `fvar` 表内置的预设字重 / 命名实例），
+// 老缓存里的可变字体该字段为空，升级版本触发一次重解析以补齐所有 VF 字体的内置预设字重。
+const CACHE_VERSION: u32 = 13;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]

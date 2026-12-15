@@ -67,7 +67,9 @@ Rectangle {
                     property string famName: modelData
                     property var faces: Backend.familyFaces(famName)
                     property int faceIdx: 0
+                    property string activeVariation: ""
                     property var curFace: (faces && faces.length > 0) ? faces[Math.max(0, Math.min(faceIdx, faces.length - 1))] : null
+                    readonly property var curInstances: (curFace && curFace.instances) ? curFace.instances : []
 
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: Theme.dp(12); spacing: Theme.dp(8)
@@ -91,17 +93,31 @@ Rectangle {
                                 }
                             }
                             Flow {
-                                visible: !!(cmpRow.faces && cmpRow.faces.length > 0)
+                                visible: !!(cmpRow.faces && cmpRow.faces.length > 0 && (cmpRow.faces.length > 1 || cmpRow.curInstances.length === 0))
                                 Layout.fillWidth: true; spacing: Theme.dp(4)
                                 Repeater {
                                     model: cmpRow.faces
-                                    delegate: UiBtn { label: modelData.style; btnHeight: 20; hPad: 5; fontSize: 10; radiusDp: 4; active: index === cmpRow.faceIdx; onClicked: cmpRow.faceIdx = index }
+                                    delegate: UiBtn { label: modelData.style; btnHeight: 20; hPad: 5; fontSize: 10; radiusDp: 4; active: index === cmpRow.faceIdx; onClicked: { cmpRow.faceIdx = index; cmpRow.activeVariation = "" } }
+                                }
+                            }
+                            Flow {
+                                visible: cmpRow.curInstances.length > 0
+                                Layout.fillWidth: true; spacing: Theme.dp(4)
+                                Repeater {
+                                    model: cmpRow.curInstances
+                                    delegate: UiBtn {
+                                        required property var modelData
+                                        label: modelData.name; btnHeight: 20; hPad: 5; fontSize: 10; radiusDp: 4
+                                        active: cmpRow.activeVariation === (modelData.variation || "")
+                                        onClicked: cmpRow.activeVariation = modelData.variation || ""
+                                    }
                                 }
                             }
                         }
                         FontPreview {
                             Layout.fillWidth: true; Layout.fillHeight: true; faceId: cmpRow.curFace ? cmpRow.curFace.id : ""
                             text: overlay.sampleText.trim().length > 0 ? overlay.sampleText : cmpRow.famName; fontSize: overlay.previewSize; color: Theme.previewColor
+                            variation: cmpRow.activeVariation
                         }
                     }
                 }

@@ -13,6 +13,7 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <cmath>
+#include <tuple>
 
 namespace zfm {
 
@@ -662,6 +663,27 @@ QVariantList FontBackend::familyFaces(const QString &familyName) const {
         QVariantList axes; axes.reserve(static_cast<qsizetype>(f.axes.size()));
         for (const auto &ax : f.axes)
             axes.push_back(QVariantMap{{QStringLiteral("tag"), toQStr(ax.tag)}, {QStringLiteral("min"), ax.min}, {QStringLiteral("defaultVal"), ax.default_val}, {QStringLiteral("max"), ax.max}});
+        QVariantList instances; instances.reserve(static_cast<qsizetype>(f.instances.size()));
+        for (const auto &inst : f.instances) {
+            QVariantList coords; coords.reserve(static_cast<qsizetype>(inst.coordinates.size()));
+            QStringList varParts; varParts.reserve(static_cast<qsizetype>(inst.coordinates.size()));
+            QStringList lblParts; lblParts.reserve(static_cast<qsizetype>(inst.coordinates.size()));
+            for (const auto &c : inst.coordinates) {
+                const QString tag = toQStr(c.tag);
+                coords.push_back(QVariantMap{{QStringLiteral("tag"), tag}, {QStringLiteral("value"), double(c.value)}});
+                varParts.push_back(QStringLiteral("%1:%2").arg(tag, QString::number(double(c.value), 'f', 1)));
+                const bool isInt = std::abs(double(c.value) - std::round(double(c.value))) < 0.05;
+                lblParts.push_back(QStringLiteral("%1 %2").arg(
+                    tag, isInt ? QString::number(qRound(double(c.value))) : QString::number(double(c.value), 'f', 1)));
+            }
+            instances.push_back(QVariantMap{
+                {QStringLiteral("name"), toQStr(inst.name)},
+                {QStringLiteral("postscriptName"), toQStr(inst.postscript_name)},
+                {QStringLiteral("variation"), varParts.join(QLatin1Char(','))},
+                {QStringLiteral("coordLabel"), lblParts.join(QStringLiteral(" · "))},
+                {QStringLiteral("coordinates"), coords},
+            });
+        }
         out.push_back(QVariantMap{
             {QStringLiteral("id"), toQStr(f.id)}, {QStringLiteral("path"), toQStr(f.path)}, {QStringLiteral("previewPath"), toQStr(f.preview_path)},
             {QStringLiteral("faceIndex"), int(f.face_index)}, {QStringLiteral("family"), toQStr(f.family)}, {QStringLiteral("style"), toQStr(f.style)},
@@ -669,6 +691,7 @@ QVariantList FontBackend::familyFaces(const QString &familyName) const {
             {QStringLiteral("italic"), f.italic}, {QStringLiteral("isVariable"), f.is_variable}, {QStringLiteral("active"), f.active},
             {QStringLiteral("deactivatable"), f.deactivatable}, {QStringLiteral("source"), toQStr(f.source)}, {QStringLiteral("glyphCount"), int(f.glyph_count)},
             {QStringLiteral("fileSize"), static_cast<qulonglong>(f.file_size)}, {QStringLiteral("axes"), axes},
+            {QStringLiteral("instances"), instances},
             {QStringLiteral("scripts"), toQStrList(f.scripts)}, {QStringLiteral("features"), toQStrList(f.features)},
         });
     }
@@ -798,6 +821,7 @@ void FontBackend::refreshSettings() {
     m_onlineFontsEnabled = s.online_fonts_enabled; m_affinityEnabled = s.affinity_enabled;
     m_affinityDeactivateOnQuit = s.affinity_deactivate_on_quit; m_closeToTray = s.close_to_tray;
     m_startMinimized = s.start_minimized; m_restoreOnLaunch = s.restore_on_launch;
+    m_focusAppAfterApply = s.focus_app_after_apply;
     m_reduceMotion = s.reduce_motion; m_soundLevel = toQStr(s.sound_level);
     m_quickbarHotkey = toQStr(s.quickbar_hotkey); m_quickbarHotkeyOpens = s.quickbar_hotkey_opens;
     m_textRenderMode = toQStr(s.text_render_mode); m_frameGlow = toQStr(s.frame_glow);
@@ -824,6 +848,7 @@ ZFM_BOOL_SETTING(setCloseToTray, m_closeToTray, set_close_to_tray)
 #define ZFM_BOOL_PREF(method, member, prefKey) void FontBackend::method(bool on) { if (member != on) tryToast(this, [&] { set_bool_pref(*m_core, rust::Str(prefKey), on); member = on; emit settingsChanged(); }); }
 ZFM_BOOL_PREF(setStartMinimized, m_startMinimized, "startMinimized")
 ZFM_BOOL_PREF(setRestoreOnLaunch, m_restoreOnLaunch, "restoreOnLaunch")
+ZFM_BOOL_PREF(setFocusAppAfterApply, m_focusAppAfterApply, "focusAppAfterApply")
 ZFM_BOOL_PREF(setQuickbarHotkeyOpens, m_quickbarHotkeyOpens, "quickbarHotkeyOpens")
 ZFM_BOOL_PREF(setAutoTagEnabled, m_autoTagEnabled, "autoTagEnabled")
 ZFM_BOOL_PREF(setUpdateCheckAuto, m_updateCheckAuto, "updateCheck")
@@ -1033,15 +1058,34 @@ void FontBackend::importLibraryAuto(const QString &srcPath) {
 }
 
 void FontBackend::applyFaceToApp(const QString &faceId, const QString &targetApp) {
+    applyFaceInstanceToApp(faceId, targetApp, QString(), QString());
+}
+
+void FontBackend::applyFaceInstanceToApp(const QString &faceId, const QString &targetApp,
+                                         const QString &instanceName, const QString &instancePostscript) {
     if (faceId.isEmpty() || targetApp.isEmpty() || m_busy) return; setBusy(true);
     const FontManagerCore *core = m_core.operator->();
+    const uint64_t genBefore = index_generation(*core);
     runDetached(this,
-        [core, faceId, targetApp]() -> std::pair<QString, QString> {
-            try { return {toQStr(apply_face_to_app(*core, Utf8(faceId), Utf8(targetApp))), {}}; } catch (const std::exception &e) { return {{}, QString::fromUtf8(e.what())}; }
+        [core, faceId, targetApp, instanceName, instancePostscript, genBefore]() -> std::tuple<QString, QString, bool> {
+            try {
+                const QString msg = toQStr(apply_face_instance_to_app(*core, Utf8(faceId), Utf8(targetApp),
+                                                                      Utf8(instanceName), Utf8(instancePostscript)));
+                return {msg, {}, index_generation(*core) != genBefore};
+            } catch (const std::exception &e) {
+                return {{}, QString::fromUtf8(e.what()), index_generation(*core) != genBefore};
+            }
         },
-        [](FontBackend *self, std::pair<QString, QString> res) {
-            self->setBusy(false); self->applyFilterNow();
-            emit self->toast(res.second.isEmpty() ? res.first : res.second, res.second.isEmpty() ? QStringLiteral("info") : QStringLiteral("error"));
+        [](FontBackend *self, std::tuple<QString, QString, bool> res) {
+            self->setBusy(false);
+            if (std::get<2>(res)) {
+                if (self->filterDependsOnActive()) self->applyFilterNow();
+                else self->m_familyModel.refreshInPlace();
+                self->refreshStats();
+            }
+            const QString &msg = std::get<0>(res);
+            const QString &err = std::get<1>(res);
+            emit self->toast(err.isEmpty() ? msg : err, err.isEmpty() ? QStringLiteral("info") : QStringLiteral("error"));
         });
 }
 

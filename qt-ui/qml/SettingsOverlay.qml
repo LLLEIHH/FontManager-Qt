@@ -20,7 +20,7 @@ Rectangle {
     readonly property var navItems: {
         var _r = Theme.localeRev
         return [
-            { key: "general", label: Theme.t("settings.navGeneral", "通用"), icon: "settings", kw: "general 通用 language 语言 system 系统 tray 托盘 autostart 启动 hotkey 快捷键" },
+            { key: "general", label: Theme.t("settings.navGeneral", "通用"), icon: "settings", kw: "general 通用 language 语言 system 系统 tray 托盘 autostart 启动 hotkey 快捷键 focus 焦点 switch 切换 photoshop illustrator coreldraw" },
             { key: "library", label: Theme.t("settings.library", "字体库"), icon: "folder-sync", kw: "library 字体库 folder 文件夹 watch 监视 auto activate 自动启用" },
             { key: "integrations", label: Theme.t("settings.navIntegrations", "插件与集成"), icon: "puzzle", kw: "plugin 插件 api 端口 token mcp affinity online 在线" },
             { key: "data", label: Theme.t("settings.libraryData", "库数据"), icon: "database-backup", kw: "data 数据 export 导出 import 导入 backup 备份 dedupe 查重 resync 目录名" },
@@ -37,6 +37,7 @@ Rectangle {
             { section: "general", id: "autostart", label: Theme.t("settings.autostart", "开机自动启动"), kw: "autostart 启动项" },
             { section: "general", id: "startMinimized", label: Theme.t("settings.startMinimized", "启动时最小化"), kw: "minimized 静默 托盘" },
             { section: "general", id: "restoreOnLaunch", label: Theme.t("settings.restoreOnLaunch", "启动时恢复上次启用的字体"), kw: "restore 恢复 启用" },
+            { section: "general", id: "focusAppAfterApply", label: Theme.t("settings.focusAppAfterApply", "应用字体后自动切换至目标软件"), kw: "focus 焦点 switch 切换 photoshop illustrator coreldraw ps ai cdr" },
             { section: "general", id: "quickbarHotkey", label: Theme.t("settings.quickbarHotkey", "速览快捷键"), kw: "hotkey 热键 quickbar" },
             { section: "general", id: "quickbarHotkeyOpens", label: Theme.t("settings.quickbarHotkeyOpens", "在完整界面按快捷键唤出速览"), kw: "quickbar 速览" },
             { section: "library", id: "watch", label: Theme.t("settings.watch", "监视新字体"), kw: "watch 监听 自动扫描" },
@@ -429,6 +430,7 @@ Rectangle {
                                     UiRow { showDivider: true; title: Theme.t("settings.autostart", "开机自动启动"); iconName: "power"; hint: Theme.t("settings.autostartSub", "登录时启动 FontManager。"); flashed: overlay.flashKey === "autostart"; UiToggle { checked: Backend.autostart; onToggled: function(n) { Backend.autostart = n } } }
                                     UiRow { showDivider: true; title: Theme.t("settings.startMinimized", "启动时最小化"); iconName: "minimize-2"; hint: Theme.t("settings.startMinimizedSub", "在托盘中启动，不打开窗口。"); flashed: overlay.flashKey === "startMinimized"; UiToggle { checked: Backend.startMinimized; onToggled: function(n) { Backend.startMinimized = n } } }
                                     UiRow { showDivider: true; title: Theme.t("settings.restoreOnLaunch", "启动时恢复上次启用的字体"); hint: Theme.t("settings.restoreOnLaunchSub", "打开 FontManager 时，自动启用上次关闭时处于启用状态的字体"); flashed: overlay.flashKey === "restoreOnLaunch"; UiToggle { checked: Backend.restoreOnLaunch; onToggled: function(n) { Backend.restoreOnLaunch = n } } }
+                                    UiRow { showDivider: true; title: Theme.t("settings.focusAppAfterApply", "应用字体后自动切换至目标软件"); iconName: "external-link"; hint: Theme.t("settings.focusAppAfterApplySub", "将字体应用到 Photoshop、Illustrator 或 CorelDRAW 成功后，自动把窗口焦点切换到对应软件。"); flashed: overlay.flashKey === "focusAppAfterApply"; UiToggle { checked: Backend.focusAppAfterApply; onToggled: function(n) { Backend.focusAppAfterApply = n } } }
                                     UiRow {
                                         showDivider: true; title: Theme.t("settings.quickbarHotkey", "速览快捷键"); iconName: "keyboard"; hint: Theme.t("settings.quickbarHotkeySub", "系统级快捷键，别的软件在前台也能用；点一下可以重新录制"); flashed: overlay.flashKey === "quickbarHotkey"
                                         Rectangle {

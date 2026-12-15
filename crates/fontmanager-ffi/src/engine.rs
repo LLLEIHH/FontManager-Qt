@@ -5,7 +5,7 @@ use crate::ffi::{
     FamilyDetailMetaDto, FamilyRowDto, FilterQueryDto, ImportReportDto, LibraryStatsDto,
     OnlineFamilyDto, RasterImageDto, RunningAppsDto, SettingsDto, SnapshotSummaryDto,
     SystemDedupeReportDto, TagCountDto, TrashEntryDto, UpdateInfoDto, UpdateProgressDto,
-    VariationAxisDto,
+    VariationAxisDto, VariationCoordDto, VariationInstanceDto,
 };
 use crate::http_api::{ApiStatus, LocalHttpApi};
 use crate::i18n;
@@ -20,7 +20,8 @@ use fontmanager_core::services::scan::{scan_library, ScanSink};
 use fontmanager_core::services::snapshot::ApplyMode;
 use fontmanager_core::store::{self, Store};
 use fontmanager_core::{
-    activation, adobe, folder_export, installer, net, online, scanner, services, update, watcher,
+    activation, adobe, folder_export, installer, net, online, parser, scanner, services, update,
+    watcher,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -71,6 +72,7 @@ pub(crate) struct FamilyRecord {
     pub(crate) source: String,
     pub(crate) face_indices: Vec<usize>,
     pub(crate) primary_face_idx: usize,
+    pub(crate) preset_count: u32,
     pub(crate) is_variable: bool,
     pub(crate) toggleable: bool,
     pub(crate) broken_faces: u32,
@@ -202,6 +204,7 @@ impl FontManagerCore {
             let display_name = preferred_display_name(primary);
             let display_name_lower = display_name.to_lowercase();
             let is_variable = idxs.iter().any(|&i| faces[i].is_variable);
+            let preset_count: u32 = idxs.iter().map(|&i| faces[i].instances.len() as u32).sum();
             let latest_added_at = idxs.iter().filter_map(|&i| faces[i].added_at).max().unwrap_or(0);
             let mut search_blob = format!("{} {}", name.to_lowercase(), display_name_lower);
             for loc in &primary.localized_names { search_blob.push(' '); search_blob.push_str(&loc.name.to_lowercase()); }
@@ -230,7 +233,7 @@ impl FontManagerCore {
                 format: format_str(primary.format).into(), formats,
                 copyright_class: parity::effective_face_copyright(primary),
                 source: source_str(primary.source).into(), face_indices: idxs, primary_face_idx,
-                is_variable, toggleable, broken_faces,
+                preset_count, is_variable, toggleable, broken_faces,
                 has_conflict: conflict_keys.values().any(|p| p.len() > 1),
                 total_size, max_glyph_count, scripts, features, latest_added_at, search_blob,
             });
@@ -508,7 +511,7 @@ impl FontManagerCore {
                     name: fam.name.clone(), display_name: fam.display_name.clone(),
                     classification: fam.classification.clone(), format: fam.format.clone(),
                     copyright_class: fam.copyright_class.clone(), source: fam.source.clone(),
-                    face_count, active_count, all_active: face_count > 0 && active_count == face_count,
+                    face_count, preset_count: fam.preset_count, active_count, all_active: face_count > 0 && active_count == face_count,
                     any_active: active_count > 0, favorite: false, rating: 0, is_variable: fam.is_variable,
                     primary_face_id: primary.id.clone(), primary_path: primary.path.clone(),
                     primary_face_index: primary.face_index, tags: Vec::new(), session_active: false,
@@ -561,6 +564,11 @@ impl FontManagerCore {
                 deactivatable: f.deactivatable, source: source_str(f.source).into(),
                 glyph_count: f.glyph_count, file_size: f.file_size,
                 axes: f.axes.iter().map(|a| VariationAxisDto { tag: a.tag.clone(), min: a.min, default_val: a.default, max: a.max }).collect(),
+                instances: f.instances.iter().map(|inst| VariationInstanceDto {
+                    name: inst.name.clone(),
+                    postscript_name: inst.postscript_name.clone().unwrap_or_default(),
+                    coordinates: inst.coordinates.iter().map(|c| VariationCoordDto { tag: c.tag.clone(), value: c.value }).collect(),
+                }).collect(),
                 scripts: f.scripts.clone(), features: f.features.clone(),
             }
         }).collect()
@@ -1070,7 +1078,9 @@ impl FontManagerCore {
             online_fonts_enabled: st.online_fonts_enabled, affinity_enabled: st.affinity_enabled,
             affinity_deactivate_on_quit: st.affinity_deactivate_on_quit,
             close_to_tray: pb("closeToTray", false), start_minimized: pb("startMinimized", false),
-            restore_on_launch: pb("restoreOnLaunch", true), reduce_motion: ps("motionPref", "") == "reduced",
+            restore_on_launch: pb("restoreOnLaunch", true),
+            focus_app_after_apply: pb("focusAppAfterApply", false),
+            reduce_motion: ps("motionPref", "") == "reduced",
             sound_level: ps("soundPref", "subtle"), quickbar_hotkey: ps("quickbarHotkeyLabel", "Alt+`"),
             quickbar_hotkey_opens: pb("quickbarHotkeyOpens", true), text_render_mode: ps("textRenderMode", "freetype"),
             frame_glow: ps("frameGlowMain", "subtle"), frame_glow_quick: ps("frameGlowQuick", "subtle"),
@@ -1274,15 +1284,119 @@ impl FontManagerCore {
     }
 
     pub fn apply_face_to_app(&self, face_id: &str, target_app: &str) -> Result<String, String> {
+        self.apply_face_instance_to_app(face_id, target_app, "", "")
+    }
+
+    pub fn apply_face_instance_to_app(
+        &self,
+        face_id: &str,
+        target_app: &str,
+        instance_name: &str,
+        instance_postscript: &str,
+    ) -> Result<String, String> {
         let target = adobe::Target::parse(target_app)?;
-        let (active, postscript, family, label, aliases) = {
+        let inst_name = instance_name.trim();
+        let inst_ps = instance_postscript.trim();
+        let (active, path, face_index, base_ps, family, base_label, mut aliases) = {
             let idx = self.index.read().unwrap_or_else(|e| e.into_inner());
             let f = &idx.faces[*idx.face_by_id.get(face_id).ok_or("找不到指定的字面")?];
-            let aliases: Vec<String> = f.localized_names.iter().map(|n| n.name.clone()).filter(|n| !n.trim().is_empty()).collect();
-            (f.active, f.postscript_name.clone().unwrap_or_default(), f.family.clone(), preferred_display_name(f), aliases)
+            let aliases: Vec<String> = f
+                .localized_names
+                .iter()
+                .map(|n| n.name.clone())
+                .filter(|n| !n.trim().is_empty())
+                .collect();
+            (
+                f.active,
+                f.path.clone(),
+                f.face_index,
+                f.postscript_name.clone().unwrap_or_default(),
+                f.family.clone(),
+                preferred_display_name(f),
+                aliases,
+            )
         };
-        if !active { let _ = self.set_face_active(face_id, true); }
-        let outcome = adobe::apply(target, &postscript, &label, &family, &aliases)?;
+        if !active {
+            let _ = self.set_face_active(face_id, true);
+        }
+        let label = if inst_name.is_empty() {
+            base_label
+        } else {
+            format!("{base_label} {inst_name}")
+        };
+        let outcome = if inst_name.is_empty() {
+            adobe::apply(target, &base_ps, &label, &family, &aliases)?
+        } else {
+            let hints = parser::fvar_instance_apply_hints(Path::new(&path), face_index, inst_name);
+            for fa in &hints.family_aliases {
+                if !aliases.iter().any(|x| x.eq_ignore_ascii_case(fa)) {
+                    aliases.push(fa.clone());
+                }
+            }
+            let effective_ps = if !inst_ps.is_empty() {
+                inst_ps.to_string()
+            } else {
+                hints.postscript_name.clone().unwrap_or_default()
+            };
+            let mut extra_ps: Vec<String> = Vec::new();
+            let push_extra = |vec: &mut Vec<String>, s: String| {
+                if !s.is_empty() && !vec.iter().any(|x| x.eq_ignore_ascii_case(&s)) {
+                    vec.push(s);
+                }
+            };
+            if let Some(prefix) = hints.ps_prefix.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                for st in &hints.style_aliases {
+                    let compact: String = st.chars().filter(|c| !c.is_whitespace()).collect();
+                    if !compact.is_empty() {
+                        push_extra(&mut extra_ps, format!("{prefix}-{compact}"));
+                        push_extra(&mut extra_ps, format!("{prefix}{compact}"));
+                    }
+                }
+                if !hints.coordinates.is_empty() {
+                    let fmt_coord = |v: f32| -> String {
+                        if (v - v.round()).abs() < 0.01 {
+                            format!("{}", v.round() as i32)
+                        } else {
+                            format!("{v:.1}")
+                        }
+                    };
+                    let all_axes: String = hints
+                        .coordinates
+                        .iter()
+                        .map(|c| format!("{}{}", fmt_coord(c.value), c.tag))
+                        .collect::<Vec<_>>()
+                        .join("_");
+                    if !all_axes.is_empty() {
+                        push_extra(&mut extra_ps, format!("{prefix}_{all_axes}"));
+                    }
+                    if let Some(wght) = hints.coordinates.iter().find(|c| c.tag == "wght") {
+                        push_extra(&mut extra_ps, format!("{prefix}_{}wght", fmt_coord(wght.value)));
+                    }
+                }
+            }
+            adobe::apply_with_style(
+                target,
+                &effective_ps,
+                &label,
+                &family,
+                &aliases,
+                &hints.style_aliases,
+                &extra_ps,
+            )?
+        };
+        let applied_ok = outcome == "created" || outcome.starts_with("applied");
+        if applied_ok {
+            let focus_after = self
+                .store
+                .0
+                .lock()
+                .ok()
+                .and_then(|st| st.prefs.get("focusAppAfterApply").and_then(|v| v.as_bool()))
+                .unwrap_or(false);
+            if focus_after {
+                let _ = adobe::focus_app(target);
+            }
+        }
         Ok(match outcome.as_str() {
             "not-running" => format!("目标软件 {target_app} 当前未运行"),
             "no-document" => format!("{target_app} 中没有打开的文档"),
@@ -1607,7 +1721,7 @@ mod tests {
             localized_names: Vec::new(), foundry: Some("Test Foundry".into()), license: Some("OFL-1.1".into()),
             license_url: None, copyright: Some("Copyright Test".into()), copyright_class: Some(cpy.into()),
             license_note: Some("Commercial OK".into()), format: FontFormat::Ttf,
-            is_variable: weight == 400 && family == "Inter", axes: Vec::new(), weight, italic: false,
+            is_variable: weight == 400 && family == "Inter", axes: Vec::new(), instances: Vec::new(), weight, italic: false,
             monospaced: family == "JetBrains Mono",
             classification: if family == "JetBrains Mono" { Classification::Mono } else { Classification::Sans },
             panose: None, s_family_class: None, scripts: Vec::new(), features: Vec::new(), glyph_count: 512,

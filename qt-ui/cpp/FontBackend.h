@@ -89,6 +89,7 @@ class FontBackend : public QObject {
     Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY settingsChanged)
     Q_PROPERTY(bool startMinimized READ startMinimized WRITE setStartMinimized NOTIFY settingsChanged)
     Q_PROPERTY(bool restoreOnLaunch READ restoreOnLaunch WRITE setRestoreOnLaunch NOTIFY settingsChanged)
+    Q_PROPERTY(bool focusAppAfterApply READ focusAppAfterApply WRITE setFocusAppAfterApply NOTIFY settingsChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
     Q_PROPERTY(QString soundLevel READ soundLevel WRITE setSoundLevel NOTIFY settingsChanged)
     Q_PROPERTY(QString quickbarHotkey READ quickbarHotkey WRITE setQuickbarHotkey NOTIFY settingsChanged)
@@ -234,6 +235,7 @@ public:
     bool closeToTray() const { return m_closeToTray; }             void setCloseToTray(bool on);
     bool startMinimized() const { return m_startMinimized; }       void setStartMinimized(bool on);
     bool restoreOnLaunch() const { return m_restoreOnLaunch; }     void setRestoreOnLaunch(bool on);
+    bool focusAppAfterApply() const { return m_focusAppAfterApply; } void setFocusAppAfterApply(bool on);
     bool reduceMotion() const { return m_reduceMotion; }           void setReduceMotion(bool on);
     QString soundLevel() const { return m_soundLevel; }            void setSoundLevel(const QString &lvl);
     QString quickbarHotkey() const { return m_quickbarHotkey; }    void setQuickbarHotkey(const QString &hk);
@@ -356,6 +358,8 @@ public:
     Q_INVOKABLE void exportLibraryPack(const QString &destPath);
     Q_INVOKABLE void importLibraryPack(const QString &srcPath);
     Q_INVOKABLE void applyFaceToApp(const QString &faceId, const QString &targetApp);
+    Q_INVOKABLE void applyFaceInstanceToApp(const QString &faceId, const QString &targetApp,
+                                            const QString &instanceName, const QString &instancePostscript);
     Q_INVOKABLE void fetchOnlineCatalogue(bool force = false);
     Q_INVOKABLE void installOnlineFamily(const QString &id);
     Q_INVOKABLE void checkForUpdate(bool force = true, bool silentCheck = false);
@@ -475,7 +479,7 @@ private:
     QStringList m_libraryDirs, m_extraDirs, m_apiDangerousAllow;
     bool m_libraryDirEnabled = false, m_autoActivateImports = false, m_watchEnabled = false;
     bool m_onlineFontsEnabled = false, m_affinityEnabled = false, m_affinityDeactivateOnQuit = true;
-    bool m_closeToTray = false, m_startMinimized = false, m_restoreOnLaunch = true;
+    bool m_closeToTray = false, m_startMinimized = false, m_restoreOnLaunch = true, m_focusAppAfterApply = false;
     bool m_reduceMotion = false, m_quickbarHotkeyOpens = true, m_reduceTransparency = false;
     bool m_autoTagEnabled = true, m_updateCheckAuto = true, m_exportFonts = false, m_autostart = false;
     QString m_updateMode = QStringLiteral("manual"), m_lastUpdateCheck;

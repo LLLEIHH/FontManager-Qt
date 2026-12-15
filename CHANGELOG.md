@@ -4,6 +4,21 @@ All notable changes to **FontManager-Qt** are documented here. The format follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.5] — 2026-12-15
+
+### 新增功能
+
+- **VF 可变字体内置预设字重读取与交互**：
+  - 核心解析器直接读取 OpenType `fvar` 命名实例（含预设名、轴坐标及可选 `postScriptName`，支持多语言名称优先级与损坏表安全兜底），字体缓存自动升级至 `v13` 补齐全部 VF 预设；
+  - 详情面板新增「预设字重」快捷切换组，支持与可变轴滑块双向联动、实时渲染字号瀑布流与字符集网格，并优先使用命中预设的 PostScript 名复制及一键套用到 PS / AI / CDR；
+  - 字体卡片与紧凑列表支持展开查看单文件 VF 字体的全部内置预设字重（附轴坐标角标与 0ms 缓存预热无闪烁悬停预览）；多字族对比弹窗、本地 HTTP API 与 Markdown 清单导出同步支持预设字重，并补齐 9 语种本地化。
+- **应用字体后自动切换至目标软件**：设置 → 通用新增开关，开启后将字体成功应用到 Photoshop / Illustrator / CorelDRAW 时自动将窗口焦点切换到对应软件。
+
+### 修复
+
+- **设计软件联动与卡片体验**：Photoshop 套用 VF 预设字重改为原生 ActionManager `setd TxtS` 以绕过 DOM 同款 VF 字重切换被忽略的缺陷；应用字重时不再重置列表模型，展开的样式列表保持展开状态。
+- **安装器**：修复按钮点击释放捕获前丢失 `HitId` 的问题。
+
 ## [1.0.4] — 2026-12-12
 
 ### 安全与稳定性修复

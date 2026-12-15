@@ -28,6 +28,16 @@ Rectangle {
     readonly property string effectiveSample: sampleText.trim().length > 0 ? sampleText : (familyName || Theme.t("qt.sample.default", "永和九年 FontManager 0123"))
     readonly property var activeFace: (!faces || faces.length === 0) ? null : faces[Math.max(0, Math.min(selectedFaceIndex, faces.length - 1))]
     readonly property string activeFaceId: activeFace ? activeFace.id : ""
+    readonly property var activeInstances: (activeFace && activeFace.instances) ? activeFace.instances : []
+    readonly property var matchedInstance: {
+        var _v = variationStr
+        var _p = pendingAxisValues
+        if (!activeInstances || activeInstances.length === 0) return null
+        for (var i = 0; i < activeInstances.length; ++i) {
+            if (isInstanceActive(activeInstances[i])) return activeInstances[i]
+        }
+        return null
+    }
     readonly property string ovr: meta.copyrightOverride || "auto"
     readonly property string cpyClass: meta.copyrightClass || "unknown"
     readonly property bool cpyExpired: !!meta.copyrightExpired
@@ -86,6 +96,24 @@ Rectangle {
         var f = activeFace, next = {}
         if (f && f.axes) for (var i = 0; i < f.axes.length; ++i) next[f.axes[i].tag] = f.axes[i].defaultVal
         pendingAxisValues = next; axisValues = next; syncVariationStr()
+    }
+    function applyInstance(inst) {
+        if (!inst || !inst.coordinates) return
+        axisThrottle.stop()
+        var f = activeFace, next = {}
+        if (f && f.axes) for (var i = 0; i < f.axes.length; ++i) next[f.axes[i].tag] = f.axes[i].defaultVal
+        for (var j = 0; j < inst.coordinates.length; ++j) next[inst.coordinates[j].tag] = inst.coordinates[j].value
+        pendingAxisValues = next; axisValues = next; syncVariationStr()
+    }
+    function isInstanceActive(inst) {
+        if (!inst || !inst.coordinates || inst.coordinates.length === 0) return false
+        var cur = pendingAxisValues
+        for (var i = 0; i < inst.coordinates.length; ++i) {
+            var c = inst.coordinates[i]
+            var v = cur[c.tag]
+            if (v === undefined || Math.abs(Number(v) - Number(c.value)) > 0.05) return false
+        }
+        return true
     }
     function loadCharset() { charset = activeFace ? Backend.faceCharset(activeFace.id, 4096) : [] }
     function isFeatureOn(tag) { return featureOverrides[tag] !== undefined ? !!featureOverrides[tag] : (tag === "liga" || tag === "calt") }
@@ -242,7 +270,12 @@ Rectangle {
                         required property var modelData
                         label: modelData.lbl; enabledBtn: !Backend.busy
                         accentGreen: modelData.app === "photoshop" ? Backend.psRunning : (modelData.app === "illustrator" ? Backend.aiRunning : Backend.cdrRunning)
-                        onClicked: if (panel.activeFace) Backend.applyFaceToApp(panel.activeFace.id, modelData.app)
+                        onClicked: {
+                            if (!panel.activeFace) return
+                            var inst = panel.matchedInstance
+                            if (inst) Backend.applyFaceInstanceToApp(panel.activeFace.id, modelData.app, inst.name || "", inst.postscriptName || "")
+                            else Backend.applyFaceToApp(panel.activeFace.id, modelData.app)
+                        }
                     }
                 }
             }
@@ -325,9 +358,38 @@ Rectangle {
                 }
             }
 
-            // Variable Font Axes
+            // Variable Font Preset Weights (fvar Named Instances) & Axes
             ColumnLayout {
                 visible: !!(panel.activeFace && panel.activeFace.axes && panel.activeFace.axes.length > 0); Layout.fillWidth: true; spacing: Theme.dp(6)
+                ColumnLayout {
+                    visible: panel.activeInstances.length > 0; Layout.fillWidth: true; spacing: Theme.dp(5)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        SecTitle { text: Theme.t("detail.presetWeights", "预设字重") + " (" + panel.activeInstances.length + ")"; Layout.fillWidth: true }
+                        Text {
+                            text: panel.matchedInstance ? (panel.matchedInstance.coordLabel || panel.matchedInstance.name) : Theme.t("qt.detail.presetCustom", "自定义")
+                            color: panel.matchedInstance ? Theme.textSecondary : Theme.textTertiary
+                            font.family: Theme.fontMono; font.pixelSize: Theme.fs(9)
+                        }
+                    }
+                    Flow {
+                        Layout.fillWidth: true; spacing: Theme.dp(5)
+                        Repeater {
+                            model: panel.activeInstances
+                            delegate: SmallBtn {
+                                id: presetChip
+                                required property var modelData
+                                label: modelData.name
+                                active: { var _p = panel.pendingAxisValues; return panel.isInstanceActive(modelData) }
+                                onClicked: panel.applyInstance(modelData)
+                                ToolTip.visible: presetHover.hovered && ((modelData.coordLabel || "").length > 0 || (modelData.postscriptName || "").length > 0)
+                                ToolTip.delay: 350
+                                ToolTip.text: (modelData.coordLabel || "") + (modelData.postscriptName ? (" · " + modelData.postscriptName) : "")
+                                HoverHandler { id: presetHover }
+                            }
+                        }
+                    }
+                }
                 RowLayout { Layout.fillWidth: true; SecTitle { text: Theme.t("detail.variableAxes", "可变轴"); Layout.fillWidth: true } LinkAction { text: Theme.t("detail.reset", "重置"); onTriggered: panel.resetAxes() } }
                 Repeater {
                     model: (panel.activeFace && panel.activeFace.axes) ? panel.activeFace.axes : []
@@ -502,7 +564,7 @@ Rectangle {
                         color: gHover.containsMouse ? Theme.e3 : Theme.e1; border.width: Theme.hairline(); border.color: gHover.containsMouse ? Theme.borderHover : Theme.border
                         property string glyphChar: String.fromCodePoint(modelData)
                         property string hexCode: "U+" + modelData.toString(16).toUpperCase().padStart(4, "0")
-                        FontPreview { anchors.fill: parent; anchors.margins: Theme.dp(2); faceId: panel.activeFaceId; text: gCell.glyphChar; fontSize: 20; color: Theme.previewColor; variation: panel.variationQuery(); centerAlign: true }
+                        FontPreview { anchors.fill: parent; anchors.margins: Theme.dp(2); faceId: panel.activeFaceId; text: gCell.glyphChar; fontSize: 20; color: Theme.previewColor; variation: panel.variationStr; centerAlign: true }
                         MouseArea {
                             id: gHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onEntered: panel.hoveredGlyphHex = gCell.hexCode
@@ -579,8 +641,9 @@ Rectangle {
                     property var f: panel.activeFace
                     SecTitle { text: Theme.t("qt.detail.metaHeading", "技术与版权元数据") }
                     MetaLine {
-                        text: "PostScript: " + (metaCol.f ? metaCol.f.postscriptName : "-"); elide: Text.ElideRight
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (metaCol.f && metaCol.f.postscriptName) Backend.copyText(metaCol.f.postscriptName, Theme.t("toast.copied", "已复制{what}", { what: " PostScript" })) }
+                        readonly property string effectivePs: (panel.matchedInstance && panel.matchedInstance.postscriptName) ? panel.matchedInstance.postscriptName : (metaCol.f ? metaCol.f.postscriptName : "")
+                        text: "PostScript: " + (effectivePs || "-"); elide: Text.ElideRight
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (parent.effectivePs) Backend.copyText(parent.effectivePs, Theme.t("toast.copied", "已复制{what}", { what: " PostScript" })) }
                     }
                     MetaLine {
                         text: Theme.t("detail.format", "格式") + ": " + (metaCol.f ? metaCol.f.format.toUpperCase() : "-") + "  ·  " + Theme.t("detail.glyphs", "字形") + ": " + (metaCol.f ? metaCol.f.glyphCount : 0) + "  ·  " + Theme.t("detail.fileSize", "文件大小") + ": " + Theme.formatBytes(panel.meta.totalSize || (metaCol.f ? metaCol.f.fileSize : 0))

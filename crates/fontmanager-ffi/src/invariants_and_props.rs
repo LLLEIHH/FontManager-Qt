@@ -99,6 +99,7 @@ fn make_face(
         format: FontFormat::Ttf,
         is_variable: false,
         axes: Vec::new(),
+        instances: Vec::new(),
         weight,
         italic: style.eq_ignore_ascii_case("italic"),
         monospaced: false,
@@ -1275,4 +1276,44 @@ fn inv_16_library_scope_isolates_curation_across_dir_switches() {
     assert!(!st.favorites.contains("AlphaSans"));
 
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn vf_preset_instances_flow_through_family_row_and_face_dto() {
+    use fontmanager_core::font_types::{VariationAxis, VariationCoordinate, VariationInstance};
+
+    let mut vf = make_face("vf#0", "DemoVF", "Regular", 400, true, FontSource::Managed, Some("free"), None);
+    vf.is_variable = true;
+    vf.axes = vec![VariationAxis { tag: "wght".into(), min: 100.0, default: 400.0, max: 900.0 }];
+    vf.instances = vec![
+        VariationInstance {
+            name: "Light".into(),
+            postscript_name: Some("DemoVF-Light".into()),
+            coordinates: vec![VariationCoordinate { tag: "wght".into(), value: 300.0 }],
+        },
+        VariationInstance {
+            name: "Bold".into(),
+            postscript_name: Some("DemoVF-Bold".into()),
+            coordinates: vec![VariationCoordinate { tag: "wght".into(), value: 700.0 }],
+        },
+    ];
+
+    let core = FontManagerCore::new_for_test(store::AppState::default());
+    core.rebuild_index(vec![vf]);
+
+    let row = core.get_family_row(0);
+    assert_eq!(row.name, "DemoVF");
+    assert!(row.is_variable);
+    assert_eq!(row.face_count, 1);
+    assert_eq!(row.preset_count, 2);
+
+    let faces = core.get_family_faces("DemoVF");
+    assert_eq!(faces.len(), 1);
+    assert_eq!(faces[0].instances.len(), 2);
+    assert_eq!(faces[0].instances[0].name, "Light");
+    assert_eq!(faces[0].instances[0].postscript_name, "DemoVF-Light");
+    assert_eq!(faces[0].instances[0].coordinates[0].tag, "wght");
+    assert!((faces[0].instances[0].coordinates[0].value - 300.0).abs() < 1e-3);
+    assert_eq!(faces[0].instances[1].name, "Bold");
+    assert!((faces[0].instances[1].coordinates[0].value - 700.0).abs() < 1e-3);
 }

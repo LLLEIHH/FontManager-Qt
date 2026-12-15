@@ -120,7 +120,11 @@ void FontPreviewItem::setFontSize(qreal px) {
     m_fontSize = clamped; emit paramsChanged(); scheduleRender();
 }
 void FontPreviewItem::setColor(const QColor &c) { if (m_color == c) return; m_color = c; emit paramsChanged(); scheduleRender(); }
-void FontPreviewItem::setVariation(const QString &v) { if (m_variation == v) return; m_variation = v; emit paramsChanged(); scheduleRender(); }
+void FontPreviewItem::setVariation(const QString &v) {
+    if (m_destroying || m_variation == v) return;
+    m_variation = v; emit paramsChanged();
+    if (!tryApplyCachedSync()) scheduleRender();
+}
 void FontPreviewItem::setFeatures(const QString &f) { if (m_features == f) return; m_features = f; emit paramsChanged(); scheduleRender(); }
 void FontPreviewItem::setCenterAlign(bool center) { if (m_centerAlign == center) return; m_centerAlign = center; emit paramsChanged(); update(); }
 
@@ -202,6 +206,24 @@ void FontPreviewItem::prefetchFaces(const QStringList &faceIds) {
         const QString &fid = faceIds.at(i);
         if (fid.isEmpty() || fid == m_faceId) continue;
         PreviewItemJob job{g_core, pGen, m_prefetchGen, fid, text, m_variation, m_features,
+                           static_cast<float>(m_fontSize), static_cast<float>(dpr), quantW, rgba};
+        previewPool().start(new PreviewTask(std::move(job)), -1);
+    }
+}
+
+void FontPreviewItem::prefetchEntries(const QVariantList &entries) {
+    if (m_destroying || !g_core || entries.isEmpty() || width() < 12.0 || height() < 8.0 || !window()) return;
+    const qreal dpr = qBound(1.0, window()->effectiveDevicePixelRatio(), 4.0);
+    const uint32_t quantW = quantizeW(width(), m_centerAlign), rgba = colorToRgbaU32(m_color);
+    const QString text = m_text.isEmpty() ? QStringLiteral("永和九年 FontManager 0123") : m_text;
+    const uint64_t pGen = m_prefetchGen->fetch_add(1, std::memory_order_acq_rel) + 1;
+    const int limit = qMin(entries.size(), 24);
+    for (int i = 0; i < limit; ++i) {
+        const QVariantMap m = entries.at(i).toMap();
+        const QString fid = m.value(QStringLiteral("faceId")).toString();
+        const QString var = m.value(QStringLiteral("variation")).toString();
+        if (fid.isEmpty() || (fid == m_faceId && var == m_variation)) continue;
+        PreviewItemJob job{g_core, pGen, m_prefetchGen, fid, text, var, m_features,
                            static_cast<float>(m_fontSize), static_cast<float>(dpr), quantW, rgba};
         previewPool().start(new PreviewTask(std::move(job)), -1);
     }
