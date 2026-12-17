@@ -339,6 +339,7 @@ public:
     Q_INVOKABLE void setFamilyNote(const QString &familyName, const QString &note);
     Q_INVOKABLE void createCollection(const QString &name, const QStringList &families = QStringList());
     Q_INVOKABLE void addSelectedToCollection(const QString &name);
+    Q_INVOKABLE void addFamiliesToCollection(const QString &name, const QStringList &families);
     Q_INVOKABLE void deleteCollection(const QString &name);
     Q_INVOKABLE void applyCollection(const QString &name, bool merge);
     Q_INVOKABLE void createSnapshot(const QString &name);

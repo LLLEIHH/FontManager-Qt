@@ -1657,6 +1657,8 @@
   "qt.tb.docFontsRunning": "Détecter et remplacer les polices manquantes dans Photoshop (PS actif · Ctrl+Shift+P)",
   "qt.side.docFontsTip": "Polices manquantes du document et remplacement (Ctrl+Shift+P)",
   "qt.sc.docFonts": "Détecter et remplacer les polices manquantes dans Photoshop",
+  "menu.addToCollection": "Ajouter à une collection",
+  "qt.menu.noCollections": "Aucune collection",
   "qt.doc.title": "Inspection et remplacement des polices du document",
   "qt.doc.subtitle": "Détecte les polices et graisses manquantes du document actif, active les correspondances locales ou remplace par graisse (Ctrl+Z unique).",
   "qt.doc.scanningDoc": "Analyse du document actif…",

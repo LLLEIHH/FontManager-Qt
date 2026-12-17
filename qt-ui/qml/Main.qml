@@ -65,6 +65,35 @@ ApplicationWindow {
         var isSys = lead && lead.source === "system"
         var anyAct = faces.some(function(f) { return f.active })
         var headingText = (explicitFace && lead && lead.style) ? (famName + " · " + lead.style) : famName
+        var curCols = meta.collections || []
+        var inCol = {}
+        for (var ci = 0; ci < curCols.length; ++ci) inCol[curCols[ci]] = true
+        var allCols = Backend.collectionList || []
+        var colSubItems = [
+            {
+                kind: "inlinePrompt",
+                label: Theme.t("menu.newCollection", "新建分组…"),
+                placeholder: Theme.t("side.collectionPlaceholder", "分组名称…"),
+                actionId: "fam:newCol",
+                arg: famName
+            },
+            { kind: "separator" }
+        ]
+        for (var cj = 0; cj < allCols.length; ++cj) {
+            var c = allCols[cj]
+            var already = !!inCol[c.name]
+            colSubItems.push({
+                label: c.name,
+                iconName: "folder-open",
+                hint: String(c.count || 0),
+                checked: already,
+                actionId: already ? "fam:removeCol" : "fam:addCol",
+                arg: { name: famName, col: c.name }
+            })
+        }
+        if (allCols.length === 0) {
+            colSubItems.push({ label: Theme.t("qt.menu.noCollections", "暂无分组"), disabled: true })
+        }
         ctxMenu.openAt(gx, gy, [
             { kind: "heading", label: headingText },
             { label: anyAct ? Theme.t("menu.deactivate", "停用") : Theme.t("menu.activate", "启用"), actionId: "fam:toggleActive", arg: { name: famName, next: !anyAct }, disabled: isSys },
@@ -72,6 +101,7 @@ ApplicationWindow {
             { kind: "separator" },
             { label: meta.favorite ? Theme.t("menu.removeFromFavorites", "从收藏中移除") : Theme.t("menu.addToFavorites", "加入收藏"), actionId: "fam:fav", arg: { name: famName, next: !meta.favorite } },
             { label: Backend.isInCompare(famName) ? Theme.t("qt.card.removeCompare", "移出对比") : Theme.t("qt.card.addCompare", "加入对比"), actionId: "fam:compare", arg: famName },
+            { label: Theme.t("menu.addToCollection", "添加到分组"), hasSubmenu: true, subItems: colSubItems },
             { kind: "separator" },
             { label: Theme.t("menu.applyInApp", "在 {app} 中应用…", { app: "Photoshop" }), actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "photoshop" }, disabled: !lead },
             { label: Theme.t("menu.applyInApp", "在 {app} 中应用…", { app: "Illustrator" }), actionId: "fam:applyApp", arg: { faceId: lead ? lead.id : "", app: "illustrator" }, disabled: !lead },
@@ -136,6 +166,9 @@ ApplicationWindow {
             "fam:session":      function() { Backend.activateFamiliesSession([arg]) },
             "fam:fav":          function() { Backend.toggleFavorite(arg.name, arg.next) },
             "fam:compare":      function() { Backend.toggleCompare(arg) },
+            "fam:addCol":       function() { Backend.addFamiliesToCollection(arg.col, [arg.name]) },
+            "fam:removeCol":    function() { Backend.removeFamiliesFromCollection(arg.col, [arg.name]) },
+            "fam:newCol":       function() { Backend.addFamiliesToCollection(arg.text, [arg.target]) },
             "fam:applyApp":     function() { Backend.applyFaceToApp(arg.faceId, arg.app) },
             "fam:copyName":     function() { Backend.copyText(arg, Theme.t("toast.copied", "已复制{what}", { what: " " + arg })) },
             "fam:copyPs":       function() { Backend.copyText(arg, Theme.t("toast.copied", "已复制{what}", { what: " PostScript" })) },
@@ -190,7 +223,8 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (confirmDlg.visible) confirmDlg.dismiss()
+            if (ctxMenu.visible) ctxMenu.close()
+            else if (confirmDlg.visible) confirmDlg.dismiss()
             else if (settingsLoader.item && settingsLoader.item.recordingHotkey) settingsLoader.item.recordingHotkey = false
             else if (settingsLoader.item && settingsLoader.item.resyncDialogOpen) { if (!Backend.labelResyncBusy) settingsLoader.item.resyncDialogOpen = false }
             else if (colSnapBar && colSnapBar.renaming) colSnapBar.renaming = false

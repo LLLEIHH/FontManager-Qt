@@ -1621,6 +1621,8 @@
   "qt.tb.docFontsRunning": "Photoshop の不足フォントを検出・置換（PS 起動中 · Ctrl+Shift+P）",
   "qt.side.docFontsTip": "ドキュメントの不足フォント検出・置換 (Ctrl+Shift+P)",
   "qt.sc.docFonts": "Photoshop ドキュメントの不足フォントを検出・置換",
+  "menu.addToCollection": "コレクションに追加",
+  "qt.menu.noCollections": "コレクションがありません",
   "qt.doc.title": "ドキュメントフォント検出・一括置換",
   "qt.doc.subtitle": "アクティブドキュメントの不足フォント・ウェイトを検出し、ローカルから有効化またはウェイト単位で一括置換します（混在スタイル保持・Ctrl+Z 一括取消対応）。",
   "qt.doc.scanningDoc": "アクティブドキュメントをスキャン中…",

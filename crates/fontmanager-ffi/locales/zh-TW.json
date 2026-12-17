@@ -1621,6 +1621,8 @@
   "qt.tb.docFontsRunning": "偵測與替換 Photoshop 缺失字型（PS 執行中 · Ctrl+Shift+P）",
   "qt.side.docFontsTip": "設計文件字型偵測與替換 (Ctrl+Shift+P)",
   "qt.sc.docFonts": "偵測與替換 Photoshop 文件缺失字型",
+  "menu.addToCollection": "新增至分組",
+  "qt.menu.noCollections": "暫無分組",
   "qt.doc.title": "設計文件字型偵測與替換",
   "qt.doc.subtitle": "偵測目前使用中文件的缺失字型與字重，支援本機一鍵啟用、按字重批次替換（保留混排樣式，單步 Ctrl+Z 復原）。",
   "qt.doc.scanningDoc": "正在掃描使用中文件…",

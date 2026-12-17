@@ -470,11 +470,18 @@ void FontBackend::createCollection(const QString &name, const QStringList &famil
     });
 }
 void FontBackend::addSelectedToCollection(const QString &name) {
-    const QString clean = name.trimmed(); if (clean.isEmpty() || m_selected.isEmpty()) return;
+    if (m_selected.isEmpty()) return;
+    addFamiliesToCollection(name, selectedFamilies());
+}
+void FontBackend::addFamiliesToCollection(const QString &name, const QStringList &families) {
+    const QString clean = name.trimmed(); if (clean.isEmpty() || families.isEmpty()) return;
     tryToast(this, [&] {
-        const auto v = toRustVec(selectedFamilies());
+        const auto v = toRustVec(families);
         const uint32_t n = add_families_to_collection(*m_core, Utf8(clean), rust::Slice<const rust::String>(v.data(), v.size()));
-        refreshSidebarLists(); emit toast(trFmt(QStringLiteral("qt.toast.colAdded"), QStringLiteral("已将 {count} 个字族加入分组「{name}」"), {{QStringLiteral("count"), QString::number(n)}, {QStringLiteral("name"), clean}}), QStringLiteral("success"));
+        refreshSidebarLists();
+        if (m_navMode == QStringLiteral("collection:") + clean) applyFilterNow();
+        for (const QString &f : families) emit detailMutated(f);
+        emit toast(trFmt(QStringLiteral("qt.toast.colAdded"), QStringLiteral("已将 {count} 个字族加入分组「{name}」"), {{QStringLiteral("count"), QString::number(n)}, {QStringLiteral("name"), clean}}), QStringLiteral("success"));
     });
 }
 void FontBackend::deleteCollection(const QString &name) {
@@ -495,7 +502,9 @@ void FontBackend::removeFamiliesFromCollection(const QString &name, const QStrin
     tryToast(this, [&] {
         const auto v = toRustVec(families);
         const uint32_t n = remove_families_from_collection(*m_core, Utf8(name), rust::Slice<const rust::String>(v.data(), v.size()));
-        refreshSidebarLists(); applyFilterNow(); emit toast(trFmt(QStringLiteral("qt.toast.colRemoved"), QStringLiteral("已从分组「{name}」移出 {count} 个字族"), {{QStringLiteral("name"), name}, {QStringLiteral("count"), QString::number(n)}}), QStringLiteral("info"));
+        refreshSidebarLists(); applyFilterNow();
+        for (const QString &f : families) emit detailMutated(f);
+        emit toast(trFmt(QStringLiteral("qt.toast.colRemoved"), QStringLiteral("已从分组「{name}」移出 {count} 个字族"), {{QStringLiteral("name"), name}, {QStringLiteral("count"), QString::number(n)}}), QStringLiteral("info"));
     });
 }
 void FontBackend::createSnapshotFromCollection(const QString &colName, const QString &snapName) {

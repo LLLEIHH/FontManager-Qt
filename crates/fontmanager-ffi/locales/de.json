@@ -1639,6 +1639,8 @@
   "qt.tb.docFontsRunning": "Fehlende Photoshop-Schriften prüfen & ersetzen (PS aktiv · Ctrl+Shift+P)",
   "qt.side.docFontsTip": "Dokument-Schriften prüfen & ersetzen (Ctrl+Shift+P)",
   "qt.sc.docFonts": "Fehlende Schriften im Photoshop-Dokument prüfen & ersetzen",
+  "menu.addToCollection": "Zur Sammlung hinzufügen",
+  "qt.menu.noCollections": "Noch keine Sammlungen",
   "qt.doc.title": "Dokument-Schriftprüfung & Ersetzung",
   "qt.doc.subtitle": "Erkennt fehlende und verwendete Schriftschnitte im aktiven Dokument, aktiviert lokale Treffer oder ersetzt gezielt nach Schnitt (mit Einzel-Strg+Z).",
   "qt.doc.scanningDoc": "Aktives Dokument wird gescannt…",

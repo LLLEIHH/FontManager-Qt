@@ -1630,6 +1630,8 @@
   "qt.tb.docFontsRunning": "检测与替换 Photoshop 缺失字体（PS 运行中 · Ctrl+Shift+P）",
   "qt.side.docFontsTip": "设计文档字体检测与替换 (Ctrl+Shift+P)",
   "qt.sc.docFonts": "检测与替换 Photoshop 文档缺失字体",
+  "menu.addToCollection": "添加到分组",
+  "qt.menu.noCollections": "暂无分组",
   "qt.doc.title": "设计文档字体检测与替换",
   "qt.doc.subtitle": "检测当前活动文档的缺失字体与字重，支持本地一键启用、按字重批量替换（保留混排样式，单步 Ctrl+Z 撤回）。",
   "qt.doc.scanningDoc": "正在扫描活动文档…",

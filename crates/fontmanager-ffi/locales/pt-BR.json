@@ -1657,6 +1657,8 @@
   "qt.tb.docFontsRunning": "Detectar e substituir fontes ausentes no Photoshop (PS ativo · Ctrl+Shift+P)",
   "qt.side.docFontsTip": "Detectar e substituir fontes do documento (Ctrl+Shift+P)",
   "qt.sc.docFonts": "Detectar e substituir fontes ausentes no Photoshop",
+  "menu.addToCollection": "Adicionar à coleção",
+  "qt.menu.noCollections": "Nenhuma coleção ainda",
   "qt.doc.title": "Inspetor e substituição de fontes do documento",
   "qt.doc.subtitle": "Detecta fontes e pesos ausentes no documento ativo, ativa correspondências locais ou substitui por peso (um único Ctrl+Z no PS).",
   "qt.doc.scanningDoc": "Analisando documento ativo…",

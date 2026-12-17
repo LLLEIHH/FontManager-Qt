@@ -1639,6 +1639,8 @@
   "qt.tb.docFontsRunning": "Scan & Replace Photoshop Missing Fonts (PS Running · Ctrl+Shift+P)",
   "qt.side.docFontsTip": "Document Missing Fonts & Replace (Ctrl+Shift+P)",
   "qt.sc.docFonts": "Scan & replace missing fonts in Photoshop document",
+  "menu.addToCollection": "Add to collection",
+  "qt.menu.noCollections": "No collections yet",
   "qt.doc.title": "Document Font Inspector & Replace",
   "qt.doc.subtitle": "Detect missing and used font weights in the active document, activate local matches in one click, or batch-replace by weight (preserves mixed styles, single Ctrl+Z undo).",
   "qt.doc.scanningDoc": "Scanning active document…",
