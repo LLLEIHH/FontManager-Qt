@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 
 #[inline]
-fn contains_lower(haystack: &str, needle_lower: &str) -> bool {
+pub(crate) fn contains_lower(haystack: &str, needle_lower: &str) -> bool {
     if needle_lower.is_empty() { return true; }
     if haystack.len() < needle_lower.len() { return false; }
     if !haystack.bytes().any(|b| b.is_ascii_uppercase())
@@ -1695,7 +1695,7 @@ fn format_bytes(b: u64) -> String {
     else { format!("{b} B") }
 }
 
-fn preferred_display_name(face: &FontFace) -> String {
+pub(crate) fn preferred_display_name(face: &FontFace) -> String {
     face.localized_names.iter().find(|n| n.lang.starts_with("zh") && !n.name.trim().is_empty())
         .map(|z| z.name.clone()).unwrap_or_else(|| face.family.clone())
 }
@@ -1703,7 +1703,7 @@ fn preferred_display_name(face: &FontFace) -> String {
 pub(crate) fn format_str(fmt: FontFormat) -> &'static str {
     match fmt { FontFormat::Otf => "otf", FontFormat::Ttf => "ttf", FontFormat::Woff => "woff", FontFormat::Woff2 => "woff2", FontFormat::Unknown => "unknown" }
 }
-fn source_str(src: FontSource) -> &'static str {
+pub(crate) fn source_str(src: FontSource) -> &'static str {
     match src { FontSource::System => "system", FontSource::User => "user", FontSource::Managed => "managed" }
 }
 fn classification_str(cls: Classification) -> &'static str {

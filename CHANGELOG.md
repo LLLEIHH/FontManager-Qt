@@ -4,6 +4,17 @@ All notable changes to **FontManager-Qt** are documented here. The format follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.6] — 2026-12-17
+
+### 新增功能
+
+- **设计文档字体检测与按字重一键替换（首期 Photoshop，无需安装插件）**：
+  - 通过原生 ExtendScript + ActionManager 通道扫描 Photoshop 当前活动文档的全部文字图层与混排字符段（`textKey` / `textStyleRange`），精准识别缺失字体与字重、统计命中图层数与段落数、提示智能对象数量，并支持展开查看图层摘要与一键定位选中 PS 图层；
+  - **本地字库双向打通**：缺失字体若本地字库已收录但未启用，支持单条或一键批量启用原字；选定未启用的替换目标字时自动先在系统激活并等待 PS 识别后再写回；
+  - **混排精确替换与安全撤销**：单样式层走 `setd TxtS`（完整兼容可变字体内置预设字重），混排文字层仅改写匹配字体的 `textStyleRange` 并完整保留其他字符样式及原有字号/颜色/行距/字距；整批替换包在 `doc.suspendHistory` 中，PS 内按一次 `Ctrl+Z` 即可完整撤回，支持配置隐藏图层与锁定图层临时解锁还原；
+  - **高效选字与智能提效**：行内替换选字弹窗内置「左侧分组/标签/收藏/已启用筛选栏 + 右侧实时搜索与真字形预览（直接预览 PSD 原图层文案）」，支持静态字重与 VF 预设字重智能高亮、同族多字重一键自动配对、常用替换规则本地持久化记忆，以及「全部已用字体」视图联动版权徽章排查商用风险；
+  - 入口已接入标题栏（PS 运行时带绿点指示）、左侧栏底部工具栏、命令面板与快捷键 `Ctrl+Shift+P`，同步开放本地 HTTP API（`GET /api/v1/apps/photoshop/fonts`、`POST /api/v1/apps/photoshop/fonts/replace`）并补齐 9 语种翻译。
+
 ## [1.0.5] — 2026-12-15
 
 ### 新增功能

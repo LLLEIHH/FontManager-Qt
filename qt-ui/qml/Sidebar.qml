@@ -22,6 +22,7 @@ Rectangle {
     signal openSettings()
     signal openCompare()
     signal openDuplicates()
+    signal openDocFonts()
     signal openShortcuts()
     signal contextMenuForSnapshot(string name, real gx, real gy)
     signal contextMenuForCollection(string name, real gx, real gy)
@@ -282,6 +283,7 @@ Rectangle {
                     model: {
                         var _r = Theme.localeRev
                         return [
+                            { act: "docFonts", ico: "file-search", tip: Theme.t("qt.side.docFontsTip", "设计文档字体检测与替换 (Ctrl+Shift+P)") },
                             { act: "duplicates", ico: "layers", tip: Theme.t("qt.side.dupTip", "重复字体检测与清理 (Ctrl+Shift+D)") },
                             { act: "shortcuts", ico: "keyboard", tip: Theme.t("qt.side.scTip", "快捷键说明 (F1)") },
                             { act: "settings", ico: "settings", tip: Theme.t("qt.tb.settings", "设置 (Ctrl+,)") }
@@ -292,7 +294,8 @@ Rectangle {
                         Layout.fillWidth: true; btnHeight: 28; hPad: 0; iconSize: 14
                         iconName: modelData.ico; hintText: modelData.tip
                         onClicked: {
-                            if (modelData.act === "duplicates") root.openDuplicates()
+                            if (modelData.act === "docFonts") root.openDocFonts()
+                            else if (modelData.act === "duplicates") root.openDuplicates()
                             else if (modelData.act === "shortcuts") root.openShortcuts()
                             else root.openSettings()
                         }

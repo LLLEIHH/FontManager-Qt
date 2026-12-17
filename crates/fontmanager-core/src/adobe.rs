@@ -34,7 +34,7 @@ pub fn available() -> bool {
     cfg!(any(target_os = "windows", target_os = "macos"))
 }
 
-fn js_string(s: &str) -> String {
+pub(crate) fn js_string(s: &str) -> String {
     serde_json::to_string(s)
         .unwrap_or_else(|_| "\"\"".to_string())
         .replace('\u{2028}', "\\u2028")
@@ -50,7 +50,7 @@ fn js_string(s: &str) -> String {
  * 全库比对过一遍：352 个「激活了但名字对不上」的字面里，有 85 个是这种写法差异，
  * 多试几个变体就能救回来。剩下的多半是目标软件根本没加载（需要重启软件）。
  */
-fn push_candidate(out: &mut Vec<String>, v: &str) {
+pub(crate) fn push_candidate(out: &mut Vec<String>, v: &str) {
     let v = v.trim();
     if v.is_empty() {
         return;
@@ -71,7 +71,7 @@ fn push_ps_variants(out: &mut Vec<String>, ps: &str) {
     push_candidate(out, &ps.replace([' ', '-'], ""));
 }
 
-fn font_candidates(postscript: &str, family: &str, label: &str, aliases: &[String]) -> Vec<String> {
+pub(crate) fn font_candidates(postscript: &str, family: &str, label: &str, aliases: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     push_ps_variants(&mut out, postscript);
     push_candidate(&mut out, family);
@@ -88,7 +88,7 @@ fn font_candidates(postscript: &str, family: &str, label: &str, aliases: &[Strin
 
 /// VF 预设实例专用候选：只放带具体字重/实例信息的名字，**绝不放裸族名或 Regular 默认 PostScript 名**，
 /// 否则 PS / AI 会先命中默认 Regular 而悄悄降级字重。
-fn instance_font_candidates(
+pub(crate) fn instance_font_candidates(
     postscript: &str,
     extra_postscripts: &[String],
     family: &str,
@@ -129,7 +129,7 @@ fn instance_font_candidates(
     out
 }
 
-fn family_candidates(family: &str, aliases: &[String]) -> Vec<String> {
+pub(crate) fn family_candidates(family: &str, aliases: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     push_candidate(&mut out, family);
     for a in aliases {
@@ -138,7 +138,7 @@ fn family_candidates(family: &str, aliases: &[String]) -> Vec<String> {
     out
 }
 
-fn js_array(items: &[String]) -> String {
+pub(crate) fn js_array(items: &[String]) -> String {
     let body: Vec<String> = items
         .iter()
         .map(|s| {
@@ -1289,6 +1289,192 @@ pub fn apply_with_style(
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) fn base64_decode(s: &str) -> Option<String> {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut lookup = [255u8; 256];
+    for (i, c) in TABLE.iter().enumerate() {
+        lookup[*c as usize] = i as u8;
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(s.len() / 4 * 3);
+    let mut acc: u32 = 0;
+    let mut bits = 0u32;
+    for b in s.bytes() {
+        if b == b'=' || b == b'\n' || b == b'\r' || b == b' ' {
+            continue;
+        }
+        let v = lookup[b as usize];
+        if v == 255 {
+            return None;
+        }
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((acc >> bits) & 0xFF) as u8);
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// 在运行中的 Photoshop / Illustrator 中执行任意返回 UTF-8 字符串（通常为 JSON）的 ExtendScript。
+/// Windows 上使用 `#ZFM#` + Base64 单行协议回传，避免多行文本或控制台编码截断；拿到结果后立即结束 PowerShell 进程，避开 COM/RCW 退出卡顿。
+#[cfg(target_os = "windows")]
+pub(crate) fn run_jsx_payload(target: Target, script: &str, timeout_secs: u64) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const PREFIX: &str = "#ZFM#";
+
+    let prog_id = match target {
+        Target::Photoshop => "Photoshop.Application",
+        Target::Illustrator => "Illustrator.Application",
+        Target::CorelDraw => return Err("CorelDRAW 不支持 ExtendScript".to_string()),
+    };
+    let proc_name = process_name(target);
+
+    static DOC_JSX_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = DOC_JSX_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir()
+        .join(format!("fontmanager-doc-{}-{seq}.jsx", std::process::id()));
+
+    let mut bytes = Vec::with_capacity(script.len() + 3);
+    bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    bytes.extend_from_slice(script.as_bytes());
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+
+    let jsx = ps_quote(&path.to_string_lossy().replace('\\', "/"));
+    let ps = format!(
+        "$ErrorActionPreference = 'Stop'\n\
+         try {{ [Console]::OutputEncoding = [Text.Encoding]::UTF8 }} catch {{}}\n\
+         function Send([string]$t) {{ Write-Output ('{PREFIX}' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t))) }}\n\
+         try {{ $a = [Runtime.InteropServices.Marshal]::GetActiveObject('{prog_id}') }} catch {{\n\
+           if (@(Get-Process -Name '{proc_name}' -ErrorAction SilentlyContinue).Count -gt 0) {{ Send '{{\"ok\":false,\"code\":\"com-unavailable\"}}'; exit 0 }}\n\
+           Send '{{\"ok\":false,\"code\":\"not-running\"}}'; exit 0\n\
+         }}\n\
+         $jsx = {jsx}\n\
+         try {{\n\
+           $r = $a.DoJavaScriptFile($jsx)\n\
+           Send ([string]$r)\n\
+         }} catch {{\n\
+           $m1 = $_.Exception.Message\n\
+           try {{\n\
+             $r = $a.DoJavaScript([IO.File]::ReadAllText($jsx, [Text.Encoding]::UTF8))\n\
+             Send ([string]$r)\n\
+           }} catch {{\n\
+             $m = $_.Exception.Message\n\
+             if (-not $m) {{ $m = $m1 }}\n\
+             $code = 'ps-error'\n\
+             if ($m -match '80010001|8001010A|800706BA|busy|rejected|modal|dialog') {{ $code = 'app-busy' }}\n\
+             $safe = ($m -replace '\\\\', '\\\\\\\\' -replace '\"', '\\\"' -replace '[\\r\\n]+', ' ')\n\
+             Send ('{{\"ok\":false,\"code\":\"' + $code + '\",\"error\":\"' + $safe + '\"}}')\n\
+           }}\n\
+         }}\n"
+    );
+
+    let utf16: Vec<u8> = ps.encode_utf16().flat_map(|w| w.to_le_bytes()).collect();
+    let encoded = base64_encode(&utf16);
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let exe = format!("{system_root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    let exe = if std::path::Path::new(&exe).exists() { exe } else { "powershell".to_string() };
+
+    let mut child = match Command::new(exe)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Sta",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+            &encoded,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            return Err(e.to_string());
+        }
+    };
+
+    let stdout_pipe = child.stdout.take();
+    let (tx, rx) = std::sync::mpsc::channel::<Option<String>>();
+    if let Some(mut so) = stdout_pipe {
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            let mut reader = std::io::BufReader::new(&mut so);
+            let mut buf = String::new();
+            loop {
+                buf.clear();
+                match reader.read_line(&mut buf) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        let line = buf.trim().to_string();
+                        if !line.is_empty() && tx.send(Some(line)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let _ = tx.send(None);
+        });
+    } else {
+        let _ = tx.send(None);
+    }
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs.max(5));
+    let mut payload_b64: Option<String> = None;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&path);
+            return Ok(r#"{"ok":false,"code":"timeout","error":"timeout"}"#.to_string());
+        }
+        match rx.recv_timeout(left) {
+            Ok(Some(line)) => {
+                if let Some(rest) = line.strip_prefix(PREFIX) {
+                    payload_b64 = Some(rest.trim().to_string());
+                    if matches!(child.try_wait(), Ok(None)) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&path);
+                return Ok(r#"{"ok":false,"code":"timeout","error":"timeout"}"#.to_string());
+            }
+        }
+    }
+
+    let _ = std::fs::remove_file(&path);
+    if let Some(b64) = payload_b64 {
+        return base64_decode(&b64).ok_or_else(|| "decode adobe payload failed".to_string());
+    }
+
+    let mut stderr = Vec::new();
+    if let Some(mut e) = child.stderr.take() {
+        use std::io::Read;
+        let _ = e.read_to_end(&mut stderr);
+    }
+    let _ = child.wait();
+    let err_txt = String::from_utf8_lossy(&stderr).trim().to_string();
+    if err_txt.is_empty() {
+        Err("adobe script produced no output".to_string())
+    } else {
+        Err(err_txt)
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -1441,6 +1627,50 @@ pub fn apply_with_style(
         .output()
         .map_err(|e| e.to_string())?;
     finish(out)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn run_jsx_payload(target: Target, script: &str, _timeout_secs: u64) -> Result<String, String> {
+    let bundle = match target {
+        Target::Photoshop => "com.adobe.Photoshop",
+        Target::Illustrator => "com.adobe.illustrator",
+        Target::CorelDraw => return Err("CorelDRAW is Windows-only".into()),
+    };
+    let probe = Command::new("osascript")
+        .args([
+            "-e",
+            &format!(
+                r#"tell application "System Events" to (exists (first application process whose bundle identifier is "{bundle}"))"#
+            ),
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if String::from_utf8_lossy(&probe.stdout).trim() != "true" {
+        return Ok(r#"{"ok":false,"code":"not-running"}"#.to_string());
+    }
+    let out = Command::new("osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            &format!(r#"tell application id "{bundle}" to do javascript (item 1 of argv)"#),
+            "-e",
+            "end run",
+            script,
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if stderr.is_empty() { stdout } else { stderr });
+    }
+    Ok(stdout)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub(crate) fn run_jsx_payload(_target: Target, _script: &str, _timeout_secs: u64) -> Result<String, String> {
+    Err("Photoshop integration is only available on Windows and macOS".into())
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]

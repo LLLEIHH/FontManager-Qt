@@ -62,6 +62,7 @@ Rectangle {
                         { keys: "Ctrl + K", desc: Theme.t("qt.sc.cmdPalette", "打开命令面板（快捷跳转 / 搜索字族）") },
                         { keys: "Ctrl + Shift + C", desc: Theme.t("qt.sc.compare", "打开多字族并排对比") },
                         { keys: "Ctrl + Shift + D", desc: Theme.t("qt.sc.duplicates", "打开字体重复检测与清理") },
+                        { keys: "Ctrl + Shift + P", desc: Theme.t("qt.sc.docFonts", "检测与替换 Photoshop 文档缺失字体") },
                         { keys: "Ctrl + Shift + Q", desc: Theme.t("qt.sc.quickbar", "打开速览选字浮窗 (QuickBar)") },
                         { keys: Backend.quickbarHotkey, desc: Theme.t("qt.sc.globalQuickbar", "全局跨软件呼出速览选字浮窗") },
                         { keys: "Ctrl + ,", desc: Theme.t("qt.sc.settings", "打开设置与字库管理") },

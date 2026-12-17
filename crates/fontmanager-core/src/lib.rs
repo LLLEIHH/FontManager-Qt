@@ -26,6 +26,7 @@ pub mod net;
 pub mod online;
 pub mod parser;
 pub mod preview_font;
+pub mod ps_doc_fonts;
 #[cfg(target_os = "windows")]
 pub mod procs;
 pub mod registry;

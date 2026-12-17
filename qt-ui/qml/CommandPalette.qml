@@ -34,6 +34,7 @@ Rectangle {
             { cmdId: "nav:trash", title: Theme.t("palette.goTrash", "前往回收站"), hint: "", category: cNav },
             { cmdId: "open:compare", title: Theme.t("qt.sc.compare", "打开多字族并排对比"), hint: "Ctrl+Shift+C", category: cTools },
             { cmdId: "open:duplicates", title: Theme.t("qt.dup.title", "字体重复检测与清理"), hint: "Ctrl+Shift+D", category: cTools },
+            { cmdId: "open:docFonts", title: Theme.t("qt.doc.title", "设计文档字体检测与替换"), hint: "Ctrl+Shift+P", category: cTools },
             { cmdId: "open:quickbar", title: Theme.t("qt.sc.quickbar", "打开速览选字浮窗 (QuickBar)"), hint: Backend.quickbarHotkey, category: cTools },
             { cmdId: "open:settings", title: Theme.t("palette.settings", "打开设置"), hint: "Ctrl+,", category: cSet },
             { cmdId: "open:shortcuts", title: Theme.t("palette.shortcuts", "键盘快捷键"), hint: "F1", category: cTools },

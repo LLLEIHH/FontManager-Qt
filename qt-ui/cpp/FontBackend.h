@@ -161,6 +161,11 @@ class FontBackend : public QObject {
     Q_PROPERTY(bool systemDedupeBusy READ systemDedupeBusy NOTIFY duplicatesChanged)
     Q_PROPERTY(QVariantMap systemDedupeReport READ systemDedupeReport NOTIFY duplicatesChanged)
 
+    Q_PROPERTY(bool docFontsScanning READ docFontsScanning NOTIFY docFontsChanged)
+    Q_PROPERTY(bool docFontsReplacing READ docFontsReplacing NOTIFY docFontsChanged)
+    Q_PROPERTY(QVariantMap docFontsReport READ docFontsReport NOTIFY docFontsChanged)
+    Q_PROPERTY(QVariantMap docFontsLastReplace READ docFontsLastReplace NOTIFY docFontsChanged)
+
 public:
     explicit FontBackend(QObject *parent = nullptr);
     ~FontBackend() override;
@@ -308,6 +313,11 @@ public:
     bool systemDedupeBusy() const { return m_systemDedupeBusy; }
     QVariantMap systemDedupeReport() const { return m_systemDedupeReport; }
 
+    bool docFontsScanning() const { return m_docFontsScanning; }
+    bool docFontsReplacing() const { return m_docFontsReplacing; }
+    QVariantMap docFontsReport() const { return m_docFontsReport; }
+    QVariantMap docFontsLastReplace() const { return m_docFontsLastReplace; }
+
     Q_INVOKABLE QString trKey(const QString &key, const QString &fallback = QString()) const;
     QString trFmt(const QString &key, const QString &fallback,
                   std::initializer_list<std::pair<QString, QString>> vars = {}) const;
@@ -360,6 +370,11 @@ public:
     Q_INVOKABLE void applyFaceToApp(const QString &faceId, const QString &targetApp);
     Q_INVOKABLE void applyFaceInstanceToApp(const QString &faceId, const QString &targetApp,
                                             const QString &instanceName, const QString &instancePostscript);
+    Q_INVOKABLE void scanAppDocFonts(const QString &targetApp = QStringLiteral("photoshop"));
+    Q_INVOKABLE void locateAppDocLayer(const QString &targetApp, int layerId);
+    Q_INVOKABLE void activateDocMissingFonts(const QStringList &faceIds, const QString &rescanApp = QStringLiteral("photoshop"));
+    Q_INVOKABLE void replaceAppDocFonts(const QString &targetApp, const QVariantMap &request);
+    Q_INVOKABLE QVariantList searchReplacementFonts(const QString &query, const QString &scope = QString(), int limit = 40) const;
     Q_INVOKABLE void fetchOnlineCatalogue(bool force = false);
     Q_INVOKABLE void installOnlineFamily(const QString &id);
     Q_INVOKABLE void checkForUpdate(bool force = true, bool silentCheck = false);
@@ -422,6 +437,9 @@ signals:
     void trashChanged(); void selectionChanged(); void compareChanged(); void settingsChanged();
     void appsChanged(); void onlineChanged(); void updateChanged(); void apiChanged();
     void duplicatesChanged(); void pluginsChanged(); void resyncChanged();
+    void docFontsChanged();
+    void docFontsScanCompleted();
+    void docFontsReplaceCompleted(const QVariantMap &report);
     void detailMutated(const QString &familyName);
     void updateQuitRequested();
     void toast(const QString &message, const QString &kind);
@@ -505,6 +523,8 @@ private:
     QString m_apiToken, m_apiBaseUrl, m_apiJsonPath;
     bool m_duplicateScanning = false, m_systemDedupeBusy = false;
     double m_duplicateReclaimableMb = 0.0;
+    bool m_docFontsScanning = false, m_docFontsReplacing = false;
+    QVariantMap m_docFontsReport, m_docFontsLastReplace;
 };
 
 } // namespace zfm

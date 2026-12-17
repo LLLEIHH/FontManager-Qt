@@ -12,6 +12,7 @@ Rectangle {
     readonly property real rightControlsWidth: rightControls.width
 
     signal openQuickBar()
+    signal openDocFonts()
     signal openSettings()
     signal openUpdateSettings()
 
@@ -33,6 +34,7 @@ Rectangle {
         property string tip: ""
         property bool enabledBtn: true
         property bool spinning: false
+        property bool statusDot: false
         signal clicked()
 
         implicitWidth: Theme.dp(32)
@@ -53,6 +55,13 @@ Rectangle {
                 running: ab.spinning && !Theme.reduceMotion
                 from: 0; to: 360; duration: 1100; loops: Animation.Infinite
             }
+        }
+        Rectangle {
+            visible: ab.statusDot
+            anchors.right: parent.right; anchors.top: parent.top
+            anchors.rightMargin: Theme.dp(5); anchors.topMargin: Theme.dp(4)
+            width: Theme.dp(5); height: Theme.dp(5); radius: width / 2
+            color: Theme.activeGreen
         }
         MouseArea {
             id: abMa
@@ -213,6 +222,14 @@ Rectangle {
                         var dir = WinHelper.pickDirectory(tb.hostWindow, Theme.t("qt.tb.importFolder", "导入字体文件夹"))
                         if (dir) Backend.importLocalPaths([dir], Backend.importMode)
                     }
+                }
+                ActionBtn {
+                    iconName: "file-search"
+                    statusDot: Backend.psRunning
+                    tip: Backend.psRunning
+                        ? Theme.t("qt.tb.docFontsRunning", "检测与替换 Photoshop 缺失字体（PS 运行中 · Ctrl+Shift+P）")
+                        : Theme.t("qt.tb.docFonts", "设计文档字体检测与替换 (Ctrl+Shift+P)")
+                    onClicked: tb.openDocFonts()
                 }
                 ActionBtn {
                     iconName: "panel-top"

@@ -1,5 +1,6 @@
 //! C++ / Qt 6 `cxx` bridge exposing `fontmanager-core` and the 4K Rust rasterizer.
 
+mod doc_fonts;
 mod engine;
 mod http_api;
 mod i18n;
@@ -560,6 +561,27 @@ pub mod ffi {
             instance_name: &str,
             instance_postscript: &str,
         ) -> Result<String>;
+        fn scan_app_document_fonts(core: &FontManagerCore, target_app: &str) -> Result<String>;
+        fn locate_app_document_layer(
+            core: &FontManagerCore,
+            target_app: &str,
+            layer_id: i32,
+        ) -> Result<String>;
+        fn activate_doc_missing_fonts(
+            core: &FontManagerCore,
+            face_ids: &[String],
+        ) -> Result<u32>;
+        fn replace_app_document_fonts(
+            core: &FontManagerCore,
+            target_app: &str,
+            request_json: &str,
+        ) -> Result<String>;
+        fn search_replacement_fonts(
+            core: &FontManagerCore,
+            query: &str,
+            scope: &str,
+            limit: u32,
+        ) -> String;
 
         // Phase 3: Online Fonts (Google Fonts / Fontsource)
         fn fetch_online_catalogue(
@@ -807,6 +829,11 @@ fwd_core! {
     import_library_pack(src_path: &str) -> Result<String, String>;
     apply_face_to_app(face_id: &str, target_app: &str) -> Result<String, String>;
     apply_face_instance_to_app(face_id: &str, target_app: &str, instance_name: &str, instance_postscript: &str) -> Result<String, String>;
+    scan_app_document_fonts(target_app: &str) -> Result<String, String>;
+    locate_app_document_layer(target_app: &str, layer_id: i32) -> Result<String, String>;
+    activate_doc_missing_fonts(face_ids: &[String]) -> Result<u32, String>;
+    replace_app_document_fonts(target_app: &str, request_json: &str) -> Result<String, String>;
+    search_replacement_fonts(query: &str, scope: &str, limit: u32) -> String;
     fetch_online_catalogue(force: bool) -> Result<Vec<ffi::OnlineFamilyDto>, String>;
     install_online_family(id: &str) -> Result<String, String>;
     get_api_status() -> ffi::ApiStatusDto;

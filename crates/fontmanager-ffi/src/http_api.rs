@@ -256,6 +256,8 @@ fn build_router(state: Arc<ApiState>) -> Router {
         .route("/api/v1/fonts/apply", post(apply_font))
         .route("/api/v1/fonts/{family}", get(font_detail))
         .route("/api/v1/apps/active", get(active_apps))
+        .route("/api/v1/apps/photoshop/fonts", get(scan_ps_doc_fonts))
+        .route("/api/v1/apps/photoshop/fonts/replace", post(replace_ps_doc_fonts))
         .route("/api/v1/library", get(library_info))
         .route("/api/v1/library/dedupe", post(library_dedupe))
         .route("/api/v1/library/restore-deduped", post(library_restore_deduped))
@@ -416,6 +418,8 @@ async fn list_routes() -> impl IntoResponse {
         ("GET", "/api/v1/fonts/{family}", "查询单个字族详情"), ("POST", "/api/v1/fonts/activate", "激活字面或字族"),
         ("POST", "/api/v1/fonts/deactivate", "停用字面或字族"), ("POST", "/api/v1/fonts/scan", "触发重新扫描字库"),
         ("POST", "/api/v1/fonts/apply", "套用字体到 PS/AI/CDR"), ("GET", "/api/v1/apps/active", "检查正在运行的设计软件"),
+        ("GET", "/api/v1/apps/photoshop/fonts", "扫描 Photoshop 活动文档已用与缺失字体"),
+        ("POST", "/api/v1/apps/photoshop/fonts/replace", "批量替换 Photoshop 活动文档中的指定字体"),
         ("GET", "/api/v1/library", "字库路径与统计"), ("POST", "/api/v1/library/dedupe", "与系统字体去重归置"),
         ("POST", "/api/v1/library/restore-deduped", "还原已归置的重复字体"), ("GET", "/api/v1/curation", "收藏/评分/标签/分组/备注/版权总览"),
         ("PUT", "/api/v1/curation/rating", "设置字族评分 (0-5)"), ("PUT", "/api/v1/curation/favorite", "设置字族收藏"),
@@ -861,6 +865,48 @@ async fn active_apps() -> impl IntoResponse {
     #[cfg(not(target_os = "windows"))]
     let (ps, ai, cdr) = (false, false, false);
     Json(json!({ "ok": true, "photoshop": ps, "illustrator": ai, "coreldraw": cdr }))
+}
+
+async fn scan_ps_doc_fonts() -> Response {
+    match run_blocking(fontmanager_core::ps_doc_fonts::scan_photoshop_document_fonts).await {
+        Ok(rep) => Json(serde_json::to_value(rep).unwrap_or_else(|_| json!({ "ok": false }))).into_response(),
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplacePsDocFontsReq {
+    #[serde(default = "default_true_api")]
+    include_hidden: bool,
+    #[serde(default = "default_true_api")]
+    unlock_locked: bool,
+    #[serde(default)]
+    mappings: Vec<fontmanager_core::ps_doc_fonts::ReplaceMappingSpec>,
+}
+
+fn default_true_api() -> bool { true }
+
+async fn replace_ps_doc_fonts(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+    Json(b): Json<ReplacePsDocFontsReq>,
+) -> Response {
+    if let Err(r) = require_dangerous(&state, &headers, "替换 Photoshop 文档字体") { return r; }
+    let label = format!("FontManager API 替换 {} 项字体", b.mappings.len());
+    match run_blocking(move || {
+        fontmanager_core::ps_doc_fonts::replace_photoshop_document_fonts(
+            &b.mappings,
+            b.include_hidden,
+            b.unlock_locked,
+            &label,
+        )
+    })
+    .await
+    {
+        Ok(rep) => Json(serde_json::to_value(rep).unwrap_or_else(|_| json!({ "ok": false }))).into_response(),
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
 }
 
 async fn library_info(State(state): State<Arc<ApiState>>) -> impl IntoResponse {

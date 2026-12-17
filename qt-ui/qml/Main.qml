@@ -17,6 +17,7 @@ ApplicationWindow {
     property bool quickBarOpen: false
     property bool shortcutsOpen: false
     property bool duplicateOpen: false
+    property bool docFontsOpen: false
     property bool standaloneQuickBarOpen: false
     property bool quitting: false
     property int detailWidthDp: Backend.detailPanelWidth
@@ -26,7 +27,7 @@ ApplicationWindow {
     property bool trayHintShown: false
 
     readonly property bool isBrowsableNav: Backend.navMode !== "trash" && Backend.navMode !== "online" && Backend.navMode !== "about"
-    readonly property bool anyOverlayOpen: compareOpen || paletteOpen || settingsOpen || quickBarOpen || shortcutsOpen || duplicateOpen
+    readonly property bool anyOverlayOpen: compareOpen || paletteOpen || settingsOpen || quickBarOpen || shortcutsOpen || duplicateOpen || docFontsOpen
     readonly property bool settingsBusySubModal: !!(settingsLoader.item && (settingsLoader.item.recordingHotkey || settingsLoader.item.resyncDialogOpen))
     readonly property bool textInputFocused: !!(activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition"))
     readonly property int clampedSidebarW: Math.max(Theme.dp(176), Math.min(Theme.dp(win.sidebarWidthDp), Math.round(win.width * 0.42)))
@@ -34,7 +35,7 @@ ApplicationWindow {
         ? Math.max(Theme.dp(280), Math.min(Theme.dp(win.detailWidthDp), Math.max(Theme.dp(280), win.width - clampedSidebarW - Theme.dp(240))))
         : 0
 
-    function closeAllOverlays() { compareOpen = paletteOpen = settingsOpen = quickBarOpen = shortcutsOpen = duplicateOpen = false }
+    function closeAllOverlays() { compareOpen = paletteOpen = settingsOpen = quickBarOpen = shortcutsOpen = duplicateOpen = docFontsOpen = false }
     function toggleOverlay(prop) { var next = !win[prop]; closeAllOverlays(); win[prop] = next }
     function openOverlay(prop) { closeAllOverlays(); win[prop] = true }
     function openSettingsAt(sec) { win.settingsInitialSection = sec || "general"; openOverlay("settingsOpen") }
@@ -167,6 +168,7 @@ ApplicationWindow {
         else if (cmdId === "open:settings") openOverlay("settingsOpen")
         else if (cmdId === "open:shortcuts") openOverlay("shortcutsOpen")
         else if (cmdId === "open:duplicates") openOverlay("duplicateOpen")
+        else if (cmdId === "open:docFonts") openOverlay("docFontsOpen")
         else if (cmdId === "action:rescan") Backend.startScan()
         else if (cmdId === "action:theme") Backend.themePref = Theme.dark ? "light" : "dark"
         else if (cmdId === "action:openLibrary") WinHelper.openPathInExplorer(Backend.libraryDir)
@@ -180,6 +182,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+C"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("compareOpen") }
     Shortcut { sequence: "Ctrl+Shift+Q"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("quickBarOpen") }
     Shortcut { sequence: "Ctrl+Shift+D"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("duplicateOpen") }
+    Shortcut { sequence: "Ctrl+Shift+P"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("docFontsOpen") }
     Shortcut { sequence: "Ctrl+,"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("settingsOpen") }
     Shortcut { sequence: "F5"; enabled: win.globalShortcutAllowed; onActivated: Backend.startScan() }
     Shortcut { sequence: "F1"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("shortcutsOpen") }
@@ -264,6 +267,7 @@ ApplicationWindow {
             hostWindow: win
             Layout.fillWidth: true
             onOpenQuickBar: win.openOverlay("quickBarOpen")
+            onOpenDocFonts: win.openOverlay("docFontsOpen")
             onOpenSettings: win.openSettingsAt("general")
             onOpenUpdateSettings: win.openSettingsAt("update")
             onHeightChanged: win.syncTitleBarHitTest()
@@ -281,6 +285,7 @@ ApplicationWindow {
                 onOpenSettings: win.openOverlay("settingsOpen")
                 onOpenCompare: win.openOverlay("compareOpen")
                 onOpenDuplicates: win.openOverlay("duplicateOpen")
+                onOpenDocFonts: win.openOverlay("docFontsOpen")
                 onOpenShortcuts: win.openOverlay("shortcutsOpen")
                 onContextMenuForSnapshot: function(n, x, y) { win.openSnapshotContextMenu(n, x, y) }
                 onContextMenuForCollection: function(n, x, y) { win.openCollectionContextMenu(n, x, y) }
@@ -435,6 +440,7 @@ ApplicationWindow {
     Loader { anchors.fill: parent; z: 55; active: win.quickBarOpen; sourceComponent: QuickBar { sampleText: topBar.sampleText; onCloseRequested: win.quickBarOpen = false; onOpenDetail: function(f) { win.selectedFamily = f } } }
     Loader { id: settingsLoader; anchors.fill: parent; z: 60; active: win.settingsOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: SettingsOverlay { hostWindow: win; section: win.settingsInitialSection; onCloseRequested: { win.settingsOpen = false; win.settingsInitialSection = "general" } onOpenDuplicates: win.openOverlay("duplicateOpen") } }
     Loader { anchors.fill: parent; z: 62; active: win.duplicateOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: DuplicateOverlay { onCloseRequested: win.duplicateOpen = false } }
+    Loader { anchors.fill: parent; z: 63; active: win.docFontsOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: DocFontsOverlay { onCloseRequested: win.docFontsOpen = false } }
     Loader { anchors.fill: parent; z: 65; active: win.paletteOpen; sourceComponent: CommandPalette { onCloseRequested: win.paletteOpen = false; onRunAction: function(id, arg) { win.dispatchCommand(id, arg) } } }
     Loader { anchors.fill: parent; z: 70; active: win.shortcutsOpen; onLoaded: if (item) item.forceActiveFocus(); sourceComponent: ShortcutsOverlay { onCloseRequested: win.shortcutsOpen = false } }
 

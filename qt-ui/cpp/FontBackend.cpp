@@ -1089,6 +1089,195 @@ void FontBackend::applyFaceInstanceToApp(const QString &faceId, const QString &t
         });
 }
 
+void FontBackend::scanAppDocFonts(const QString &targetApp) {
+    if (m_docFontsScanning) return;
+    const QString app = targetApp.trimmed().isEmpty() ? QStringLiteral("photoshop") : targetApp.trimmed().toLower();
+    m_docFontsScanning = true;
+    emit docFontsChanged();
+    const FontManagerCore *core = m_core.operator->();
+    runDetached(this,
+        [core, app]() -> std::pair<QVariantMap, QString> {
+            try {
+                const QString raw = toQStr(scan_app_document_fonts(*core, Utf8(app)));
+                const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8());
+                if (doc.isObject()) return {doc.object().toVariantMap(), {}};
+                return {{}, QStringLiteral("无效的扫描结果")};
+            } catch (const std::exception &e) {
+                return {{}, QString::fromUtf8(e.what())};
+            }
+        },
+        [app](FontBackend *self, std::pair<QVariantMap, QString> res) {
+            self->m_docFontsScanning = false;
+            if (!res.second.isEmpty()) {
+                self->m_docFontsReport = QVariantMap{
+                    {QStringLiteral("ok"), false},
+                    {QStringLiteral("app"), app},
+                    {QStringLiteral("code"), QStringLiteral("error")},
+                    {QStringLiteral("error"), res.second}
+                };
+            } else {
+                self->m_docFontsReport = std::move(res.first);
+            }
+            emit self->docFontsChanged();
+            emit self->docFontsScanCompleted();
+        });
+}
+
+void FontBackend::locateAppDocLayer(const QString &targetApp, int layerId) {
+    if (layerId <= 0) return;
+    const QString app = targetApp.trimmed().isEmpty() ? QStringLiteral("photoshop") : targetApp.trimmed().toLower();
+    const FontManagerCore *core = m_core.operator->();
+    runDetached(this,
+        [core, app, layerId]() -> std::pair<QVariantMap, QString> {
+            try {
+                const QString raw = toQStr(locate_app_document_layer(*core, Utf8(app), layerId));
+                const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8());
+                if (doc.isObject()) return {doc.object().toVariantMap(), {}};
+                return {{}, QStringLiteral("定位图层失败")};
+            } catch (const std::exception &e) {
+                return {{}, QString::fromUtf8(e.what())};
+            }
+        },
+        [](FontBackend *self, std::pair<QVariantMap, QString> res) {
+            if (!res.second.isEmpty()) {
+                emit self->toast(res.second, QStringLiteral("error"));
+                return;
+            }
+            if (!res.first.value(QStringLiteral("ok")).toBool()) {
+                const QString code = res.first.value(QStringLiteral("code")).toString();
+                const QString msg = (code == QStringLiteral("layer-not-found"))
+                    ? self->trKey(QStringLiteral("qt.doc.locateNotFound"), QStringLiteral("未找到该图层（文档可能已修改，请重新扫描）"))
+                    : self->trKey(QStringLiteral("qt.doc.locateFailed"), QStringLiteral("无法定位到该图层，请确认 Photoshop 无弹窗阻塞"));
+                emit self->toast(msg, QStringLiteral("error"));
+            }
+        });
+}
+
+void FontBackend::activateDocMissingFonts(const QStringList &faceIds, const QString &rescanApp) {
+    if (faceIds.isEmpty() || m_docFontsReplacing) return;
+    m_docFontsReplacing = true;
+    emit docFontsChanged();
+    const FontManagerCore *core = m_core.operator->();
+    const uint64_t genBefore = index_generation(*core);
+    runDetached(this,
+        [core, faceIds, genBefore]() -> std::tuple<uint32_t, QString, bool> {
+            try {
+                const auto v = toRustVec(faceIds);
+                const uint32_t n = activate_doc_missing_fonts(*core, rust::Slice<const rust::String>(v.data(), v.size()));
+                return {n, {}, index_generation(*core) != genBefore};
+            } catch (const std::exception &e) {
+                return {0, QString::fromUtf8(e.what()), index_generation(*core) != genBefore};
+            }
+        },
+        [rescanApp](FontBackend *self, std::tuple<uint32_t, QString, bool> res) {
+            self->m_docFontsReplacing = false;
+            if (std::get<2>(res)) {
+                if (self->filterDependsOnActive()) self->applyFilterNow();
+                else self->m_familyModel.refreshInPlace();
+                self->refreshStats();
+            }
+            emit self->docFontsChanged();
+            const uint32_t activated = std::get<0>(res);
+            const QString &err = std::get<1>(res);
+            if (!err.isEmpty()) {
+                emit self->toast(err, QStringLiteral("error"));
+            } else if (activated > 0) {
+                emit self->toast(self->trFmt(QStringLiteral("qt.doc.activatedToast"),
+                    QStringLiteral("已启用 {count} 个本地缺失字体，正在刷新文档状态…"),
+                    {{QStringLiteral("count"), QString::number(activated)}}), QStringLiteral("success"));
+                self->scanAppDocFonts(rescanApp);
+            } else {
+                emit self->toast(self->trKey(QStringLiteral("qt.doc.alreadyActiveToast"),
+                    QStringLiteral("所选字体已是启用状态，正在刷新文档状态…")), QStringLiteral("info"));
+                self->scanAppDocFonts(rescanApp);
+            }
+        });
+}
+
+void FontBackend::replaceAppDocFonts(const QString &targetApp, const QVariantMap &request) {
+    if (m_docFontsReplacing) return;
+    const QString app = targetApp.trimmed().isEmpty() ? QStringLiteral("photoshop") : targetApp.trimmed().toLower();
+    const QString reqJson = QString::fromUtf8(QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    m_docFontsReplacing = true;
+    emit docFontsChanged();
+    const FontManagerCore *core = m_core.operator->();
+    const uint64_t genBefore = index_generation(*core);
+    runDetached(this,
+        [core, app, reqJson, genBefore]() -> std::tuple<QVariantMap, QString, bool> {
+            try {
+                const QString raw = toQStr(replace_app_document_fonts(*core, Utf8(app), Utf8(reqJson)));
+                const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8());
+                if (doc.isObject()) return {doc.object().toVariantMap(), {}, index_generation(*core) != genBefore};
+                return {{}, QStringLiteral("无效的替换结果"), index_generation(*core) != genBefore};
+            } catch (const std::exception &e) {
+                return {{}, QString::fromUtf8(e.what()), index_generation(*core) != genBefore};
+            }
+        },
+        [app](FontBackend *self, std::tuple<QVariantMap, QString, bool> res) {
+            self->m_docFontsReplacing = false;
+            if (std::get<2>(res)) {
+                if (self->filterDependsOnActive()) self->applyFilterNow();
+                else self->m_familyModel.refreshInPlace();
+                self->refreshStats();
+            }
+            const QVariantMap rep = std::get<0>(res);
+            const QString &err = std::get<1>(res);
+            if (!err.isEmpty()) {
+                emit self->docFontsChanged();
+                emit self->toast(err, QStringLiteral("error"));
+                return;
+            }
+            self->m_docFontsLastReplace = rep;
+            emit self->docFontsChanged();
+            emit self->docFontsReplaceCompleted(rep);
+
+            const bool ok = rep.value(QStringLiteral("ok")).toBool();
+            const QString code = rep.value(QStringLiteral("code")).toString();
+            const int layers = rep.value(QStringLiteral("replacedLayers")).toInt();
+            const int ranges = rep.value(QStringLiteral("replacedRanges")).toInt();
+            const int skipped = rep.value(QStringLiteral("skippedHidden")).toInt() + rep.value(QStringLiteral("skippedLocked")).toInt();
+            const QVariantList unres = rep.value(QStringLiteral("unresolvedTargets")).toList();
+
+            if (!ok) {
+                QString msg = rep.value(QStringLiteral("error")).toString();
+                if (code == QStringLiteral("app-busy")) msg = self->trKey(QStringLiteral("qt.doc.errBusy"), QStringLiteral("Photoshop 正忙或存在未关闭弹窗，请先关闭弹窗后重试"));
+                else if (code == QStringLiteral("not-running")) msg = self->trKey(QStringLiteral("qt.doc.errNotRunning"), QStringLiteral("未检测到正在运行的 Photoshop"));
+                else if (code == QStringLiteral("no-document")) msg = self->trKey(QStringLiteral("qt.doc.errNoDoc"), QStringLiteral("Photoshop 中没有打开的文档"));
+                else if (code == QStringLiteral("target-font-not-found")) msg = self->trKey(QStringLiteral("qt.doc.errTargetNotFound"), QStringLiteral("Photoshop 尚未识别到所选目标字体（如刚启用请稍候再试）"));
+                else if (msg.isEmpty()) msg = self->trKey(QStringLiteral("qt.doc.replaceFailed"), QStringLiteral("字体替换失败"));
+                emit self->toast(msg, QStringLiteral("error"));
+                return;
+            }
+
+            if (layers > 0) {
+                QString msg = self->trFmt(QStringLiteral("qt.doc.replaceDone"),
+                    QStringLiteral("已替换 {layers} 个文字图层（{ranges} 处），PS 中按一次 Ctrl+Z 可撤回"),
+                    {{QStringLiteral("layers"), QString::number(layers)}, {QStringLiteral("ranges"), QString::number(ranges)}});
+                if (skipped > 0) {
+                    msg += self->trFmt(QStringLiteral("qt.doc.replaceSkippedSuffix"),
+                        QStringLiteral("（跳过 {count} 个隐藏/锁定图层）"),
+                        {{QStringLiteral("count"), QString::number(skipped)}});
+                }
+                if (!unres.isEmpty()) {
+                    msg += self->trFmt(QStringLiteral("qt.doc.replaceUnresolvedSuffix"),
+                        QStringLiteral("（{count} 项目标字体未识别）"),
+                        {{QStringLiteral("count"), QString::number(unres.size())}});
+                }
+                emit self->toast(msg, unres.isEmpty() ? QStringLiteral("success") : QStringLiteral("info"));
+            } else {
+                emit self->toast(self->trKey(QStringLiteral("qt.doc.replaceNone"),
+                    QStringLiteral("未修改任何图层（可能均被隐藏/锁定过滤或文档已变更）")), QStringLiteral("info"));
+            }
+            self->scanAppDocFonts(app);
+        });
+}
+
+QVariantList FontBackend::searchReplacementFonts(const QString &query, const QString &scope, int limit) const {
+    const QString raw = toQStr(search_replacement_fonts(*m_core, Utf8(query), Utf8(scope), static_cast<uint32_t>(qBound(1, limit, 100))));
+    const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8());
+    return doc.isArray() ? doc.toVariant().toList() : QVariantList{};
+}
+
 void FontBackend::setOnlineQuery(const QString &q) { if (m_onlineQuery != q) { m_onlineQuery = q; rebuildOnlineFiltered(); emit onlineChanged(); } }
 void FontBackend::setOnlineCategory(const QString &cat) { if (m_onlineCategory != cat) { m_onlineCategory = cat; rebuildOnlineFiltered(); emit onlineChanged(); } }
 
