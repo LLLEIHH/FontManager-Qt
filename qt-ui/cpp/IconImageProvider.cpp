@@ -60,6 +60,7 @@ const QHash<QString, QByteArray> &iconBodies() {
         {QStringLiteral("columns-3"), R"(<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/>)"},
         {QStringLiteral("refresh-cw"), R"(<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>)"},
         {QStringLiteral("panel-top"), R"(<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>)"},
+        {QStringLiteral("panel-left"), R"(<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>)"},
         {QStringLiteral("library"), R"(<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>)"},
         {QStringLiteral("star"), R"(<polygon fill="$F" points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>)"},
         {QStringLiteral("history"), R"(<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>)"},

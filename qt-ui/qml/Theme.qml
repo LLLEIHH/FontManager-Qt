@@ -82,39 +82,47 @@ QtObject {
         return reduceMotion ? 1 : ms
     }
 
-    // Original FontManager refined monochrome-graphite / clean light palette
-    readonly property color canvas: dark ? "#0e0e0f" : "#ffffff"
-    readonly property color sidebarBg: dark ? "#121215" : "#f5f6f8"
-    readonly property color panelBg: dark ? "#161619" : "#ffffff"
-    readonly property color cardBg: dark ? "#141518" : "#ffffff"
-    readonly property color cardHover: dark ? "#1a1b20" : "#f6f7fa"
-    readonly property color cardSelected: dark ? "#1f2128" : "#eef2f8"
-    readonly property color scrim: dark ? "#cc08080a" : "#b8e6e9ef"
+    // Refined minimalist design-tool palette (Linear / Figma / FontBase inspired)
+    // Neutral graphite primary + crisp cobalt blue interactive focus (#2563EB light / #5B9BFF dark)
+    readonly property color canvas: dark ? "#0d0e11" : "#f4f5f7"
+    readonly property color sidebarBg: dark ? "#111216" : "#f8f9fb"
+    readonly property color panelBg: dark ? "#17181d" : "#ffffff"
+    readonly property color cardBg: dark ? "#14151a" : "#ffffff"
+    readonly property color cardHover: dark ? "#1a1c23" : "#fcfdff"
+    readonly property color cardSelected: dark ? "#172033" : "#eff5ff"
+    readonly property color surfaceRaised: dark ? "#23252f" : "#ffffff"
+    readonly property color shadowSoft: dark ? "#38000000" : "#0b0f172a"
+    readonly property color shadowDeep: dark ? "#5c000000" : "#150f172a"
+    readonly property color scrim: dark ? "#c808090c" : "#a8e4e7ee"
 
-    readonly property color e1: dark ? "#0affffff" : "#0a161620"
-    readonly property color e2: dark ? "#13ffffff" : "#12161620"
-    readonly property color e3: dark ? "#1cffffff" : "#1c161620"
-    readonly property color e4: dark ? "#26ffffff" : "#26161620"
+    readonly property color e1: dark ? "#0affffff" : "#080f172a"
+    readonly property color e2: dark ? "#14ffffff" : "#0f0f172a"
+    readonly property color e3: dark ? "#1effffff" : "#170f172a"
+    readonly property color e4: dark ? "#28ffffff" : "#210f172a"
 
-    readonly property color textPrimary: dark ? "#eaeaf0" : "#1c1c24"
-    readonly property color textSecondary: dark ? "#a6eaeaf0" : "#a81c1c24"
-    readonly property color textTertiary: dark ? "#6eeaeaf0" : "#731c1c24"
-    readonly property color textDisabled: dark ? "#40eaeaf0" : "#451c1c24"
-    readonly property color previewColor: dark ? "#eaeaf0" : "#1c1c24"
-    readonly property string previewHex: dark ? "#eaeaf0" : "#1c1c24"
+    readonly property color textPrimary: dark ? "#f0f1f5" : "#111318"
+    readonly property color textSecondary: dark ? "#a0a5b4" : "#525866"
+    readonly property color textTertiary: dark ? "#6c7182" : "#868c98"
+    readonly property color textDisabled: dark ? "#434756" : "#b4b9c4"
+    readonly property color previewColor: dark ? "#f0f1f5" : "#111318"
+    readonly property string previewHex: dark ? "#f0f1f5" : "#111318"
 
-    readonly property color border: dark ? "#18ffffff" : "#18161620"
-    readonly property color borderHover: dark ? "#32ffffff" : "#2e161620"
-    readonly property color accent: dark ? "#dcdce4" : "#3f3f46"
-    readonly property color accentSoft: dark ? "#28d4d4dc" : "#1c3f3f46"
-    readonly property color activeGreen: dark ? "#4ade80" : "#15803d"
-    readonly property color greenBg: dark ? "#1f4ade80" : "#1816a34a"
-    readonly property color starAmber: dark ? "#fbbf24" : "#b45309"
-    readonly property color amberBg: dark ? "#1ffbbf24" : "#18d97706"
-    readonly property color expiryRed: dark ? "#e5484d" : "#d13438"
-    readonly property color redBg: dark ? "#22e5484d" : "#18d13438"
-    readonly property color blueAccent: dark ? "#4c8dff" : "#2563eb"
-    readonly property color blueBg: dark ? "#204c8dff" : "#182563eb"
+    readonly property color border: dark ? "#15ffffff" : "#140f172a"
+    readonly property color borderSubtle: dark ? "#0cffffff" : "#0c0f172a"
+    readonly property color borderHover: dark ? "#2bffffff" : "#260f172a"
+    readonly property color accent: dark ? "#e4e5ec" : "#27272a"
+    readonly property color accentSoft: dark ? "#22e4e5ec" : "#1227272a"
+    readonly property color focusBlue: dark ? "#5b9bff" : "#2563eb"
+    readonly property color focusBlueSoft: dark ? "#225b9bff" : "#142563eb"
+    readonly property color focusBlueBorder: dark ? "#665b9bff" : "#552563eb"
+    readonly property color activeGreen: dark ? "#4ade80" : "#16a34a"
+    readonly property color greenBg: dark ? "#1e4ade80" : "#1516a34a"
+    readonly property color starAmber: dark ? "#fbbf24" : "#d97706"
+    readonly property color amberBg: dark ? "#1efbbf24" : "#16d97706"
+    readonly property color expiryRed: dark ? "#f87171" : "#dc2626"
+    readonly property color redBg: dark ? "#20f87171" : "#14dc2626"
+    readonly property color blueAccent: dark ? "#5b9bff" : "#2563eb"
+    readonly property color blueBg: dark ? "#225b9bff" : "#142563eb"
 
     // Application UI uses Microsoft YaHei universally (rendered via built-in FreeType,
     // never Windows GDI/DirectWrite); font previews use their own font via Rust swash.
@@ -124,9 +132,9 @@ QtObject {
     readonly property int ctlH: dp(28)
     readonly property int ctlLgH: dp(30)
     readonly property int ctlSmH: dp(24)
-    readonly property int radiusLg: dp(10)
-    readonly property int radius: dp(7)
-    readonly property int radiusSm: dp(5)
+    readonly property int radiusLg: dp(11)
+    readonly property int radius: dp(8)
+    readonly property int radiusSm: dp(6)
 
     // 10 semantic tag colors matching original TagDock
     function tagColorHex(key) {

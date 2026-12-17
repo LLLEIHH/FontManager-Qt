@@ -60,6 +60,11 @@ Rectangle {
                     var _r = Theme.localeRev
                     return [
                         { keys: "Ctrl + K", desc: Theme.t("qt.sc.cmdPalette", "打开命令面板（快捷跳转 / 搜索字族）") },
+                        { keys: "Ctrl + F", desc: Theme.t("qt.sc.focusSearch", "聚焦顶部搜索框") },
+                        { keys: "Ctrl + \\", desc: Theme.t("qt.sc.toggleSidebar", "折叠 / 展开左侧导航栏") },
+                        { keys: "↑ / ↓", desc: Theme.t("qt.sc.navList", "上下切换选中的字体并联动详情预览") },
+                        { keys: "Space", desc: Theme.t("qt.sc.toggleActive", "快速启用 / 停用当前选中的字体") },
+                        { keys: "F", desc: Theme.t("qt.sc.toggleFav", "收藏 / 取消收藏当前选中的字体") },
                         { keys: "Ctrl + Shift + C", desc: Theme.t("qt.sc.compare", "打开多字族并排对比") },
                         { keys: "Ctrl + Shift + D", desc: Theme.t("qt.sc.duplicates", "打开字体重复检测与清理") },
                         { keys: "Ctrl + Shift + P", desc: Theme.t("qt.sc.docFonts", "检测与替换 Photoshop 文档缺失字体") },

@@ -15,11 +15,11 @@ Rectangle {
     implicitHeight: Theme.dp(pillH)
     Layout.alignment: Qt.AlignVCenter
     radius: implicitHeight / 2
-    color: checked ? onColor : (Theme.dark ? "#26ffffff" : "#22161620")
+    color: checked ? onColor : (Theme.dark ? "#28ffffff" : "#240f172a")
     border.width: Theme.hairline()
     border.color: checked ? onColor : Theme.border
     opacity: enabledCtrl ? 1.0 : 0.45
-    Behavior on color { ColorAnimation { duration: Theme.animMs(140) } }
+    Behavior on color { ColorAnimation { duration: Theme.animMs(110) } }
 
     Rectangle {
         width: pill.height - Theme.dp(4)
@@ -28,7 +28,9 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         x: pill.checked ? (pill.width - width - Theme.dp(2)) : Theme.dp(2)
         color: "#ffffff"
-        Behavior on x { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } }
+        border.width: Theme.hairline()
+        border.color: Theme.dark ? "transparent" : "#180f172a"
+        Behavior on x { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
     }
     MouseArea {
         anchors.fill: parent

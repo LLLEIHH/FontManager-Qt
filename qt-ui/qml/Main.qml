@@ -24,13 +24,22 @@ ApplicationWindow {
     property bool detailResizing: false
     property int sidebarWidthDp: Backend.sidebarWidth
     property bool sidebarResizing: false
+    property bool sidebarCollapsed: false
     property bool trayHintShown: false
+
+    // Font card drag-and-drop state
+    property bool fontDragActive: false
+    property var fontDragFamilies: []
+    property real fontDragX: 0
+    property real fontDragY: 0
+    property string fontDragTargetKind: ""
+    property string fontDragTargetName: ""
 
     readonly property bool isBrowsableNav: Backend.navMode !== "trash" && Backend.navMode !== "online" && Backend.navMode !== "about"
     readonly property bool anyOverlayOpen: compareOpen || paletteOpen || settingsOpen || quickBarOpen || shortcutsOpen || duplicateOpen || docFontsOpen
     readonly property bool settingsBusySubModal: !!(settingsLoader.item && (settingsLoader.item.recordingHotkey || settingsLoader.item.resyncDialogOpen))
     readonly property bool textInputFocused: !!(activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition"))
-    readonly property int clampedSidebarW: Math.max(Theme.dp(176), Math.min(Theme.dp(win.sidebarWidthDp), Math.round(win.width * 0.42)))
+    readonly property int clampedSidebarW: win.sidebarCollapsed ? 0 : Math.max(Theme.dp(184), Math.min(Theme.dp(win.sidebarWidthDp), Math.round(win.width * 0.42)))
     readonly property int clampedDetailW: (win.isBrowsableNav && win.selectedFamily !== "")
         ? Math.max(Theme.dp(280), Math.min(Theme.dp(win.detailWidthDp), Math.max(Theme.dp(280), win.width - clampedSidebarW - Theme.dp(240))))
         : 0
@@ -209,9 +218,91 @@ ApplicationWindow {
         else if (cmdId === "family:open" && arg) { if (!win.isBrowsableNav) Backend.navMode = "all"; win.selectedFamily = arg }
     }
 
+    function stepSelectedFamily(delta) {
+        var list = Backend.filteredFamilyNames()
+        if (!list || list.length === 0) return
+        var idx = win.selectedFamily ? list.indexOf(win.selectedFamily) : -1
+        var next = idx < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, idx + delta))
+        win.selectedFamily = list[next]
+        if (mainViewLoader.item && typeof mainViewLoader.item.ensureIndexVisible === "function") {
+            mainViewLoader.item.ensureIndexVisible(next)
+        }
+    }
+    function toggleSelectedActive() {
+        if (!win.selectedFamily || Backend.busy) return
+        var faces = Backend.familyFaces(win.selectedFamily)
+        if (!faces || faces.length === 0) return
+        if (faces[0] && faces[0].source === "system") return
+        var anyOn = false
+        for (var i = 0; i < faces.length; ++i) if (faces[i] && faces[i].active) { anyOn = true; break }
+        Backend.toggleFamilyActive(win.selectedFamily, !anyOn)
+        Backend.playSound(!anyOn ? "toggle-on" : "toggle-off")
+    }
+    function toggleSelectedFavorite() {
+        if (!win.selectedFamily) return
+        var meta = Backend.familyDetailMeta(win.selectedFamily)
+        var nextFav = !(meta && meta.favorite)
+        Backend.toggleFavorite(win.selectedFamily, nextFav)
+        Backend.playSound(nextFav ? "star-on" : "star-off")
+    }
+    function startFontDrag(famName, gx, gy) {
+        if (!famName) return
+        if (Backend.selectionCount > 1 && Backend.isSelected(famName)) {
+            win.fontDragFamilies = Backend.selectedFamilies.slice()
+        } else {
+            win.fontDragFamilies = [famName]
+        }
+        win.fontDragActive = true
+        win.updateFontDragTarget(gx, gy)
+    }
+    function updateFontDragTarget(gx, gy) {
+        win.fontDragX = gx
+        win.fontDragY = gy
+        var hit = sidebar ? sidebar.hitTestDropTarget(gx, gy) : null
+        win.fontDragTargetKind = hit ? hit.kind : ""
+        win.fontDragTargetName = hit ? hit.name : ""
+    }
+    function finishFontDrag(gx, gy, canceled) {
+        var fams = win.fontDragFamilies ? win.fontDragFamilies.slice() : []
+        var hit = (!canceled && sidebar) ? sidebar.hitTestDropTarget(gx, gy) : null
+        win.fontDragActive = false
+        win.fontDragFamilies = []
+        win.fontDragTargetKind = ""
+        win.fontDragTargetName = ""
+        if (!hit || fams.length === 0) return
+        if (hit.kind === "collection" && hit.name) {
+            Backend.addFamiliesToCollection(hit.name, fams)
+        } else if (hit.kind === "tag" && hit.name) {
+            for (var i = 0; i < fams.length; ++i) {
+                var meta = Backend.familyDetailMeta(fams[i])
+                var tags = (meta && meta.tags) ? meta.tags.slice() : []
+                if (tags.indexOf(hit.name) < 0) {
+                    tags.push(hit.name)
+                    Backend.setFamilyTags(fams[i], tags)
+                }
+            }
+            Backend.playSound("tag-add")
+            toastBanner.show(Theme.t("qt.drag.tagged", "已为 {count} 个字族添加标签 #{tag}", { count: fams.length, tag: hit.name }), "success")
+        } else if (hit.kind === "trash") {
+            confirmDlg.ask(
+                Theme.t("trashConfirm.title", "将 {count} 个字族移到回收站？", { count: fams.length }),
+                Theme.t("trashConfirm.note", "字体文件会挪进应用内的回收站，随时可以还原；从库里移出的族也会同时从分组里移除。"),
+                Theme.t("trashConfirm.confirm", "移到回收站"),
+                true,
+                function() {
+                    if (fams.indexOf(win.selectedFamily) >= 0) win.selectedFamily = ""
+                    Backend.trashFamilies(fams)
+                    Backend.playSound("trash")
+                })
+        }
+    }
+
     // Global Keyboard Shortcuts (gated against confirm dialogs, hotkey recording, and focused text inputs)
     readonly property bool globalShortcutAllowed: !confirmDlg.visible && !win.settingsBusySubModal
+    readonly property bool browseShortcutAllowed: win.isBrowsableNav && !win.anyOverlayOpen && !confirmDlg.visible && !ctxMenu.visible && !win.textInputFocused
     Shortcut { sequence: "Ctrl+K"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("paletteOpen") }
+    Shortcut { sequence: "Ctrl+F"; enabled: win.globalShortcutAllowed && !win.anyOverlayOpen; onActivated: { if (!win.isBrowsableNav) Backend.navMode = "all"; topBar.focusSearch() } }
+    Shortcut { sequence: "Ctrl+\\"; enabled: win.globalShortcutAllowed; onActivated: win.sidebarCollapsed = !win.sidebarCollapsed }
     Shortcut { sequence: "Ctrl+Shift+C"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("compareOpen") }
     Shortcut { sequence: "Ctrl+Shift+Q"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("quickBarOpen") }
     Shortcut { sequence: "Ctrl+Shift+D"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("duplicateOpen") }
@@ -219,11 +310,16 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+,"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("settingsOpen") }
     Shortcut { sequence: "F5"; enabled: win.globalShortcutAllowed; onActivated: Backend.startScan() }
     Shortcut { sequence: "F1"; enabled: win.globalShortcutAllowed; onActivated: win.toggleOverlay("shortcutsOpen") }
-    Shortcut { sequence: "Ctrl+A"; enabled: win.isBrowsableNav && !win.anyOverlayOpen && !confirmDlg.visible && !win.textInputFocused; onActivated: Backend.selectAllFiltered() }
+    Shortcut { sequence: "Ctrl+A"; enabled: win.browseShortcutAllowed; onActivated: Backend.selectAllFiltered() }
+    Shortcut { sequence: "Up"; enabled: win.browseShortcutAllowed; onActivated: win.stepSelectedFamily(-1) }
+    Shortcut { sequence: "Down"; enabled: win.browseShortcutAllowed; onActivated: win.stepSelectedFamily(1) }
+    Shortcut { sequence: "Space"; enabled: win.browseShortcutAllowed && win.selectedFamily !== ""; onActivated: win.toggleSelectedActive() }
+    Shortcut { sequence: "F"; enabled: win.browseShortcutAllowed && win.selectedFamily !== ""; onActivated: win.toggleSelectedFavorite() }
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (ctxMenu.visible) ctxMenu.close()
+            if (win.fontDragActive) win.finishFontDrag(0, 0, true)
+            else if (ctxMenu.visible) ctxMenu.close()
             else if (confirmDlg.visible) confirmDlg.dismiss()
             else if (settingsLoader.item && settingsLoader.item.recordingHotkey) settingsLoader.item.recordingHotkey = false
             else if (settingsLoader.item && settingsLoader.item.resyncDialogOpen) { if (!Backend.labelResyncBusy) settingsLoader.item.resyncDialogOpen = false }
@@ -299,7 +395,9 @@ ApplicationWindow {
         TitleBar {
             id: titleBar
             hostWindow: win
+            sidebarCollapsed: win.sidebarCollapsed
             Layout.fillWidth: true
+            onToggleSidebar: win.sidebarCollapsed = !win.sidebarCollapsed
             onOpenQuickBar: win.openOverlay("quickBarOpen")
             onOpenDocFonts: win.openOverlay("docFontsOpen")
             onOpenSettings: win.openSettingsAt("general")
@@ -314,6 +412,10 @@ ApplicationWindow {
             Sidebar {
                 id: sidebar
                 hostWindow: win
+                visible: !win.sidebarCollapsed
+                dragActive: win.fontDragActive
+                dropTargetKind: win.fontDragTargetKind
+                dropTargetName: win.fontDragTargetName
                 Layout.preferredWidth: win.clampedSidebarW
                 Layout.fillHeight: true
                 onOpenSettings: win.openOverlay("settingsOpen")
@@ -375,6 +477,9 @@ ApplicationWindow {
                                 onFamilySelected: function(n) { win.toggleFamilySelected(n) }
                                 onContextMenuRequested: function(n, x, y, fid) { win.openFamilyContextMenu(n, x, y, fid) }
                                 onWheelZoom: function(d) { win.adjustPreviewSize(d) }
+                                onDragStarted: function(n, x, y) { win.startFontDrag(n, x, y) }
+                                onDragMoved: function(x, y) { win.updateFontDragTarget(x, y) }
+                                onDragEnded: function(x, y, c) { win.finishFontDrag(x, y, c) }
                             }
                         }
                         Component {
@@ -384,6 +489,9 @@ ApplicationWindow {
                                 onFamilySelected: function(n) { win.toggleFamilySelected(n) }
                                 onContextMenuRequested: function(n, x, y) { win.openFamilyContextMenu(n, x, y) }
                                 onWheelZoom: function(d) { win.adjustPreviewSize(d) }
+                                onDragStarted: function(n, x, y) { win.startFontDrag(n, x, y) }
+                                onDragMoved: function(x, y) { win.updateFontDragTarget(x, y) }
+                                onDragEnded: function(x, y, c) { win.finishFontDrag(x, y, c) }
                             }
                         }
                         Component {
@@ -424,6 +532,63 @@ ApplicationWindow {
     ContextMenuPopup { id: ctxMenu; parent: win.contentItem; z: 90; onVisibleChanged: win.syncTitleBarHitTest(); onTriggered: function(id, arg) { win.handleContextAction(id, arg) } }
     ConfirmDialog { id: confirmDlg; anchors.fill: parent; z: 95; onVisibleChanged: win.syncTitleBarHitTest() }
     ToastBanner { id: toastBanner; anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Theme.dp(14); z: 80 }
+
+    // Floating Font Drag Ghost Pill
+    Rectangle {
+        id: dragGhost
+        visible: win.fontDragActive
+        z: 96
+        x: Math.max(Theme.dp(8), Math.min(win.width - width - Theme.dp(12), win.fontDragX + Theme.dp(14)))
+        y: Math.max(Theme.dp(8), Math.min(win.height - height - Theme.dp(12), win.fontDragY + Theme.dp(14)))
+        width: Math.min(Theme.dp(320), dragGhostRow.implicitWidth + Theme.dp(22))
+        height: Theme.dp(34)
+        radius: Theme.radius
+        color: Theme.panelBg
+        border.width: Math.max(Theme.hairline() * 1.5, 1.0)
+        border.color: win.fontDragTargetKind === "trash" ? Theme.expiryRed
+                    : (win.fontDragTargetKind !== "" ? Theme.focusBlue : Theme.borderHover)
+
+        Rectangle {
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+            anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+            radius: dragGhost.radius; color: Theme.shadowDeep
+        }
+
+        RowLayout {
+            id: dragGhostRow
+            anchors.centerIn: parent
+            spacing: Theme.dp(7)
+
+            LucideIcon {
+                name: win.fontDragTargetKind === "trash" ? "trash-2"
+                    : (win.fontDragTargetKind === "collection" ? "folder-open"
+                    : (win.fontDragTargetKind === "tag" ? "tag" : "type"))
+                size: Theme.dp(13)
+                color: win.fontDragTargetKind === "trash" ? Theme.expiryRed
+                     : (win.fontDragTargetKind !== "" ? Theme.focusBlue : Theme.textSecondary)
+            }
+            Text {
+                text: {
+                    var cnt = win.fontDragFamilies ? win.fontDragFamilies.length : 0
+                    var head = cnt > 1
+                        ? Theme.t("qt.drag.multiCount", "{count} 个字族", { count: cnt })
+                        : (cnt === 1 ? win.fontDragFamilies[0] : "")
+                    if (win.fontDragTargetKind === "collection")
+                        return head + " → " + Theme.t("qt.drag.toCol", "分组「{name}」", { name: win.fontDragTargetName })
+                    if (win.fontDragTargetKind === "tag")
+                        return head + " → #" + win.fontDragTargetName
+                    if (win.fontDragTargetKind === "trash")
+                        return head + " → " + Theme.t("side.trash", "回收站")
+                    return head
+                }
+                color: win.fontDragTargetKind === "trash" ? Theme.expiryRed
+                     : (win.fontDragTargetKind !== "" ? Theme.focusBlue : Theme.textPrimary)
+                font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium
+                elide: Text.ElideRight; Layout.maximumWidth: Theme.dp(270)
+            }
+        }
+    }
 
     DropArea {
         id: dropArea; anchors.fill: parent; z: 40; enabled: !win.anyOverlayOpen && !confirmDlg.visible

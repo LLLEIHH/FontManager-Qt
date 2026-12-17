@@ -54,6 +54,9 @@ Rectangle {
 
     signal clickedFamily(string name, int modifiers)
     signal contextMenuRequested(string name, real gx, real gy, string faceId)
+    signal dragStarted(string name, real gx, real gy)
+    signal dragMoved(real gx, real gy)
+    signal dragEnded(real gx, real gy, bool canceled)
 
     function clearHoverPreview() {
         card.hoveredRowKey = ""
@@ -132,12 +135,39 @@ Rectangle {
 
     implicitHeight: mainCol.implicitHeight + Theme.dp(24)
     radius: Theme.radius
-    color: selected ? Theme.cardSelected : (multiChecked ? Theme.accentSoft : (cardHover.hovered ? Theme.cardHover : Theme.cardBg))
+    color: selected ? Theme.cardSelected : (multiChecked ? Theme.focusBlueSoft : (cardHover.hovered ? Theme.cardHover : Theme.cardBg))
     border.width: selected ? Math.max(Theme.hairline() * 1.5, 1.0) : Theme.hairline()
-    border.color: selected ? Theme.accent : (multiChecked ? Theme.borderHover : (cardHover.hovered ? Theme.borderHover : Theme.border))
+    border.color: selected ? Theme.focusBlueBorder : (multiChecked ? Theme.focusBlueBorder : (cardHover.hovered ? Theme.borderHover : Theme.border))
     opacity: (anyActive || source === "system") ? 1.0 : 0.92
-    Behavior on color { ColorAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
-    Behavior on border.color { ColorAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Theme.animMs(90); easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: Theme.animMs(90); easing.type: Easing.OutCubic } }
+
+    // Lightweight pure-QML elevation shadow (zero extra GPU/DLL overhead)
+    Rectangle {
+        z: -1
+        anchors.fill: parent
+        anchors.topMargin: Theme.dp(1)
+        anchors.bottomMargin: -Theme.dp(2)
+        anchors.leftMargin: Theme.dp(1)
+        anchors.rightMargin: Theme.dp(1)
+        radius: card.radius
+        color: cardHover.hovered || card.selected ? Theme.shadowDeep : Theme.shadowSoft
+        visible: !Theme.dark || cardHover.hovered || card.selected
+    }
+
+    // Crisp left cobalt selection indicator
+    Rectangle {
+        visible: card.selected
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: Theme.dp(8)
+        anchors.bottomMargin: Theme.dp(8)
+        anchors.leftMargin: Theme.dp(2)
+        width: Theme.dp(3)
+        radius: Theme.dp(1.5)
+        color: Theme.focusBlue
+    }
 
     HoverHandler { id: cardHover }
     Timer { id: hoverClearTimer; interval: 45; onTriggered: if (!stylesAreaHover.hovered && !popAreaHover.hovered) card.clearHoverPreview() }
@@ -287,8 +317,50 @@ Rectangle {
     }
 
     MouseArea {
-        anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
+        id: cardDragArea
+        anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: isDragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+        property real pressGx: 0
+        property real pressGy: 0
+        property bool isDragging: false
+        property bool suppressNextClick: false
+        onPressed: function(m) {
+            if (m.button === Qt.LeftButton) {
+                var gp = mapToItem(null, m.x, m.y)
+                pressGx = gp.x; pressGy = gp.y; isDragging = false; suppressNextClick = false
+            }
+        }
+        onPositionChanged: function(m) {
+            if (!(m.buttons & Qt.LeftButton)) return
+            var gp = mapToItem(null, m.x, m.y)
+            if (!isDragging) {
+                var dx = gp.x - pressGx, dy = gp.y - pressGy
+                if (Math.abs(dx) >= Theme.dp(10) || (dx * dx + dy * dy) >= Theme.dp(14) * Theme.dp(14)) {
+                    isDragging = true
+                    preventStealing = true
+                    suppressNextClick = true
+                    card.dragStarted(card.familyName, gp.x, gp.y)
+                }
+            } else {
+                card.dragMoved(gp.x, gp.y)
+            }
+        }
+        onReleased: function(m) {
+            if (isDragging) {
+                var gp = mapToItem(null, m.x, m.y)
+                isDragging = false
+                preventStealing = false
+                card.dragEnded(gp.x, gp.y, false)
+            }
+        }
+        onCanceled: {
+            if (isDragging) {
+                isDragging = false
+                preventStealing = false
+                card.dragEnded(0, 0, true)
+            }
+        }
         onClicked: function(m) {
+            if (suppressNextClick) { suppressNextClick = false; return }
             if (m.button === Qt.RightButton) { var gp = mapToItem(null, m.x, m.y); card.contextMenuRequested(card.familyName, gp.x, gp.y, "") }
             else card.clickedFamily(card.familyName, m.modifiers)
         }
@@ -298,24 +370,21 @@ Rectangle {
         id: mainCol
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(12); spacing: Theme.dp(8)
 
-        // Card Header Row
+        // Card Header Row (calm resting state; progressive hover reveal + running app quick-apply)
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.dp(7)
 
-            // Multi-select checkbox
+            // Multi-select checkbox (fades in smoothly on hover or during bulk selection)
             Rectangle {
-                implicitWidth: Theme.dp(15); implicitHeight: Theme.dp(15); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(3)
-                color: card.multiChecked ? Theme.accent : "transparent"; border.width: Theme.hairline(); border.color: card.multiChecked ? Theme.accent : Theme.borderHover
-                opacity: (card.multiChecked || cardHover.hovered || Backend.selectionCount > 0) ? 1.0 : 0.3
-                LucideIcon { visible: card.multiChecked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.4; color: Theme.canvas }
-                MouseArea { anchors.fill: parent; anchors.margins: -Theme.dp(4); cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleSelect(card.familyName) } }
-            }
-
-            // Format / VAR pill
-            Rectangle {
-                implicitHeight: Theme.dp(18); implicitWidth: fmtLbl.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
-                color: card.isVariable ? Theme.accentSoft : Theme.e2; border.width: Theme.hairline(); border.color: Theme.border
-                Text { id: fmtLbl; anchors.centerIn: parent; text: card.isVariable ? "VAR" : card.format.toUpperCase(); color: card.isVariable ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: card.isVariable ? Font.DemiBold : Font.Normal }
+                id: chkBox
+                readonly property bool shown: card.multiChecked || cardHover.hovered || Backend.selectionCount > 0
+                implicitWidth: Theme.dp(15); implicitHeight: Theme.dp(15); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                color: card.multiChecked ? Theme.focusBlue : (chkMa.containsMouse ? Theme.e2 : "transparent")
+                border.width: Theme.hairline(); border.color: card.multiChecked ? Theme.focusBlue : Theme.borderHover
+                opacity: shown ? 1.0 : 0.0
+                Behavior on opacity { NumberAnimation { duration: Theme.animMs(85) } }
+                LucideIcon { visible: card.multiChecked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.4; color: "#ffffff" }
+                MouseArea { id: chkMa; anchors.fill: parent; anchors.margins: -Theme.dp(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleSelect(card.familyName) } }
             }
 
             // Active status dot
@@ -324,7 +393,14 @@ Rectangle {
             // Family display name
             Text {
                 text: card.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
-                elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: Theme.dp(40); Layout.alignment: Qt.AlignVCenter
+                elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: Theme.dp(48); Layout.alignment: Qt.AlignVCenter
+            }
+
+            // Format / VAR pill (quiet metadata pill)
+            Rectangle {
+                implicitHeight: Theme.dp(18); implicitWidth: fmtLbl.implicitWidth + Theme.dp(9); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                color: card.isVariable ? Theme.focusBlueSoft : Theme.e1; border.width: Theme.hairline(); border.color: card.isVariable ? Theme.focusBlueBorder : Theme.borderSubtle
+                Text { id: fmtLbl; anchors.centerIn: parent; text: card.isVariable ? "VAR" : card.format.toUpperCase(); color: card.isVariable ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: card.isVariable ? Font.DemiBold : Font.Medium }
             }
 
             // Broken faces indicator
@@ -335,18 +411,21 @@ Rectangle {
 
             // Expandable styles / VF preset weights button
             Rectangle {
-                visible: card.canExpand; implicitHeight: Theme.dp(22); implicitWidth: stRow.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
-                color: card.expanded ? Theme.e3 : (stMa.containsMouse ? Theme.e2 : "transparent"); border.width: (card.expanded || stMa.containsMouse) ? Theme.hairline() : 0; border.color: Theme.border
+                visible: card.canExpand; implicitHeight: Theme.dp(22); implicitWidth: stRow.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(5)
+                color: card.expanded ? Theme.focusBlueSoft : (stMa.containsMouse ? Theme.e2 : "transparent")
+                border.width: (card.expanded || stMa.containsMouse) ? Theme.hairline() : 0
+                border.color: card.expanded ? Theme.focusBlueBorder : Theme.border
                 RowLayout {
                     id: stRow; anchors.centerIn: parent; spacing: Theme.dp(3)
-                    LucideIcon { name: "chevron-right"; size: Theme.dp(12); color: Theme.textTertiary; rotation: card.expanded ? 90 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } } }
+                    LucideIcon { name: "chevron-right"; size: Theme.dp(11); color: card.expanded ? Theme.focusBlue : Theme.textTertiary; rotation: card.expanded ? 90 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } } }
                     Text {
                         text: card.partialActive
                             ? Theme.t("card.stylesPartial", "{active}/{total} 已启用", { active: card.activeCount, total: card.faceCount })
                             : (card.presetCount > 0 && card.faceCount <= 2
                                 ? Theme.tp("card.presetsCount", card.presetCount, "{count} 个预设字重")
                                 : Theme.tp("card.stylesCount", card.faceCount, "{count} 种样式"))
-                        color: card.partialActive ? Theme.activeGreen : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter
+                        color: card.expanded ? Theme.focusBlue : (card.partialActive ? Theme.activeGreen : Theme.textSecondary)
+                        font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter
                     }
                 }
                 MouseArea {
@@ -361,7 +440,7 @@ Rectangle {
 
             // Copyright badge pill
             Rectangle {
-                implicitHeight: Theme.dp(18); implicitWidth: cpyTagTxt.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                implicitHeight: Theme.dp(18); implicitWidth: cpyTagTxt.implicitWidth + Theme.dp(9); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
                 color: Theme.copyrightBg(card.copyrightClass, card.copyrightExpired)
                 Text { id: cpyTagTxt; anchors.centerIn: parent; text: Theme.copyrightLabel(card.copyrightClass, card.copyrightExpired); color: Theme.copyrightFg(card.copyrightClass, card.copyrightExpired); font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Medium }
             }
@@ -374,26 +453,69 @@ Rectangle {
                 Text { text: card.rating.toString(); color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
             }
 
-            // Compare icon button
+            // Hover-revealed quick apply buttons for running design apps (PS / AI / CDR)
+            RowLayout {
+                visible: cardHover.hovered && !card.expanded && (Backend.psRunning || Backend.aiRunning || Backend.cdrRunning) && card.primaryFaceId.length > 0
+                spacing: Theme.dp(3); Layout.alignment: Qt.AlignVCenter
+                Repeater {
+                    model: card.applyTargets
+                    delegate: Rectangle {
+                        id: quickAppBtn
+                        required property var modelData
+                        readonly property bool isRunning: modelData.app === "photoshop"
+                            ? Backend.psRunning
+                            : (modelData.app === "illustrator" ? Backend.aiRunning : Backend.cdrRunning)
+                        readonly property bool isHot: qaMa.containsMouse && !Backend.busy
+                        visible: isRunning
+                        implicitWidth: Math.max(Theme.dp(modelData.minW), qaLbl.implicitWidth + Theme.dp(9))
+                        implicitHeight: Theme.dp(20)
+                        Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                        opacity: Backend.busy ? 0.45 : 1.0
+                        color: isHot ? Theme.activeGreen : Theme.greenBg
+                        border.width: Theme.hairline(); border.color: Theme.activeGreen
+                        Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+                        Text {
+                            id: qaLbl; anchors.centerIn: parent; text: quickAppBtn.modelData.lbl
+                            color: quickAppBtn.isHot ? (Theme.dark ? "#0b0b0b" : "#ffffff") : Theme.activeGreen
+                            font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.DemiBold
+                        }
+                        MouseArea {
+                            id: qaMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Backend.busy ? Qt.ArrowCursor : Qt.PointingHandCursor
+                            onClicked: function(m) {
+                                m.accepted = true
+                                if (!Backend.busy && card.activePreviewFaceId) Backend.applyFaceToApp(card.activePreviewFaceId, quickAppBtn.modelData.app)
+                            }
+                        }
+                        ToolTip.visible: qaMa.containsMouse; ToolTip.delay: 320
+                        ToolTip.text: Theme.t("qt.card.applyToApp", "一键套用到 {app}", { app: quickAppBtn.modelData.name }) + Theme.t("qt.card.running", "（运行中）")
+                    }
+                }
+            }
+
+            // Compare icon button (always shown when in compare; hover-revealed otherwise)
             Rectangle {
                 id: cmpBtn
                 property bool inCmp: { var _c = Backend.compareCount; return Backend.isInCompare(card.familyName) }
+                readonly property bool shown: inCmp || cardHover.hovered
+                visible: shown
                 implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(5)
-                color: inCmp ? Theme.accentSoft : (cmpCardMa.containsMouse ? Theme.e3 : "transparent"); border.width: inCmp ? Theme.hairline() : 0; border.color: Theme.borderHover
-                LucideIcon { anchors.centerIn: parent; name: "columns-2"; size: Theme.dp(13); color: cmpBtn.inCmp ? Theme.textPrimary : (cmpCardMa.containsMouse ? Theme.textSecondary : Theme.textTertiary) }
+                color: inCmp ? Theme.focusBlueSoft : (cmpCardMa.containsMouse ? Theme.e2 : "transparent")
+                border.width: inCmp ? Theme.hairline() : 0; border.color: Theme.focusBlueBorder
+                LucideIcon { anchors.centerIn: parent; name: "columns-2"; size: Theme.dp(13); color: cmpBtn.inCmp ? Theme.focusBlue : (cmpCardMa.containsMouse ? Theme.textPrimary : Theme.textTertiary) }
                 MouseArea { id: cmpCardMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleCompare(card.familyName) } }
-                ToolTip.visible: cmpCardMa.containsMouse; ToolTip.delay: 450; ToolTip.text: cmpBtn.inCmp ? Theme.t("qt.card.removeCompare", "移出对比") : Theme.t("qt.card.addCompare", "加入对比")
+                ToolTip.visible: cmpCardMa.containsMouse; ToolTip.delay: 400; ToolTip.text: cmpBtn.inCmp ? Theme.t("qt.card.removeCompare", "移出对比") : Theme.t("qt.card.addCompare", "加入对比")
             }
 
-            // Favorite star button
+            // Favorite star button (always shown when favorited; hover-revealed otherwise)
             Rectangle {
-                implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(5); color: starMouse.containsMouse ? Theme.e3 : "transparent"
-                LucideIcon { anchors.centerIn: parent; name: "star"; size: Theme.dp(13); filled: card.favorite; color: card.favorite ? Theme.starAmber : (starMouse.containsMouse ? Theme.textSecondary : Theme.textTertiary) }
+                visible: card.favorite || cardHover.hovered
+                implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(5); color: starMouse.containsMouse ? Theme.e2 : "transparent"
+                LucideIcon { anchors.centerIn: parent; name: "star"; size: Theme.dp(13); filled: card.favorite; color: card.favorite ? Theme.starAmber : (starMouse.containsMouse ? Theme.textPrimary : Theme.textTertiary) }
                 MouseArea {
                     id: starMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: function(m) { m.accepted = true; Backend.toggleFavorite(card.familyName, !card.favorite); Backend.playSound(!card.favorite ? "star-on" : "star-off") }
                 }
-                ToolTip.visible: starMouse.containsMouse; ToolTip.delay: 450; ToolTip.text: card.favorite ? Theme.t("detail.unfavorite", "取消收藏") : Theme.t("detail.favorite", "收藏")
+                ToolTip.visible: starMouse.containsMouse; ToolTip.delay: 400; ToolTip.text: card.favorite ? Theme.t("detail.unfavorite", "取消收藏") : Theme.t("detail.favorite", "收藏")
             }
 
             IconTip { visible: card.source === "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); iconName: "lock"; tip: Theme.t("card.osManaged", "由操作系统管理 — 无法停用") }
@@ -401,11 +523,14 @@ Rectangle {
             // Activation pill toggle (supports blue sessionActive)
             Rectangle {
                 visible: card.source !== "system"; implicitWidth: Theme.dp(34); implicitHeight: Theme.dp(18); Layout.alignment: Qt.AlignVCenter; radius: implicitHeight / 2
-                color: card.anyActive ? (card.sessionActive ? Theme.blueAccent : Theme.activeGreen) : Theme.e3; border.width: Theme.hairline(); border.color: Theme.border
+                color: card.anyActive ? (card.sessionActive ? Theme.blueAccent : Theme.activeGreen) : (Theme.dark ? "#28ffffff" : "#220f172a")
+                border.width: Theme.hairline(); border.color: card.anyActive ? color : Theme.border
+                Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
                 Rectangle {
                     width: parent.height - Theme.dp(4); height: width; radius: width / 2; anchors.verticalCenter: parent.verticalCenter
                     x: card.anyActive ? (parent.width - width - Theme.dp(2)) : Theme.dp(2); color: "#ffffff"
-                    Behavior on x { NumberAnimation { duration: Theme.animMs(130); easing.type: Easing.OutCubic } }
+                    border.width: Theme.hairline(); border.color: Theme.dark ? "transparent" : "#180f172a"
+                    Behavior on x { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
                 }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -419,8 +544,14 @@ Rectangle {
             Layout.fillWidth: true; Layout.preferredHeight: Math.max(Theme.dp(48), Math.round(card.previewSize * 1.65)); clip: true
             FontPreview { id: previewItem; anchors.fill: parent; faceId: card.activePreviewFaceId; text: card.effectiveSample; fontSize: card.previewSize; color: Theme.previewColor; variation: card.activePreviewVariation }
             Rectangle {
+                id: skelBar
                 visible: !!(previewItem && previewItem.loading && !previewItem.ready); anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(parent.width * 0.55, Theme.dp(260)); height: Math.max(Theme.dp(18), card.previewSize * 0.65); radius: Theme.dp(4); color: Theme.e2
+                width: Math.min(parent.width * 0.52, Theme.dp(260)); height: Math.max(Theme.dp(18), card.previewSize * 0.62); radius: Theme.dp(5); color: Theme.e2
+                SequentialAnimation on opacity {
+                    running: skelBar.visible && !Theme.reduceMotion; loops: Animation.Infinite
+                    NumberAnimation { from: 0.45; to: 0.9; duration: 650; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.9; to: 0.45; duration: 650; easing.type: Easing.InOutSine }
+                }
             }
         }
 

@@ -7,10 +7,12 @@ import QtQuick.Window
 Rectangle {
     id: tb
     property var hostWindow: null
+    property bool sidebarCollapsed: false
 
     readonly property bool isMaximized: !!(hostWindow && hostWindow.visibility === Window.Maximized)
     readonly property real rightControlsWidth: rightControls.width
 
+    signal toggleSidebar()
     signal openQuickBar()
     signal openDocFonts()
     signal openSettings()
@@ -182,7 +184,7 @@ Rectangle {
                         spacing: Theme.dp(5)
                         Rectangle {
                             width: Theme.dp(6); height: Theme.dp(6); radius: Theme.dp(3)
-                            color: Backend.updatePhase === "ready" ? Theme.activeGreen : Theme.accent
+                            color: Backend.updatePhase === "ready" ? Theme.activeGreen : Theme.focusBlue
                         }
                         Text {
                             text: Backend.updatePhase === "installing" ? Theme.t("qt.update.pillInstalling", "正在更新…")
@@ -208,6 +210,13 @@ Rectangle {
                         : Theme.t("qt.update.pillTipInfo", "点击查看 v{version} 更新详情", { version: Backend.latestVersion })
                 }
 
+                ActionBtn {
+                    iconName: "panel-left"
+                    tip: tb.sidebarCollapsed
+                        ? Theme.t("qt.tb.showSidebar", "展开左侧栏 (Ctrl+\\)")
+                        : Theme.t("qt.tb.hideSidebar", "折叠左侧栏 (Ctrl+\\)")
+                    onClicked: tb.toggleSidebar()
+                }
                 ActionBtn {
                     iconName: "refresh-cw"
                     tip: Backend.scanning ? Theme.t("qt.tb.scanning", "正在扫描字体库...") : Theme.t("qt.tb.rescan", "重新扫描字体库 (F5)")

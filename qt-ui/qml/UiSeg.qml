@@ -37,7 +37,10 @@ Rectangle {
                 Layout.fillWidth: seg.fillWidth
                 implicitWidth: seg.fillWidth ? 0 : (optRow.implicitWidth + Theme.dp(16))
                 radius: Theme.dp(4)
-                color: isOn ? Theme.e3 : (oMa.containsMouse ? Theme.e2 : "transparent")
+                color: isOn ? Theme.surfaceRaised : (oMa.containsMouse ? Theme.e2 : "transparent")
+                border.width: isOn ? Theme.hairline() : 0
+                border.color: isOn ? Theme.borderHover : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
                 RowLayout {
                     id: optRow
                     anchors.centerIn: parent

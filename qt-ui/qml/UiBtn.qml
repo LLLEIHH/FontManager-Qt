@@ -15,6 +15,7 @@ Rectangle {
     property int iconSize: 13
     property int radiusDp: 6
     property bool accent: false
+    property bool primary: false
     property bool active: false
     property bool danger: false
     property bool ghost: false
@@ -25,21 +26,29 @@ Rectangle {
 
     readonly property bool isHot: bMa.containsMouse && enabledBtn
     readonly property color fgColor: customFg.a > 0 ? customFg
+        : primary ? "#ffffff"
         : danger ? Theme.expiryRed
-        : (active || accent || isHot) ? Theme.textPrimary : Theme.textSecondary
+        : active ? Theme.focusBlue
+        : (accent || isHot) ? Theme.textPrimary : Theme.textSecondary
 
     implicitHeight: Theme.dp(btnHeight)
     implicitWidth: Math.max(Theme.dp(btnHeight), bRow.implicitWidth + Theme.dp(hPad * 2))
     Layout.alignment: Qt.AlignVCenter
     radius: Theme.dp(radiusDp)
     color: dashed ? (isHot ? Theme.e1 : "transparent")
+        : primary ? (bMa.pressed ? (Theme.dark ? "#4385f5" : "#1d4ed8") : (isHot ? (Theme.dark ? "#6da6ff" : "#1d4ed8") : Theme.focusBlue))
         : danger ? (isHot ? Theme.redBg : (ghost ? "transparent" : Theme.e1))
-        : (active || accent) ? (isHot ? Theme.e3 : Theme.e2)
-        : ghost ? (isHot ? Theme.e2 : "transparent")
-        : (bMa.pressed ? Theme.e3 : (isHot ? Theme.e2 : Theme.e1))
-    border.width: (ghost || dashed) ? 0 : Theme.hairline()
-    border.color: danger ? Theme.expiryRed : (active || isHot ? Theme.borderHover : Theme.border)
+        : active ? (isHot ? Theme.focusBlueSoft : Theme.focusBlueSoft)
+        : accent ? (bMa.pressed ? Theme.e3 : (isHot ? Theme.e3 : Theme.surfaceRaised))
+        : ghost ? (bMa.pressed ? Theme.e3 : (isHot ? Theme.e2 : "transparent"))
+        : (bMa.pressed ? Theme.e3 : (isHot ? Theme.e2 : Theme.surfaceRaised))
+    border.width: (ghost || dashed || primary) ? 0 : Theme.hairline()
+    border.color: danger ? Theme.expiryRed
+        : active ? Theme.focusBlueBorder
+        : (isHot ? Theme.borderHover : Theme.border)
     opacity: enabledBtn ? 1.0 : 0.45
+    Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
+    Behavior on border.color { ColorAnimation { duration: Theme.animMs(90) } }
 
     Loader {
         anchors.fill: parent
@@ -87,7 +96,7 @@ Rectangle {
             color: btn.fgColor
             font.family: Theme.fontUi
             font.pixelSize: Theme.fs(btn.fontSize)
-            font.weight: (btn.accent || btn.active) ? Font.Medium : Font.Normal
+            font.weight: (btn.primary || btn.accent || btn.active) ? Font.Medium : Font.Normal
             Layout.alignment: Qt.AlignVCenter
         }
         LucideIcon {
