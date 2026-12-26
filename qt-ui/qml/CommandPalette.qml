@@ -70,46 +70,92 @@ Rectangle {
     MouseArea { anchors.fill: parent; onClicked: palette.closeRequested() }
 
     Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Theme.dp(84)
-        width: Math.min(parent.width - Theme.dp(40), Theme.dp(560)); height: Math.min(parent.height - Theme.dp(140), Theme.dp(460))
+        id: palCard
+        anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Theme.dp(76)
+        width: Math.min(parent.width - Theme.dp(40), Theme.dp(560)); height: Math.min(parent.height - Theme.dp(136), Theme.dp(460))
         radius: Theme.radiusLg; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
         MouseArea { anchors.fill: parent }
+
+        Rectangle {
+            visible: Theme.dark
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: palCard.radius; anchors.rightMargin: palCard.radius
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(6); anchors.bottomMargin: -Theme.dp(12)
+            anchors.leftMargin: Theme.dp(4); anchors.rightMargin: Theme.dp(4)
+            radius: palCard.radius; color: Theme.shadowSoft
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(5)
+            anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+            radius: palCard.radius; color: Theme.shadowDeep
+        }
 
         ColumnLayout {
             anchors.fill: parent; spacing: 0
 
             Item {
                 Layout.fillWidth: true; height: Theme.dp(46)
-                TextInput {
-                    id: cmdInput; anchors.fill: parent; anchors.leftMargin: Theme.dp(16); anchors.rightMargin: Theme.dp(16); verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); clip: true
-                    onTextChanged: { palette.query = text; palette.rebuildFiltered() }
-                    Keys.onEscapePressed: palette.closeRequested()
-                    Keys.onReturnPressed: palette.executeCurrent()
-                    Keys.onEnterPressed: palette.executeCurrent()
-                    Keys.onDownPressed: if (palette.filteredItems.length > 0) palette.currentIdx = (palette.currentIdx + 1) % palette.filteredItems.length
-                    Keys.onUpPressed: if (palette.filteredItems.length > 0) palette.currentIdx = (palette.currentIdx - 1 + palette.filteredItems.length) % palette.filteredItems.length
-                    Text { visible: !cmdInput.text; anchors.verticalCenter: parent.verticalCenter; text: Theme.t("qt.pal.placeholder", "输入命令或字族名... (↑↓ 选择 · Enter 执行 · Esc 关闭)"); color: Theme.textTertiary; font: cmdInput.font }
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); spacing: Theme.dp(10)
+                    LucideIcon { name: "search"; size: Theme.dp(15); color: Theme.focusBlue; Layout.alignment: Qt.AlignVCenter }
+                    TextInput {
+                        id: cmdInput; Layout.fillWidth: true; Layout.fillHeight: true; verticalAlignment: TextInput.AlignVCenter
+                        color: Theme.textPrimary; selectionColor: Theme.focusBlueSoft; selectedTextColor: Theme.textPrimary
+                        font.family: Theme.fontUi; font.pixelSize: Theme.fs(13.5); clip: true
+                        onTextChanged: { palette.query = text; palette.rebuildFiltered() }
+                        Keys.onEscapePressed: palette.closeRequested()
+                        Keys.onReturnPressed: palette.executeCurrent()
+                        Keys.onEnterPressed: palette.executeCurrent()
+                        Keys.onDownPressed: if (palette.filteredItems.length > 0) palette.currentIdx = (palette.currentIdx + 1) % palette.filteredItems.length
+                        Keys.onUpPressed: if (palette.filteredItems.length > 0) palette.currentIdx = (palette.currentIdx - 1 + palette.filteredItems.length) % palette.filteredItems.length
+                        Text { visible: !cmdInput.text; anchors.verticalCenter: parent.verticalCenter; text: Theme.t("qt.pal.placeholder", "输入命令或字族名... (↑↓ 选择 · Enter 执行 · Esc 关闭)"); color: Theme.textTertiary; font: cmdInput.font }
+                    }
+                    Rectangle {
+                        implicitHeight: Theme.dp(20); implicitWidth: escCapTxt.implicitWidth + Theme.dp(10); radius: Theme.radiusXs
+                        color: Theme.e2; border.width: Theme.hairline(); border.color: Theme.border; Layout.alignment: Qt.AlignVCenter
+                        Text { id: escCapTxt; anchors.centerIn: parent; text: "ESC"; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9) }
+                    }
                 }
                 Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.hairline(); color: Theme.border }
             }
 
             ListView {
-                id: cmdList; Layout.fillWidth: true; Layout.fillHeight: true; anchors.margins: Theme.dp(6); clip: true
+                id: cmdList; Layout.fillWidth: true; Layout.fillHeight: true; Layout.margins: Theme.dp(6); clip: true; spacing: Theme.dp(2)
                 model: palette.filteredItems; currentIndex: palette.currentIdx
                 ScrollBar.vertical: UiScrollBar {}
                 delegate: Rectangle {
                     id: cmdRow; required property int index; required property var modelData
-                    width: cmdList.width; height: Theme.dp(36)
-                    color: index === palette.currentIdx ? Theme.e3 : (rowMa.containsMouse ? Theme.e2 : "transparent")
+                    readonly property bool isCur: index === palette.currentIdx
+                    width: cmdList.width; height: Theme.dp(36); radius: Theme.radiusSm
+                    color: isCur ? Theme.focusBlueSoft : (rowMa.containsMouse ? Theme.e2 : "transparent")
+                    border.width: isCur ? Theme.hairline() : 0; border.color: Theme.focusBlueBorder
+                    Rectangle {
+                        visible: cmdRow.isCur
+                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2)
+                        width: Theme.dp(2.5); height: Theme.dp(16); radius: Theme.dp(1.25); color: Theme.focusBlue
+                    }
                     RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); spacing: Theme.dp(10)
+                        anchors.fill: parent; anchors.leftMargin: Theme.dp(12); anchors.rightMargin: Theme.dp(12); spacing: Theme.dp(10)
                         Rectangle {
-                            implicitHeight: Theme.dp(18); implicitWidth: catTxt.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4); color: Theme.e2
-                            Text { id: catTxt; anchors.centerIn: parent; text: cmdRow.modelData.category; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                            implicitHeight: Theme.dp(19); implicitWidth: catTxt.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs
+                            color: cmdRow.isCur ? Theme.focusBlueSoftHover : Theme.e2
+                            Text { id: catTxt; anchors.centerIn: parent; text: cmdRow.modelData.category; color: cmdRow.isCur ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9.5); font.weight: Font.Medium }
                         }
-                        Text { text: cmdRow.modelData.title; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); elide: Text.ElideRight; Layout.fillWidth: true }
-                        Text { visible: cmdRow.modelData.hint !== ""; text: cmdRow.modelData.hint; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
+                        Text { text: cmdRow.modelData.title; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: cmdRow.isCur ? Font.Medium : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Rectangle {
+                            visible: cmdRow.modelData.hint !== ""
+                            implicitHeight: Theme.dp(20); implicitWidth: hintCapTxt.implicitWidth + Theme.dp(10); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs
+                            color: Theme.e2; border.width: Theme.hairline(); border.color: Theme.borderSubtle
+                            Text { id: hintCapTxt; anchors.centerIn: parent; text: cmdRow.modelData.hint; color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9.5) }
+                        }
                     }
                     MouseArea {
                         id: rowMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

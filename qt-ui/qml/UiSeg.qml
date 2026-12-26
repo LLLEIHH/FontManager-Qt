@@ -15,17 +15,17 @@ Rectangle {
     opacity: enabledSeg ? 1.0 : 0.55
 
     implicitHeight: Theme.dp(segHeight)
-    implicitWidth: segRow.implicitWidth + Theme.dp(6)
+    implicitWidth: segRow.implicitWidth + Theme.dp(4)
     Layout.alignment: Qt.AlignVCenter
-    radius: Theme.dp(6)
-    color: Theme.e1
+    radius: Theme.radiusSm
+    color: Theme.dark ? Theme.e1 : Theme.surfaceSunken
     border.width: Theme.hairline()
     border.color: Theme.border
 
     RowLayout {
         id: segRow
         anchors.fill: parent
-        anchors.margins: Theme.dp(3)
+        anchors.margins: Theme.dp(2)
         spacing: Theme.dp(2)
         Repeater {
             model: seg.options
@@ -36,11 +36,25 @@ Rectangle {
                 Layout.fillHeight: true
                 Layout.fillWidth: seg.fillWidth
                 implicitWidth: seg.fillWidth ? 0 : (optRow.implicitWidth + Theme.dp(16))
-                radius: Theme.dp(4)
+                radius: Theme.radiusXs
                 color: isOn ? Theme.surfaceRaised : (oMa.containsMouse ? Theme.e2 : "transparent")
                 border.width: isOn ? Theme.hairline() : 0
                 border.color: isOn ? Theme.borderHover : "transparent"
-                Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
+                Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+
+                Rectangle {
+                    visible: opt.isOn && Theme.dark
+                    anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: opt.radius; anchors.rightMargin: opt.radius
+                    height: Theme.hairline(); color: Theme.edgeHighlight
+                }
+                Rectangle {
+                    visible: opt.isOn && !Theme.dark
+                    z: -1; anchors.fill: parent
+                    anchors.topMargin: Theme.dp(1); anchors.bottomMargin: -Theme.dp(1)
+                    radius: opt.radius; color: Theme.shadowSoft
+                }
                 RowLayout {
                     id: optRow
                     anchors.centerIn: parent

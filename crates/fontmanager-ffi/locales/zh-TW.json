@@ -1372,6 +1372,8 @@
   "qt.about.repoBtn": "FontManager-Qt 專案",
   "qt.about.upstreamBtn": "原始專案 (IIEOzo)",
   "qt.about.openDataDir": "開啟資料目錄",
+  "qt.about.groupWorkflow": "核心算繪與字型工作流",
+  "qt.about.groupSystem": "系統整合與資料管理",
   "qt.update.modeTitle": "更新方式",
   "qt.update.modeAuto": "背景自動靜默更新",
   "qt.update.modeManual": "下載安裝檔手動更新",

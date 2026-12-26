@@ -396,10 +396,11 @@ Rectangle {
             anchors.centerIn: parent
             spacing: Theme.dp(6)
             Rectangle {
-                implicitWidth: Theme.dp(14); implicitHeight: Theme.dp(14); radius: Theme.dp(3)
-                color: chk.checked ? Theme.accent : Theme.e1
-                border.width: Theme.hairline(); border.color: chk.checked ? Theme.accent : Theme.borderHover
-                LucideIcon { visible: chk.checked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.2; color: Theme.canvas }
+                implicitWidth: Theme.dp(14); implicitHeight: Theme.dp(14); radius: Theme.radiusXs
+                color: chk.checked ? Theme.focusBlue : Theme.e1
+                border.width: Theme.hairline(); border.color: chk.checked ? Theme.focusBlue : Theme.borderHover
+                Behavior on color { ColorAnimation { duration: Theme.motionFast } }
+                LucideIcon { visible: chk.checked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.3; color: Theme.onPrimary }
             }
             Text { text: chk.label; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
         }
@@ -426,6 +427,28 @@ Rectangle {
         color: Theme.panelBg
         border.width: Theme.hairline()
         border.color: Theme.borderHover
+
+        Rectangle {
+            visible: Theme.dark
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: modalCard.radius; anchors.rightMargin: modalCard.radius
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(6); anchors.bottomMargin: -Theme.dp(12)
+            anchors.leftMargin: Theme.dp(4); anchors.rightMargin: Theme.dp(4)
+            radius: modalCard.radius; color: Theme.shadowSoft
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+            anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+            radius: modalCard.radius; color: Theme.shadowDeep
+        }
 
         MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
 
@@ -1044,8 +1067,7 @@ Rectangle {
                             })
                             : Theme.t("qt.doc.applyReplaceEmpty", "请选择替换字体"))
                     btnHeight: 32; hPad: 14; fontSize: 12
-                    accent: docOverlay.mappedCount > 0
-                    customFg: docOverlay.mappedCount > 0 ? Theme.blueAccent : "transparent"
+                    primary: docOverlay.mappedCount > 0
                     enabledBtn: docOverlay.reportOk && docOverlay.mappedCount > 0 && !Backend.docFontsReplacing && !Backend.docFontsScanning
                     onClicked: docOverlay.executeReplace()
                 }
@@ -1057,7 +1079,7 @@ Rectangle {
             visible: docOverlay.pickerOpen
             anchors.fill: parent
             radius: Theme.radiusLg
-            color: Theme.dark ? "#b808080a" : "#99e6e9ef"
+            color: Theme.scrim
             z: 20
 
             MouseArea {
@@ -1067,6 +1089,7 @@ Rectangle {
             }
 
             Rectangle {
+                id: pickerCard
                 anchors.centerIn: parent
                 width: Math.min(parent.width - Theme.dp(32), Theme.dp(880))
                 height: Math.min(parent.height - Theme.dp(36), Theme.dp(620))
@@ -1075,6 +1098,14 @@ Rectangle {
                 border.width: Theme.hairline()
                 border.color: Theme.borderHover
                 clip: true
+
+                Rectangle {
+                    visible: Theme.dark; z: 5
+                    anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: pickerCard.radius; anchors.rightMargin: pickerCard.radius
+                    height: Theme.hairline(); color: Theme.edgeHighlightStrong
+                }
 
                 MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
 
@@ -1154,17 +1185,20 @@ Rectangle {
                                             required property var modelData
                                             readonly property bool isSel: docOverlay.pickerScope === modelData.sc
                                             Layout.fillWidth: true; implicitHeight: Theme.dp(27); radius: Theme.radiusSm
-                                            color: isSel ? Theme.e3 : (qsMa.containsMouse ? Theme.e2 : "transparent")
+                                            color: isSel ? Theme.focusBlueSoft : (qsMa.containsMouse ? Theme.e2 : "transparent")
+                                            border.width: isSel ? Theme.hairline() : 0; border.color: Theme.focusBlueBorder
+                                            Behavior on color { ColorAnimation { duration: Theme.motionFast } }
+                                            Rectangle { visible: qScopeRow.isSel; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2); width: Theme.dp(2.5); height: Theme.dp(13); radius: Theme.dp(1.25); color: Theme.focusBlue }
                                             RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: Theme.dp(8); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(7)
-                                                LucideIcon { name: qScopeRow.modelData.ico; size: Theme.dp(12); color: qScopeRow.isSel ? Theme.textPrimary : Theme.textTertiary }
+                                                anchors.fill: parent; anchors.leftMargin: Theme.dp(9); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(7)
+                                                LucideIcon { name: qScopeRow.modelData.ico; size: Theme.dp(12); color: qScopeRow.isSel ? Theme.focusBlue : Theme.textTertiary }
                                                 Text {
                                                     text: qScopeRow.modelData.lbl
                                                     color: qScopeRow.isSel ? Theme.textPrimary : Theme.textSecondary
                                                     font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: qScopeRow.isSel ? Font.DemiBold : Font.Normal
                                                     elide: Text.ElideRight; Layout.fillWidth: true
                                                 }
-                                                Text { text: String(qScopeRow.modelData.cnt); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+                                                Text { text: String(qScopeRow.modelData.cnt); color: qScopeRow.isSel ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
                                             }
                                             MouseArea {
                                                 id: qsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -1202,17 +1236,20 @@ Rectangle {
                                             readonly property bool isSel: docOverlay.pickerScope === scKey
                                             visible: matches
                                             Layout.fillWidth: true; implicitHeight: matches ? Theme.dp(26) : 0; radius: Theme.radiusSm
-                                            color: isSel ? Theme.e3 : (pcMa.containsMouse ? Theme.e2 : "transparent")
+                                            color: isSel ? Theme.focusBlueSoft : (pcMa.containsMouse ? Theme.e2 : "transparent")
+                                            border.width: isSel ? Theme.hairline() : 0; border.color: Theme.focusBlueBorder
+                                            Behavior on color { ColorAnimation { duration: Theme.motionFast } }
+                                            Rectangle { visible: pColRow.isSel; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2); width: Theme.dp(2.5); height: Theme.dp(12); radius: Theme.dp(1.25); color: Theme.focusBlue }
                                             RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: Theme.dp(8); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(6)
-                                                LucideIcon { name: "folder-open"; size: Theme.dp(12); color: pColRow.isSel ? Theme.textPrimary : Theme.textTertiary }
+                                                anchors.fill: parent; anchors.leftMargin: Theme.dp(9); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(6)
+                                                LucideIcon { name: "folder-open"; size: Theme.dp(12); color: pColRow.isSel ? Theme.focusBlue : Theme.textTertiary }
                                                 Text {
                                                     text: pColRow.modelData.name
                                                     color: pColRow.isSel ? Theme.textPrimary : Theme.textSecondary
                                                     font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: pColRow.isSel ? Font.DemiBold : Font.Normal
                                                     elide: Text.ElideRight; Layout.fillWidth: true
                                                 }
-                                                Text { text: String(pColRow.modelData.count); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+                                                Text { text: String(pColRow.modelData.count); color: pColRow.isSel ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
                                             }
                                             MouseArea {
                                                 id: pcMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -1250,9 +1287,12 @@ Rectangle {
                                             readonly property bool isSel: docOverlay.pickerScope === scKey
                                             visible: matches
                                             Layout.fillWidth: true; implicitHeight: matches ? Theme.dp(25) : 0; radius: Theme.radiusSm
-                                            color: isSel ? Theme.e3 : (ptMa.containsMouse ? Theme.e2 : "transparent")
+                                            color: isSel ? Theme.focusBlueSoft : (ptMa.containsMouse ? Theme.e2 : "transparent")
+                                            border.width: isSel ? Theme.hairline() : 0; border.color: Theme.focusBlueBorder
+                                            Behavior on color { ColorAnimation { duration: Theme.motionFast } }
+                                            Rectangle { visible: pTagRow.isSel; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2); width: Theme.dp(2.5); height: Theme.dp(12); radius: Theme.dp(1.25); color: Theme.focusBlue }
                                             RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: Theme.dp(8); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(7)
+                                                anchors.fill: parent; anchors.leftMargin: Theme.dp(9); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(7)
                                                 Rectangle {
                                                     implicitWidth: Theme.dp(7); implicitHeight: Theme.dp(7); radius: implicitWidth / 2
                                                     color: pTagRow.modelData.color ? Theme.tagColorHex(pTagRow.modelData.color) : Theme.textTertiary
@@ -1263,7 +1303,7 @@ Rectangle {
                                                     font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: pTagRow.isSel ? Font.DemiBold : Font.Normal
                                                     elide: Text.ElideRight; Layout.fillWidth: true
                                                 }
-                                                Text { text: String(pTagRow.modelData.count); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+                                                Text { text: String(pTagRow.modelData.count); color: pTagRow.isSel ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
                                             }
                                             MouseArea {
                                                 id: ptMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -1289,28 +1329,29 @@ Rectangle {
                                 Layout.fillWidth: true
                                 implicitHeight: Theme.dp(34)
                                 radius: Theme.radiusSm
-                                color: Theme.e1
+                                color: pickerSearchIn.activeFocus ? Theme.surfaceRaised : Theme.e1
                                 border.width: Theme.hairline()
-                                border.color: pickerSearchIn.activeFocus ? Theme.accent : Theme.border
+                                border.color: pickerSearchIn.activeFocus ? Theme.focusBlue : Theme.border
+                                Behavior on border.color { ColorAnimation { duration: Theme.motionFast } }
 
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(6)
-                                    LucideIcon { name: "search"; size: Theme.dp(14); color: Theme.textTertiary }
+                                    LucideIcon { name: "search"; size: Theme.dp(14); color: pickerSearchIn.activeFocus ? Theme.focusBlue : Theme.textTertiary }
                                     Rectangle {
                                         visible: docOverlay.pickerScope.length > 0
                                         implicitHeight: Theme.dp(22); implicitWidth: scBadgeRow.implicitWidth + Theme.dp(10)
-                                        radius: Theme.dp(4); color: Theme.blueBg; border.width: Theme.hairline(); border.color: Theme.blueAccent
+                                        radius: Theme.radiusXs; color: Theme.focusBlueSoft; border.width: Theme.hairline(); border.color: Theme.focusBlueBorder
                                         RowLayout {
                                             id: scBadgeRow; anchors.centerIn: parent; spacing: Theme.dp(4)
-                                            Text { text: docOverlay.pickerScopeLabel(); color: Theme.blueAccent; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.Medium }
-                                            LucideIcon { name: "x"; size: Theme.dp(10); color: Theme.blueAccent }
+                                            Text { text: docOverlay.pickerScopeLabel(); color: Theme.focusBlue; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.Medium }
+                                            LucideIcon { name: "x"; size: Theme.dp(10); color: Theme.focusBlue }
                                         }
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: docOverlay.setPickerScope("") }
                                     }
                                     TextInput {
                                         id: pickerSearchIn
                                         Layout.fillWidth: true; Layout.fillHeight: true; verticalAlignment: TextInput.AlignVCenter
-                                        color: Theme.textPrimary; selectionColor: Theme.accentSoft
+                                        color: Theme.textPrimary; selectionColor: Theme.focusBlueSoft; selectedTextColor: Theme.textPrimary
                                         font.family: Theme.fontUi; font.pixelSize: Theme.fs(12)
                                         text: docOverlay.pickerQuery; clip: true
                                         onTextChanged: docOverlay.refreshPickerResults(text)

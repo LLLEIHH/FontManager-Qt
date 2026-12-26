@@ -99,7 +99,7 @@ Rectangle {
         property bool expanded: true
         property bool topGap: true
         signal toggle()
-        Layout.fillWidth: true; Layout.leftMargin: Theme.dp(6); Layout.rightMargin: Theme.dp(2); Layout.topMargin: Theme.dp(topGap ? 10 : 2); spacing: Theme.dp(4)
+        Layout.fillWidth: true; Layout.leftMargin: Theme.dp(6); Layout.rightMargin: Theme.dp(2); Layout.topMargin: Theme.dp(topGap ? 14 : 4); Layout.bottomMargin: Theme.dp(2); spacing: Theme.dp(4)
         LucideIcon { name: sh.expanded ? "chevron-down" : "chevron-right"; size: Theme.dp(11); color: Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
         Text {
             text: sh.title; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold
@@ -160,7 +160,7 @@ Rectangle {
              : (active ? Theme.focusBlueSoft : (hoverArea.containsMouse ? Theme.e2 : "transparent"))
         border.width: dropHot ? Math.max(Theme.hairline() * 1.6, 1.2) : (active ? Theme.hairline() : 0)
         border.color: dropHot ? (dangerDrop ? Theme.expiryRed : Theme.focusBlue) : Theme.focusBlueBorder
-        Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
         Rectangle { visible: ni.active && !ni.dropHot; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2); width: Theme.dp(2.5); height: Theme.dp(14); radius: Theme.dp(1.5); color: Theme.focusBlue }
         RowLayout {
             anchors.fill: parent; anchors.leftMargin: Theme.dp(ni.compact ? 14 : 10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(8)
@@ -178,7 +178,7 @@ Rectangle {
                 font.weight: (ni.active || ni.dropHot) ? Font.DemiBold : Font.Normal
                 elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter
             }
-            Text { visible: ni.badgeCount >= 0; text: ni.badgeCount.toString(); color: ni.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+            Text { visible: ni.badgeCount >= 0; text: ni.badgeCount.toString(); color: ni.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
         }
         MouseArea { id: hoverArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Backend.navMode = ni.modeValue }
     }
@@ -221,7 +221,7 @@ Rectangle {
                             Text {
                                 visible: !root.showMoreBrowse
                                 text: String(Backend.systemFamilies + Backend.variableFamilies)
-                                color: Theme.textDisabled; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9)
+                                color: Theme.textDisabled; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9)
                             }
                         }
                         MouseArea {
@@ -268,7 +268,8 @@ Rectangle {
                             color: dropHot ? Theme.focusBlueSoft : (active ? Theme.focusBlueSoft : (colMa.containsMouse ? Theme.e2 : "transparent"))
                             border.width: dropHot ? Math.max(Theme.hairline() * 1.6, 1.2) : (active ? Theme.hairline() : 0)
                             border.color: dropHot ? Theme.focusBlue : Theme.focusBlueBorder
-                            Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+                            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                            Rectangle { visible: colRow.active && !colRow.dropHot; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2); width: Theme.dp(2.5); height: Theme.dp(13); radius: Theme.dp(1.5); color: Theme.focusBlue }
                             MouseArea {
                                 id: colMa; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
                                 onClicked: function(m) {
@@ -281,7 +282,7 @@ Rectangle {
                                 LucideIcon { name: "folder-open"; size: Theme.dp(13); color: (colRow.active || colRow.dropHot) ? Theme.focusBlue : Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
                                 Text { text: colRow.colName; color: colRow.dropHot ? Theme.focusBlue : (colRow.active ? Theme.textPrimary : Theme.textSecondary); font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: (colRow.active || colRow.dropHot) ? Font.DemiBold : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
                                 LucideIcon { visible: colRow.dropHot; name: "plus"; size: Theme.dp(11); color: Theme.focusBlue; Layout.alignment: Qt.AlignVCenter }
-                                Text { visible: !colRow.dropHot; text: modelData.count.toString(); color: colRow.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                                Text { visible: !colRow.dropHot; text: modelData.count.toString(); color: colRow.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
                             }
                         }
                     }
@@ -316,7 +317,8 @@ Rectangle {
                             color: dropHot ? Theme.focusBlueSoft : (active ? Theme.focusBlueSoft : (tagMa.containsMouse ? Theme.e2 : "transparent"))
                             border.width: dropHot ? Math.max(Theme.hairline() * 1.6, 1.2) : (active ? Theme.hairline() : 0)
                             border.color: dropHot ? Theme.focusBlue : Theme.focusBlueBorder
-                            Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+                            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                            Rectangle { visible: tagRow.active && !tagRow.dropHot; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2); width: Theme.dp(2.5); height: Theme.dp(13); radius: Theme.dp(1.5); color: Theme.focusBlue }
                             MouseArea {
                                 id: tagMa; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
                                 onClicked: function(m) {
@@ -330,7 +332,7 @@ Rectangle {
                                 Text { text: tagRow.tagName; color: tagRow.dropHot ? Theme.focusBlue : (tagRow.active ? Theme.textPrimary : Theme.textSecondary); font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: (tagRow.active || tagRow.dropHot) ? Font.DemiBold : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
                                 Text { visible: !!modelData.group && !tagRow.dropHot; text: modelData.group || ""; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); Layout.alignment: Qt.AlignVCenter }
                                 LucideIcon { visible: tagRow.dropHot; name: "plus"; size: Theme.dp(11); color: Theme.focusBlue; Layout.alignment: Qt.AlignVCenter }
-                                Text { visible: !tagRow.dropHot; text: modelData.count.toString(); color: tagRow.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                                Text { visible: !tagRow.dropHot; text: modelData.count.toString(); color: tagRow.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
                             }
                         }
                     }
@@ -366,6 +368,8 @@ Rectangle {
                             Layout.fillWidth: true; implicitHeight: Theme.dp(28); radius: Theme.radiusSm
                             color: active ? Theme.focusBlueSoft : (snapMa.containsMouse ? Theme.e2 : "transparent")
                             border.width: active ? Theme.hairline() : 0; border.color: Theme.focusBlueBorder
+                            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                            Rectangle { visible: snapRow.active; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2); width: Theme.dp(2.5); height: Theme.dp(13); radius: Theme.dp(1.5); color: Theme.focusBlue }
                             MouseArea {
                                 id: snapMa; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
                                 onClicked: function(m) {
@@ -376,9 +380,9 @@ Rectangle {
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(6)
                                 LucideIcon { name: "camera"; size: Theme.dp(13); color: snapRow.active ? Theme.focusBlue : Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
-                                Text { text: (index + 1).toString(); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); Layout.alignment: Qt.AlignVCenter }
-                                Text { text: modelData.name; color: snapRow.active ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
-                                Text { text: modelData.count.toString(); color: snapRow.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                                Text { text: (index + 1).toString(); color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9); Layout.alignment: Qt.AlignVCenter }
+                                Text { text: modelData.name; color: snapRow.active ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: snapRow.active ? Font.DemiBold : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
+                                Text { text: modelData.count.toString(); color: snapRow.active ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
                             }
                         }
                     }
@@ -391,22 +395,22 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true; Layout.margins: Theme.dp(8); spacing: Theme.dp(3)
 
-            // Prominent labeled tool entries for core design workflows
+            // Calm utility rows for core design workflows (never compete with active nav highlight)
             Rectangle {
-                Layout.fillWidth: true; implicitHeight: Theme.dp(30); radius: Theme.radiusSm
-                color: docToolMa.containsMouse ? Theme.e2 : Theme.surfaceRaised
-                border.width: Theme.hairline()
-                border.color: Backend.psRunning ? Theme.activeGreen : (docToolMa.containsMouse ? Theme.borderHover : Theme.border)
-                Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+                Layout.fillWidth: true; implicitHeight: Theme.dp(29); radius: Theme.radiusSm
+                color: docToolMa.containsMouse ? Theme.e2 : (Backend.psRunning ? Theme.e1 : "transparent")
+                border.width: Backend.psRunning ? Theme.hairline() : 0
+                border.color: Backend.psRunning ? Theme.greenBorder : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
                 RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: Theme.dp(9); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(7)
-                    LucideIcon { name: "file-search"; size: Theme.dp(14); color: Backend.psRunning ? Theme.activeGreen : Theme.textSecondary }
-                    Text { text: Theme.t("qt.side.docFontsLabel", "文档字体检测"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
+                    anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(8)
+                    LucideIcon { name: "file-search"; size: Theme.dp(14); color: Backend.psRunning ? Theme.activeGreen : Theme.textTertiary }
+                    Text { text: Theme.t("qt.side.docFontsLabel", "文档字体检测"); color: (Backend.psRunning || docToolMa.containsMouse) ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11.5); font.weight: Backend.psRunning ? Font.Medium : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true }
                     Rectangle {
                         visible: Backend.psRunning
-                        implicitHeight: Theme.dp(16); implicitWidth: psTagTxt.implicitWidth + Theme.dp(8); radius: Theme.dp(4)
+                        implicitHeight: Theme.dp(16); implicitWidth: psTagTxt.implicitWidth + Theme.dp(8); radius: Theme.radiusXs
                         color: Theme.greenBg
-                        Text { id: psTagTxt; anchors.centerIn: parent; text: "PS"; color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Bold }
+                        Text { id: psTagTxt; anchors.centerIn: parent; text: "PS"; color: Theme.activeGreen; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9); font.weight: Font.Bold }
                     }
                 }
                 MouseArea { id: docToolMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openDocFonts() }
@@ -416,11 +420,12 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true; implicitHeight: Theme.dp(28); radius: Theme.radiusSm
                 color: dupToolMa.containsMouse ? Theme.e2 : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
                 RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: Theme.dp(9); anchors.rightMargin: Theme.dp(9); spacing: Theme.dp(7)
+                    anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(8)
                     LucideIcon { name: "layers"; size: Theme.dp(13); color: Theme.textTertiary }
-                    Text { text: Theme.t("qt.side.dupLabel", "重复字体清理"); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideRight; Layout.fillWidth: true }
-                    Text { visible: Backend.duplicateGroupCount > 0; text: Backend.duplicateGroupCount.toString(); color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
+                    Text { text: Theme.t("qt.side.dupLabel", "重复字体清理"); color: dupToolMa.containsMouse ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11.5); elide: Text.ElideRight; Layout.fillWidth: true }
+                    Text { visible: Backend.duplicateGroupCount > 0; text: Backend.duplicateGroupCount.toString(); color: Theme.starAmber; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
                 }
                 MouseArea { id: dupToolMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openDuplicates() }
                 ToolTip.visible: dupToolMa.containsMouse; ToolTip.delay: 420; ToolTip.text: Theme.t("qt.side.dupTip", "重复字体检测与清理 (Ctrl+Shift+D)")

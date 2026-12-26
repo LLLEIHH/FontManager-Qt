@@ -31,7 +31,7 @@ Rectangle {
 
         Rectangle {
             visible: bar.renaming; width: Theme.dp(160); height: Theme.dp(26)
-            radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.accent
+            radius: Theme.radiusSm; color: Theme.surfaceRaised; border.width: Theme.hairline(); border.color: Theme.focusBlue
             TextInput {
                 id: renameField; anchors.fill: parent; anchors.leftMargin: Theme.dp(6); anchors.rightMargin: Theme.dp(6); verticalAlignment: TextInput.AlignVCenter
                 color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
@@ -51,13 +51,13 @@ Rectangle {
             height: Theme.dp(26); width: cntPill.width
             Rectangle {
                 id: cntPill; anchors.verticalCenter: parent.verticalCenter
-                height: Theme.dp(18); width: cntTxt.implicitWidth + Theme.dp(10); radius: Theme.dp(4); color: Theme.e2
-                Text { id: cntTxt; anchors.centerIn: parent; text: Theme.t("qt.bar.families", "{count} 字族", { count: Backend.filteredFamilies }); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+                height: Theme.dp(19); width: cntTxt.implicitWidth + Theme.dp(10); radius: Theme.radiusXs; color: Theme.e2
+                Text { id: cntTxt; anchors.centerIn: parent; text: Theme.t("qt.bar.families", "{count} 字族", { count: Backend.filteredFamilies }); color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10) }
             }
         }
 
         UiBtn {
-            label: bar.isSnapshot ? Theme.t("snap.applySwitch", "切换到此快照") : Theme.t("coll.applySwitch", "切换到此分组"); btnHeight: 26; hPad: 7; enabledBtn: !Backend.busy
+            label: bar.isSnapshot ? Theme.t("snap.applySwitch", "切换到此快照") : Theme.t("coll.applySwitch", "切换到此分组"); btnHeight: 26; hPad: 9; primary: true; enabledBtn: !Backend.busy
             onClicked: bar.isSnapshot ? Backend.applySnapshot(bar.targetName, false) : Backend.applyCollection(bar.targetName, false)
         }
         UiBtn {

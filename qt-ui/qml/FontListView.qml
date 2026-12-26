@@ -39,8 +39,16 @@ Item {
             property bool checked: { var _c = Backend.selectionCount; return Backend.isSelected(model.familyName) }
             color: isDetail ? Theme.cardSelected : (checked ? Theme.focusBlueSoft : (rowHoverHandler.hovered ? Theme.cardHover : Theme.cardBg))
             border.width: Theme.hairline(); border.color: isDetail ? Theme.focusBlueBorder : (checked ? Theme.focusBlueBorder : (rowHoverHandler.hovered ? Theme.borderHover : Theme.border))
-            Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
-            Behavior on border.color { ColorAnimation { duration: Theme.animMs(90) } }
+            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+
+            Rectangle {
+                visible: Theme.dark && (rowHoverHandler.hovered || row.isDetail)
+                anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: row.radius; anchors.rightMargin: row.radius
+                height: Theme.hairline(); color: row.isDetail ? Theme.edgeHighlightStrong : Theme.edgeHighlight
+            }
 
             Rectangle {
                 visible: row.isDetail
@@ -100,28 +108,35 @@ Item {
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(10)
                 Rectangle {
-                    implicitWidth: Theme.dp(15); implicitHeight: Theme.dp(15); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                    implicitWidth: Theme.dp(15); implicitHeight: Theme.dp(15); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs
                     color: row.checked ? Theme.focusBlue : "transparent"; border.width: Theme.hairline(); border.color: row.checked ? Theme.focusBlue : Theme.borderHover
                     opacity: (row.checked || rowHoverHandler.hovered || Backend.selectionCount > 0) ? 1.0 : 0.0
-                    Behavior on opacity { NumberAnimation { duration: Theme.animMs(85) } }
-                    LucideIcon { visible: row.checked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.4; color: "#ffffff" }
+                    Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                    LucideIcon { visible: row.checked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.4; color: Theme.onPrimary }
                     MouseArea { anchors.fill: parent; anchors.margins: -Theme.dp(4); cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleSelect(model.familyName) } }
                 }
                 Rectangle {
                     implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2
-                    color: model.anyActive ? (model.sessionActive ? Theme.blueAccent : Theme.activeGreen) : Theme.textDisabled
+                    color: model.anyActive ? (model.sessionActive ? Theme.focusBlue : Theme.activeGreen) : Theme.textDisabled
                 }
                 ColumnLayout {
-                    Layout.preferredWidth: Theme.dp(200); spacing: 0
+                    Layout.preferredWidth: Theme.dp(200); spacing: Theme.dp(1)
                     Text { text: model.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Text {
-                        text: (model.presetCount > 0 && model.faceCount <= 2
-                                ? Theme.tp("card.presetsCount", model.presetCount, "{count} 个预设字重")
-                                : Theme.tp("card.stylesCount", model.faceCount, "{count} 种样式"))
-                            + " · " + model.format.toUpperCase()
-                            + (model.isVariable ? " · VAR" : "")
-                            + (model.hasConflict ? (" · ⚠ " + Theme.t("detail.conflictTitle", "名称冲突")) : "")
-                        color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.fillWidth: true
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: Theme.dp(4)
+                        Text {
+                            text: (model.presetCount > 0 && model.faceCount <= 2
+                                    ? Theme.tp("card.presetsCount", model.presetCount, "{count} 个预设字重")
+                                    : Theme.tp("card.stylesCount", model.faceCount, "{count} 种样式"))
+                                + " · " + model.format.toUpperCase()
+                                + (model.isVariable ? " · VAR" : "")
+                            color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9.5); elide: Text.ElideRight; Layout.fillWidth: !model.hasConflict
+                        }
+                        LucideIcon { visible: model.hasConflict; name: "alert-triangle"; size: Theme.dp(11); color: Theme.starAmber; Layout.alignment: Qt.AlignVCenter }
+                        Text {
+                            visible: model.hasConflict; text: Theme.t("detail.conflictTitle", "名称冲突")
+                            color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9.5); elide: Text.ElideRight; Layout.fillWidth: true
+                        }
                     }
                 }
                 FontPreview {
@@ -160,47 +175,35 @@ Item {
                     visible: model.source === "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); Layout.alignment: Qt.AlignVCenter
                     LucideIcon { anchors.centerIn: parent; name: "lock"; size: Theme.dp(13); color: Theme.textTertiary }
                 }
-                Rectangle {
-                    visible: model.source !== "system"; implicitWidth: Theme.dp(32); implicitHeight: Theme.dp(17); Layout.alignment: Qt.AlignVCenter; radius: implicitHeight / 2
-                    color: model.anyActive ? (model.sessionActive ? Theme.blueAccent : Theme.activeGreen) : (Theme.dark ? "#28ffffff" : "#220f172a")
-                    border.width: Theme.hairline(); border.color: model.anyActive ? color : Theme.border
-                    Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
-                    Rectangle {
-                        width: parent.height - Theme.dp(4); height: width; radius: width / 2; anchors.verticalCenter: parent.verticalCenter
-                        x: model.anyActive ? (parent.width - width - Theme.dp(2)) : Theme.dp(2); color: "#ffffff"
-                        border.width: Theme.hairline(); border.color: Theme.dark ? "transparent" : "#180f172a"
-                        Behavior on x { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
+                UiToggle {
+                    visible: model.source !== "system"
+                    pillW: 32; pillH: 17
+                    checked: model.anyActive
+                    onColor: model.sessionActive ? Theme.focusBlue : Theme.activeGreen
+                    onToggled: function(next) {
+                        Backend.toggleFamilyActive(model.familyName, next)
+                        Backend.playSound(next ? "toggle-on" : "toggle-off")
                     }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleFamilyActive(model.familyName, !model.anyActive) } }
                 }
             }
         }
     }
 
-    Rectangle {
+    UiEmptyState {
         visible: Backend.familyModel.count === 0
-        anchors.centerIn: parent
-        width: Math.min(parent.width - Theme.dp(40), Theme.dp(360))
-        height: listEmptyCol.implicitHeight + Theme.dp(40)
-        radius: Theme.radiusLg; color: Theme.cardBg; border.width: Theme.hairline(); border.color: Theme.border
-        Column {
-            id: listEmptyCol; anchors.centerIn: parent; width: parent.width - Theme.dp(40); spacing: Theme.dp(10)
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter; width: Theme.dp(42); height: Theme.dp(42); radius: Theme.dp(10)
-                color: Backend.scanning ? Theme.focusBlueSoft : Theme.e1; border.width: Theme.hairline(); border.color: Backend.scanning ? Theme.focusBlueBorder : Theme.border
-                LucideIcon { anchors.centerIn: parent; name: Backend.scanning ? "refresh-cw" : "search"; size: Theme.dp(18); color: Backend.scanning ? Theme.focusBlue : Theme.textSecondary }
-            }
-            Text {
-                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                text: Backend.scanning ? Theme.t("scan.finding", "正在查找你的字体…") : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
-                color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
-            }
-            UiBtn {
-                visible: !Backend.scanning && (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all")
-                anchors.horizontalCenter: parent.horizontalCenter; iconName: "rotate-ccw"
-                label: Theme.t("empty.action.clearFilters", "清除筛选"); btnHeight: 30; hPad: 14; primary: true
-                onClicked: Backend.resetAllFilters()
-            }
-        }
+        anchors.fill: parent
+        tone: Backend.scanning ? "cobalt" : "neutral"
+        spinning: Backend.scanning
+        iconName: Backend.scanning ? "refresh-cw" : (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 ? "search" : "library")
+        title: Backend.scanning ? Theme.t("scan.finding", "正在查找你的字体…") : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
+        subtitle: Backend.scanning
+            ? Theme.t("qt.empty.scanningSub", "正在索引系统与本地字体目录，请稍候…")
+            : ((Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all")
+                ? Theme.t("qt.empty.filteredSub", "尝试调整关键词或清除部分筛选条件以查看更多字族。")
+                : Theme.t("qt.empty.librarySub", "可以将字体文件或文件夹直接拖拽到此窗口导入。"))
+        actionLabel: (!Backend.scanning && (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all"))
+            ? Theme.t("empty.action.clearFilters", "清除筛选") : ""
+        actionIcon: "rotate-ccw"
+        onActionTriggered: Backend.resetAllFilters()
     }
 }

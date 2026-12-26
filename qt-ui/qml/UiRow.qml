@@ -15,9 +15,9 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: Math.max(Theme.dp(42), inner.implicitHeight + Theme.dp(16))
-    radius: Theme.dp(6)
-    color: flashed ? (Theme.dark ? "#223b82f6" : "#1a2563eb") : "transparent"
-    Behavior on color { ColorAnimation { duration: Theme.animMs(260) } }
+    radius: Theme.radiusSm
+    color: flashed ? Theme.focusBlueSoft : "transparent"
+    Behavior on color { ColorAnimation { duration: Theme.motionMedium; easing.type: Easing.OutCubic } }
 
     Rectangle {
         visible: row.showDivider
@@ -63,7 +63,7 @@ Rectangle {
                             text: row.hint; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
                             wrapMode: Text.Wrap; width: Math.min(implicitWidth, Theme.dp(280)); lineHeight: 1.45
                         }
-                        background: Rectangle { radius: Theme.dp(6); color: Theme.dark ? "#202026" : "#ffffff"; border.width: Theme.hairline(); border.color: Theme.borderHover }
+                        background: Rectangle { radius: Theme.radiusSm; color: Theme.surfaceRaised; border.width: Theme.hairline(); border.color: Theme.borderHover }
                     }
                 }
             }

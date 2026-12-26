@@ -110,6 +110,21 @@ Item {
         border.color: Theme.borderHover
         z: 1
 
+        Rectangle {
+            visible: Theme.dark
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: mainCard.radius; anchors.rightMargin: mainCard.radius
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+            anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+            radius: mainCard.radius; color: Theme.shadowDeep
+        }
+
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
@@ -190,13 +205,12 @@ Item {
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
-                            Text {
+                            LucideIcon {
                                 visible: !menuRow.hasSubmenu && !!(menuRow.modelData && menuRow.modelData.checked)
-                                text: "✓"
+                                name: "check"
+                                size: Theme.dp(12)
+                                strokeWidth: 2.2
                                 color: Theme.activeGreen
-                                font.family: Theme.fontUi
-                                font.pixelSize: Theme.fs(11)
-                                font.weight: Font.Bold
                             }
                             LucideIcon {
                                 visible: menuRow.hasSubmenu
@@ -249,6 +263,21 @@ Item {
         border.color: Theme.borderHover
         z: 2
 
+        Rectangle {
+            visible: Theme.dark
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: subCard.radius; anchors.rightMargin: subCard.radius
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+            anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+            radius: subCard.radius; color: Theme.shadowDeep
+        }
+
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
@@ -265,9 +294,7 @@ Item {
             contentHeight: subCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {
-                policy: subFlick.contentHeight > subFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-            }
+            ScrollBar.vertical: UiScrollBar {}
 
             Column {
                 id: subCol
@@ -315,9 +342,9 @@ Item {
                             visible: subRow.kind === "inlinePrompt"
                             anchors.fill: parent
                             radius: Theme.dp(4)
-                            color: subRow.editing ? Theme.e1 : (promptMa.containsMouse ? Theme.e2 : "transparent")
+                            color: subRow.editing ? Theme.surfaceRaised : (promptMa.containsMouse ? Theme.e2 : "transparent")
                             border.width: subRow.editing ? Theme.hairline() : 0
-                            border.color: subRow.editing ? Theme.accent : "transparent"
+                            border.color: subRow.editing ? Theme.focusBlue : "transparent"
 
                             RowLayout {
                                 visible: !subRow.editing
@@ -328,7 +355,7 @@ Item {
                                 LucideIcon {
                                     name: "plus"
                                     size: Theme.dp(12)
-                                    color: Theme.accent
+                                    color: Theme.focusBlue
                                 }
                                 Text {
                                     text: (subRow.modelData && subRow.modelData.label) ? subRow.modelData.label : ""
@@ -402,14 +429,15 @@ Item {
                                 Rectangle {
                                     width: Theme.dp(18)
                                     height: Theme.dp(18)
-                                    radius: Theme.dp(4)
-                                    color: confirmPromptMa.containsMouse ? Theme.accent : Theme.e2
+                                    radius: Theme.radiusXs
+                                    color: confirmPromptMa.containsMouse ? Theme.focusBlueHover : (promptInput.text.trim().length > 0 ? Theme.focusBlue : Theme.e2)
                                     opacity: promptInput.text.trim().length > 0 ? 1.0 : 0.45
                                     LucideIcon {
                                         anchors.centerIn: parent
                                         name: "check"
                                         size: Theme.dp(11)
-                                        color: confirmPromptMa.containsMouse ? "#ffffff" : Theme.textPrimary
+                                        strokeWidth: 2.2
+                                        color: promptInput.text.trim().length > 0 ? Theme.onPrimary : Theme.textPrimary
                                     }
                                     MouseArea {
                                         id: confirmPromptMa
@@ -464,16 +492,15 @@ Item {
                                     visible: !!(subRow.modelData && subRow.modelData.hint)
                                     text: (subRow.modelData && subRow.modelData.hint) ? subRow.modelData.hint : ""
                                     color: Theme.textTertiary
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: Theme.fs(10)
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.fs(9.5)
                                 }
-                                Text {
+                                LucideIcon {
                                     visible: !!(subRow.modelData && subRow.modelData.checked)
-                                    text: "✓"
+                                    name: "check"
+                                    size: Theme.dp(12)
+                                    strokeWidth: 2.2
                                     color: Theme.activeGreen
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: Theme.fs(11)
-                                    font.weight: Font.Bold
                                 }
                             }
 

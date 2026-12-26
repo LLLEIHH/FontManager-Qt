@@ -77,64 +77,98 @@ QtObject {
         return 1.0 / ratio
     }
 
-    // Motion-aware animation duration
+    // Motion-aware animation duration & unified motion scale (CRAFT=8, MOTION=4)
     function animMs(ms) {
         return reduceMotion ? 1 : ms
     }
+    readonly property int motionInstant: animMs(80)
+    readonly property int motionFast: animMs(120)
+    readonly property int motionBase: animMs(180)
+    readonly property int motionMedium: animMs(220)
+    readonly property int motionExit: animMs(140)
 
     // Refined minimalist design-tool palette (Linear / Figma / FontBase inspired)
-    // Neutral graphite primary + crisp cobalt blue interactive focus (#2563EB light / #5B9BFF dark)
-    readonly property color canvas: dark ? "#0d0e11" : "#f4f5f7"
-    readonly property color sidebarBg: dark ? "#111216" : "#f8f9fb"
-    readonly property color panelBg: dark ? "#17181d" : "#ffffff"
-    readonly property color cardBg: dark ? "#14151a" : "#ffffff"
-    readonly property color cardHover: dark ? "#1a1c23" : "#fcfdff"
-    readonly property color cardSelected: dark ? "#172033" : "#eff5ff"
-    readonly property color surfaceRaised: dark ? "#23252f" : "#ffffff"
-    readonly property color shadowSoft: dark ? "#38000000" : "#0b0f172a"
-    readonly property color shadowDeep: dark ? "#5c000000" : "#150f172a"
-    readonly property color scrim: dark ? "#c808090c" : "#a8e4e7ee"
+    // Neutral graphite surface stack + unified cobalt blue interactive accent (#2563EB light / #5B9BFF dark)
+    readonly property color canvas: dark ? "#0c0d10" : "#f3f4f6"
+    readonly property color sidebarBg: dark ? "#101115" : "#f7f8fa"
+    readonly property color panelBg: dark ? "#16171d" : "#ffffff"
+    readonly property color cardBg: dark ? "#13141a" : "#ffffff"
+    readonly property color cardHover: dark ? "#191b23" : "#fafbff"
+    readonly property color cardSelected: dark ? "#162136" : "#eef4ff"
+    readonly property color surfaceRaised: dark ? "#20222c" : "#ffffff"
+    readonly property color surfaceSunken: dark ? "#090a0d" : "#eceef2"
 
-    readonly property color e1: dark ? "#0affffff" : "#080f172a"
-    readonly property color e2: dark ? "#14ffffff" : "#0f0f172a"
-    readonly property color e3: dark ? "#1effffff" : "#170f172a"
-    readonly property color e4: dark ? "#28ffffff" : "#210f172a"
+    // Dark-mode top-edge inner highlights (replace invisible black shadows on near-black) + light-mode layered shadows
+    readonly property color edgeHighlight: dark ? "#16ffffff" : "transparent"
+    readonly property color edgeHighlightStrong: dark ? "#24ffffff" : "transparent"
+    readonly property color shadowSoft: dark ? "#28000000" : "#0a0f172a"
+    readonly property color shadowDirect: dark ? "#42000000" : "#120f172a"
+    readonly property color shadowDeep: dark ? "#64000000" : "#1a0f172a"
+    readonly property color scrim: dark ? "#b808090c" : "#520f172a"
+    readonly property color scrimSubtle: dark ? "#8008090c" : "#360f172a"
 
-    readonly property color textPrimary: dark ? "#f0f1f5" : "#111318"
-    readonly property color textSecondary: dark ? "#a0a5b4" : "#525866"
-    readonly property color textTertiary: dark ? "#6c7182" : "#868c98"
-    readonly property color textDisabled: dark ? "#434756" : "#b4b9c4"
-    readonly property color previewColor: dark ? "#f0f1f5" : "#111318"
-    readonly property string previewHex: dark ? "#f0f1f5" : "#111318"
+    readonly property color e1: dark ? "#0affffff" : "#070f172a"
+    readonly property color e2: dark ? "#14ffffff" : "#0e0f172a"
+    readonly property color e3: dark ? "#1effffff" : "#160f172a"
+    readonly property color e4: dark ? "#28ffffff" : "#200f172a"
 
-    readonly property color border: dark ? "#15ffffff" : "#140f172a"
+    readonly property color textPrimary: dark ? "#f1f2f6" : "#111318"
+    readonly property color textSecondary: dark ? "#a1a6b5" : "#4f5665"
+    readonly property color textTertiary: dark ? "#6e7384" : "#7d8494"
+    readonly property color textDisabled: dark ? "#454958" : "#b2b8c4"
+    readonly property color previewColor: dark ? "#f1f2f6" : "#111318"
+    readonly property string previewHex: dark ? "#f1f2f6" : "#111318"
+
+    readonly property color border: dark ? "#16ffffff" : "#150f172a"
     readonly property color borderSubtle: dark ? "#0cffffff" : "#0c0f172a"
-    readonly property color borderHover: dark ? "#2bffffff" : "#260f172a"
+    readonly property color borderHover: dark ? "#2cffffff" : "#280f172a"
+
+    // Neutral high-contrast chrome token (non-interactive emphasis) + unified Cobalt interactive scale
     readonly property color accent: dark ? "#e4e5ec" : "#27272a"
     readonly property color accentSoft: dark ? "#22e4e5ec" : "#1227272a"
     readonly property color focusBlue: dark ? "#5b9bff" : "#2563eb"
-    readonly property color focusBlueSoft: dark ? "#225b9bff" : "#142563eb"
-    readonly property color focusBlueBorder: dark ? "#665b9bff" : "#552563eb"
+    readonly property color focusBlueHover: dark ? "#6ea8ff" : "#1d4ed8"
+    readonly property color focusBluePressed: dark ? "#4788f5" : "#1e40af"
+    readonly property color focusBlueSoft: dark ? "#1f5b9bff" : "#122563eb"
+    readonly property color focusBlueSoftHover: dark ? "#2d5b9bff" : "#1e2563eb"
+    readonly property color focusBlueBorder: dark ? "#5e5b9bff" : "#4d2563eb"
+    readonly property color onPrimary: "#ffffff"
+    readonly property color onDanger: "#ffffff"
+
+    // Functional semantic status tokens
     readonly property color activeGreen: dark ? "#4ade80" : "#16a34a"
-    readonly property color greenBg: dark ? "#1e4ade80" : "#1516a34a"
+    readonly property color greenBg: dark ? "#1c4ade80" : "#1416a34a"
+    readonly property color greenBorder: dark ? "#554ade80" : "#4516a34a"
     readonly property color starAmber: dark ? "#fbbf24" : "#d97706"
-    readonly property color amberBg: dark ? "#1efbbf24" : "#16d97706"
+    readonly property color amberBg: dark ? "#1cfbbf24" : "#14d97706"
+    readonly property color amberBorder: dark ? "#55fbbf24" : "#45d97706"
     readonly property color expiryRed: dark ? "#f87171" : "#dc2626"
-    readonly property color redBg: dark ? "#20f87171" : "#14dc2626"
-    readonly property color blueAccent: dark ? "#5b9bff" : "#2563eb"
-    readonly property color blueBg: dark ? "#225b9bff" : "#142563eb"
+    readonly property color redBg: dark ? "#1ef87171" : "#14dc2626"
+    readonly property color redBorder: dark ? "#55f87171" : "#48dc2626"
+    readonly property color dangerHover: dark ? "#fb8484" : "#b91c1c"
+    readonly property color dangerPressed: dark ? "#ef5350" : "#991b1b"
 
-    // Application UI uses Microsoft YaHei universally (rendered via built-in FreeType,
-    // never Windows GDI/DirectWrite); font previews use their own font via Rust swash.
+    // Backwards-compatible aliases to unified cobalt accent
+    readonly property color blueAccent: focusBlue
+    readonly property color blueBg: focusBlueSoft
+
+    // UI uses Microsoft YaHei (FreeType CJK clarity); tabular/technical metadata uses Consolas with YaHei fallback.
     readonly property string fontUi: "Microsoft YaHei"
-    readonly property string fontMono: "Microsoft YaHei"
+    readonly property string fontMono: "Consolas"
 
+    // Control heights, 8pt-aligned spacing scale, and varied role-based radii
     readonly property int ctlH: dp(28)
-    readonly property int ctlLgH: dp(30)
+    readonly property int ctlLgH: dp(32)
     readonly property int ctlSmH: dp(24)
-    readonly property int radiusLg: dp(11)
-    readonly property int radius: dp(8)
+    readonly property int spaceXs: dp(4)
+    readonly property int spaceSm: dp(8)
+    readonly property int spaceMd: dp(12)
+    readonly property int spaceLg: dp(16)
+    readonly property int spaceXl: dp(24)
+    readonly property int radiusLg: dp(14)
+    readonly property int radius: dp(10)
     readonly property int radiusSm: dp(6)
+    readonly property int radiusXs: dp(4)
 
     // 10 semantic tag colors matching original TagDock
     function tagColorHex(key) {

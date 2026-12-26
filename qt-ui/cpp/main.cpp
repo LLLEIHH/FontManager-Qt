@@ -124,12 +124,24 @@ void wakeExistingInstance() {
     }
 }
 
-void ensureMicrosoftYaHeiInFreeType() {
-    for (const QString &f : QFontDatabase::families())
-        if (f.compare(QStringLiteral("Microsoft YaHei"), Qt::CaseInsensitive) == 0) return;
-    for (const char *name : {"msyh.ttc", "msyhbd.ttc", "msyhl.ttc"}) {
-        const QString p = QStringLiteral("C:/Windows/Fonts/") + QString::fromLatin1(name);
-        if (QFile::exists(p)) QFontDatabase::addApplicationFont(p);
+void ensureUiFontsInFreeType() {
+    bool hasYaHei = false;
+    bool hasConsolas = false;
+    for (const QString &f : QFontDatabase::families()) {
+        if (f.compare(QStringLiteral("Microsoft YaHei"), Qt::CaseInsensitive) == 0) hasYaHei = true;
+        else if (f.compare(QStringLiteral("Consolas"), Qt::CaseInsensitive) == 0) hasConsolas = true;
+    }
+    if (!hasYaHei) {
+        for (const char *name : {"msyh.ttc", "msyhbd.ttc", "msyhl.ttc"}) {
+            const QString p = QStringLiteral("C:/Windows/Fonts/") + QString::fromLatin1(name);
+            if (QFile::exists(p)) QFontDatabase::addApplicationFont(p);
+        }
+    }
+    if (!hasConsolas) {
+        for (const char *name : {"consola.ttf", "consolab.ttf"}) {
+            const QString p = QStringLiteral("C:/Windows/Fonts/") + QString::fromLatin1(name);
+            if (QFile::exists(p)) QFontDatabase::addApplicationFont(p);
+        }
     }
 }
 #endif
@@ -156,7 +168,7 @@ int main(int argc, char *argv[]) {
     app.setQuitOnLastWindowClosed(false);
 
 #ifdef Q_OS_WIN
-    ensureMicrosoftYaHeiInFreeType();
+    ensureUiFontsInFreeType();
 #endif
 
     QFont uiFont(QStringLiteral("Microsoft YaHei"));
@@ -165,6 +177,7 @@ int main(int argc, char *argv[]) {
     uiFont.setHintingPreference(QFont::PreferVerticalHinting);
     app.setFont(uiFont);
     QFont::insertSubstitutions(QStringLiteral("Microsoft YaHei"), {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI Symbol")});
+    QFont::insertSubstitutions(QStringLiteral("Consolas"), {QStringLiteral("Cascadia Mono"), QStringLiteral("Microsoft YaHei"), QStringLiteral("Segoe UI Symbol")});
 
     g_logPath = QDir::temp().filePath(QStringLiteral("FontManagerQt-crash.log"));
 #ifdef Q_OS_WIN

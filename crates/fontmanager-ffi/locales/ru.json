@@ -1426,6 +1426,8 @@
   "qt.about.repoBtn": "Репозиторий FontManager-Qt",
   "qt.about.upstreamBtn": "Исходный проект (IIEOzo)",
   "qt.about.openDataDir": "Открыть папку данных",
+  "qt.about.groupWorkflow": "Рендеринг и работа со шрифтами",
+  "qt.about.groupSystem": "Системная интеграция и данные",
   "qt.update.modeTitle": "Способ обновления",
   "qt.update.modeAuto": "Тихое автообновление",
   "qt.update.modeManual": "Скачать установщик вручную",

@@ -28,11 +28,36 @@ Item {
         delegate: Item {
             width: wall.cellWidth; height: wall.cellHeight
             Rectangle {
+                id: tile
                 anchors.fill: parent; anchors.rightMargin: Theme.dp(10); anchors.bottomMargin: Theme.dp(10); radius: Theme.radius
                 property bool isSelected: root.selectedFamily === model.familyName
                 property bool multiChecked: { var _c = Backend.selectionCount; return Backend.isSelected(model.familyName) }
-                color: isSelected ? Theme.cardSelected : (multiChecked ? Theme.accentSoft : (tileMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
-                border.width: Theme.hairline(); border.color: isSelected ? Theme.accent : (multiChecked ? Theme.borderHover : (tileMouse.containsMouse ? Theme.borderHover : Theme.border))
+                color: isSelected ? Theme.cardSelected : (multiChecked ? Theme.focusBlueSoft : (tileMouse.containsMouse ? Theme.cardHover : Theme.cardBg))
+                border.width: isSelected ? Math.max(Theme.hairline() * 1.5, 1.0) : Theme.hairline()
+                border.color: isSelected ? Theme.focusBlueBorder : (multiChecked ? Theme.focusBlueBorder : (tileMouse.containsMouse ? Theme.borderHover : Theme.border))
+                Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+
+                Rectangle {
+                    visible: Theme.dark && (tileMouse.containsMouse || tile.isSelected)
+                    anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: tile.radius; anchors.rightMargin: tile.radius
+                    height: Theme.hairline(); color: tile.isSelected ? Theme.edgeHighlightStrong : Theme.edgeHighlight
+                }
+                Rectangle {
+                    visible: !Theme.dark
+                    z: -1; anchors.fill: parent
+                    anchors.topMargin: Theme.dp(1); anchors.bottomMargin: -Theme.dp(2)
+                    anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+                    radius: tile.radius; color: tileMouse.containsMouse || tile.isSelected ? Theme.shadowDirect : Theme.shadowSoft
+                }
+                Rectangle {
+                    visible: tile.isSelected
+                    anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                    anchors.topMargin: Theme.dp(8); anchors.bottomMargin: Theme.dp(8); anchors.leftMargin: Theme.dp(2)
+                    width: Theme.dp(2.5); radius: Theme.dp(1.25); color: Theme.focusBlue
+                }
 
                 MouseArea {
                     id: tileMouse; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
@@ -44,19 +69,20 @@ Item {
                 }
 
                 ColumnLayout {
-                    anchors.fill: parent; anchors.margins: Theme.dp(10); spacing: Theme.dp(6)
+                    anchors.fill: parent; anchors.margins: Theme.dp(12); spacing: Theme.dp(7)
                     RowLayout {
                         Layout.fillWidth: true; spacing: Theme.dp(5)
-                        Rectangle { visible: model.anyActive; implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2; color: model.sessionActive ? Theme.blueAccent : Theme.activeGreen }
-                        Text { text: model.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
+                        Rectangle { visible: model.anyActive; implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2; color: model.sessionActive ? Theme.focusBlue : Theme.activeGreen }
+                        Text { text: model.displayName; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11.5); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
                         LucideIcon { visible: model.source === "system"; name: "lock"; size: Theme.dp(11); color: Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
                         Rectangle {
-                            implicitHeight: Theme.dp(16); implicitWidth: specCpyTxt.implicitWidth + Theme.dp(8); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(3)
+                            implicitHeight: Theme.dp(16); implicitWidth: specCpyTxt.implicitWidth + Theme.dp(8); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs
                             color: Theme.copyrightBg(model.copyrightClass, model.copyrightExpired)
                             Text { id: specCpyTxt; anchors.centerIn: parent; text: Theme.copyrightLabel(model.copyrightClass, model.copyrightExpired); color: Theme.copyrightFg(model.copyrightClass, model.copyrightExpired); font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
                         }
                         Rectangle {
-                            implicitWidth: Theme.dp(20); implicitHeight: Theme.dp(20); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4); color: specStarMa.containsMouse ? Theme.e3 : "transparent"
+                            visible: model.favorite || tileMouse.containsMouse
+                            implicitWidth: Theme.dp(20); implicitHeight: Theme.dp(20); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs; color: specStarMa.containsMouse ? Theme.e3 : "transparent"
                             LucideIcon { anchors.centerIn: parent; name: "star"; size: Theme.dp(12); filled: model.favorite; color: model.favorite ? Theme.starAmber : Theme.textTertiary }
                             MouseArea { id: specStarMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleFavorite(model.familyName, !model.favorite) } }
                         }
@@ -70,9 +96,21 @@ Item {
         }
     }
 
-    Text {
-        visible: Backend.familyModel.count === 0; anchors.centerIn: parent
-        text: Backend.scanning ? Theme.t("scan.finding", "正在查找你的字体…") : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
-        color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14)
+    UiEmptyState {
+        visible: Backend.familyModel.count === 0
+        anchors.fill: parent
+        tone: Backend.scanning ? "cobalt" : "neutral"
+        spinning: Backend.scanning
+        iconName: Backend.scanning ? "refresh-cw" : (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 ? "search" : "columns-3")
+        title: Backend.scanning ? Theme.t("scan.finding", "正在查找你的字体…") : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
+        subtitle: Backend.scanning
+            ? Theme.t("qt.empty.scanningSub", "正在索引系统与本地字体目录，请稍候…")
+            : ((Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all")
+                ? Theme.t("qt.empty.filteredSub", "尝试调整关键词或清除部分筛选条件以查看更多字族。")
+                : Theme.t("qt.empty.librarySub", "可以将字体文件或文件夹直接拖拽到此窗口导入。"))
+        actionLabel: (!Backend.scanning && (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all"))
+            ? Theme.t("empty.action.clearFilters", "清除筛选") : ""
+        actionIcon: "rotate-ccw"
+        onActionTriggered: Backend.resetAllFilters()
     }
 }

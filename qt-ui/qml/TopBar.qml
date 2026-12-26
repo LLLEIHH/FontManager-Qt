@@ -136,6 +136,7 @@ Rectangle {
         property string iconName: "search"
         property string placeholder: ""
         property string value: ""
+        property string shortcutHint: ""
         property bool showPresetTrigger: false
         signal edited(string v)
         signal cleared()
@@ -143,10 +144,11 @@ Rectangle {
         function focusField() { ciIn.forceActiveFocus(); ciIn.selectAll() }
         onValueChanged: if (ciIn.text !== value) ciIn.text = value
         implicitHeight: Theme.ctlH; Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm
-        color: ciIn.activeFocus ? Theme.surfaceRaised : Theme.e1
+        color: ciIn.activeFocus ? Theme.surfaceRaised : (Theme.dark ? Theme.e1 : Theme.surfaceSunken)
         border.width: ciIn.activeFocus ? Math.max(Theme.hairline() * 1.4, 1.0) : Theme.hairline()
         border.color: ciIn.activeFocus ? Theme.focusBlue : Theme.border
-        Behavior on border.color { ColorAnimation { duration: Theme.animMs(90) } }
+        Behavior on border.color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
         RowLayout {
             anchors.fill: parent; anchors.leftMargin: Theme.dp(9); anchors.rightMargin: Theme.dp(5); spacing: Theme.dp(6)
             LucideIcon { name: ci.iconName; size: Theme.dp(13); color: ciIn.activeFocus ? Theme.focusBlue : Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
@@ -158,6 +160,12 @@ Rectangle {
                 Text { visible: !ciIn.text; anchors.verticalCenter: parent.verticalCenter; text: ci.placeholder; color: Theme.textTertiary; font: ciIn.font }
             }
             Rectangle {
+                visible: ci.shortcutHint.length > 0 && !ciIn.text && !ciIn.activeFocus && ci.width > Theme.dp(150)
+                implicitHeight: Theme.dp(17); implicitWidth: scHintTxt.implicitWidth + Theme.dp(8); radius: Theme.radiusXs
+                color: Theme.e2; border.width: Theme.hairline(); border.color: Theme.borderSubtle; Layout.alignment: Qt.AlignVCenter
+                Text { id: scHintTxt; anchors.centerIn: parent; text: ci.shortcutHint; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9) }
+            }
+            Rectangle {
                 visible: ciIn.text.length > 0; implicitWidth: Theme.dp(18); implicitHeight: Theme.dp(18); radius: implicitWidth / 2
                 color: clrMa.containsMouse ? Theme.e2 : "transparent"; Layout.alignment: Qt.AlignVCenter
                 LucideIcon { anchors.centerIn: parent; name: "x"; size: Theme.dp(11); strokeWidth: 2.0; color: Theme.textTertiary }
@@ -166,7 +174,7 @@ Rectangle {
             Rectangle {
                 id: presetBtn
                 visible: ci.showPresetTrigger
-                implicitWidth: Theme.dp(20); implicitHeight: Theme.dp(20); radius: Theme.dp(4)
+                implicitWidth: Theme.dp(20); implicitHeight: Theme.dp(20); radius: Theme.radiusXs
                 color: (presetPopup.visible || prMa.containsMouse) ? Theme.e2 : "transparent"; Layout.alignment: Qt.AlignVCenter
                 LucideIcon { anchors.centerIn: parent; name: "sparkles"; size: Theme.dp(12); color: presetPopup.visible ? Theme.focusBlue : (prMa.containsMouse ? Theme.textPrimary : Theme.textTertiary) }
                 MouseArea { id: prMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ci.presetRequested(presetBtn) }
@@ -188,10 +196,13 @@ Rectangle {
         implicitWidth: flat ? (root.ultraNarrow ? Theme.dp(28) : Theme.dp(30)) : (badge > 0 ? (btnRow.implicitWidth + Theme.dp(14)) : Theme.ctlH)
         implicitHeight: flat ? Theme.dp(30) : Theme.ctlH
         Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm; opacity: enabledBtn ? 1.0 : 0.45
-        color: flat ? (btnMa.containsMouse ? Theme.e2 : "transparent") : (active ? Theme.focusBlueSoft : (btnMa.containsMouse ? Theme.e2 : Theme.surfaceRaised))
+        color: flat ? (btnMa.containsMouse ? Theme.e2 : "transparent")
+             : (active ? (btnMa.containsMouse ? Theme.focusBlueSoftHover : Theme.focusBlueSoft) : (btnMa.pressed ? Theme.e3 : (btnMa.containsMouse ? Theme.e2 : Theme.surfaceRaised)))
         border.width: flat ? 0 : Theme.hairline()
         border.color: active ? Theme.focusBlueBorder : (btnMa.containsMouse ? Theme.borderHover : Theme.border)
-        Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
+        scale: (btnMa.pressed && enabledBtn) ? 0.96 : 1.0
+        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.motionInstant; easing.type: Easing.OutCubic } }
         RowLayout {
             id: btnRow; anchors.centerIn: parent; spacing: Theme.dp(5)
             LucideIcon {
@@ -203,7 +214,7 @@ Rectangle {
             }
             Rectangle {
                 visible: icoBtn.badge > 0; implicitWidth: Math.max(Theme.dp(15), bdgTxt.implicitWidth + Theme.dp(6)); implicitHeight: Theme.dp(15); radius: implicitHeight / 2; color: Theme.focusBlue; Layout.alignment: Qt.AlignVCenter
-                Text { id: bdgTxt; anchors.centerIn: parent; text: icoBtn.badge.toString(); color: "#ffffff"; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Bold }
+                Text { id: bdgTxt; anchors.centerIn: parent; text: icoBtn.badge.toString(); color: Theme.onPrimary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9); font.weight: Font.Bold }
             }
         }
         MouseArea { id: btnMa; anchors.fill: parent; hoverEnabled: true; enabled: icoBtn.enabledBtn; cursorShape: Qt.PointingHandCursor; onClicked: icoBtn.clicked() }
@@ -228,6 +239,7 @@ Rectangle {
                     Layout.fillWidth: true; Layout.preferredWidth: root.compactWrap ? Theme.dp(200) : Theme.dp(176)
                     Layout.minimumWidth: Theme.dp(92); Layout.maximumWidth: root.compactWrap ? 9999 : Theme.dp(240)
                     iconName: "search"; value: Backend.searchQuery; placeholder: Theme.t("top.searchPlaceholder", "搜索…")
+                    shortcutHint: "Ctrl+F"
                     onEdited: function(v) { Backend.searchQuery = v }
                     onCleared: Backend.searchQuery = ""
                 }
@@ -256,30 +268,19 @@ Rectangle {
                 Layout.fillWidth: root.compactWrap; Layout.alignment: Qt.AlignVCenter; spacing: root.ultraNarrow ? Theme.dp(4) : Theme.dp(6)
 
                 RowLayout {
-                    visible: root.viewMode !== "list"; spacing: Theme.dp(5); Layout.alignment: Qt.AlignVCenter
-                    Slider {
+                    visible: root.viewMode !== "list"; spacing: Theme.dp(4); Layout.alignment: Qt.AlignVCenter
+                    UiSlider {
                         id: sizeSlider
                         from: root.viewMode === "specimen" ? 8 : 14; to: 96; stepSize: 2
-                        implicitWidth: root.ultraNarrow ? Theme.dp(50) : (root.compactWrap ? Theme.dp(68) : Theme.dp(82)); implicitHeight: Theme.dp(20); Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: root.ultraNarrow ? Theme.dp(54) : (root.compactWrap ? Theme.dp(72) : Theme.dp(86))
+                        Layout.alignment: Qt.AlignVCenter
                         Binding { target: sizeSlider; property: "value"; value: root.previewSize; when: !sizeSlider.pressed; restoreMode: Binding.RestoreNone }
                         onMoved: { root.pendingPreviewSize = Math.round(value); if (!sizeThrottle.running) sizeThrottle.start() }
                         onPressedChanged: if (!pressed && sizeThrottle.running) { sizeThrottle.stop(); root.previewSize = Math.round(value) }
-                        background: Rectangle {
-                            x: sizeSlider.leftPadding; y: sizeSlider.topPadding + sizeSlider.availableHeight / 2 - height / 2
-                            width: sizeSlider.availableWidth; height: Theme.dp(3); radius: height / 2; color: Theme.e3
-                            Rectangle { width: sizeSlider.visualPosition * parent.width; height: parent.height; radius: height / 2; color: Theme.focusBlue }
-                        }
-                        handle: Rectangle {
-                            x: sizeSlider.leftPadding + sizeSlider.visualPosition * (sizeSlider.availableWidth - width)
-                            y: sizeSlider.topPadding + sizeSlider.availableHeight / 2 - height / 2
-                            width: Theme.dp(13); height: Theme.dp(13); radius: width / 2
-                            color: Theme.surfaceRaised
-                            border.width: Theme.dp(1.5); border.color: sizeSlider.pressed ? Theme.focusBlue : Theme.accent
-                        }
                     }
                     Text {
                         visible: !root.ultraNarrow; text: Math.round(sizeSlider.pressed ? sizeSlider.value : root.previewSize) + "px"; color: Theme.textSecondary
-                        font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(30); Layout.alignment: Qt.AlignVCenter; horizontalAlignment: Text.AlignRight
+                        font.family: Theme.fontMono; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(32); Layout.alignment: Qt.AlignVCenter; horizontalAlignment: Text.AlignRight
                     }
                 }
 
@@ -305,10 +306,10 @@ Rectangle {
                     onClicked: root.openCompare()
                 }
 
-                // View Mode Segmented Control
+                // View Mode Segmented Control (concentric 6dp outer / 2dp pad / 4dp inner)
                 Rectangle {
-                    implicitWidth: viewRow.implicitWidth + Theme.dp(6); implicitHeight: Theme.ctlH; Layout.alignment: Qt.AlignVCenter
-                    radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
+                    implicitWidth: viewRow.implicitWidth + Theme.dp(4); implicitHeight: Theme.ctlH; Layout.alignment: Qt.AlignVCenter
+                    radius: Theme.radiusSm; color: Theme.dark ? Theme.e1 : Theme.surfaceSunken; border.width: Theme.hairline(); border.color: Theme.border
                     RowLayout {
                         id: viewRow; anchors.centerIn: parent; spacing: Theme.dp(2)
                         Repeater {
@@ -328,9 +329,17 @@ Rectangle {
                                     (modelData.modeKey === "grid" && root.viewMode === "grid" && root.multiColumn) ||
                                     (modelData.modeKey === "list" && root.viewMode === "list") ||
                                     (modelData.modeKey === "specimen" && root.viewMode === "specimen")
-                                implicitWidth: root.ultraNarrow ? Theme.dp(25) : Theme.dp(28); implicitHeight: Theme.ctlH - Theme.dp(6); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                                implicitWidth: root.ultraNarrow ? Theme.dp(25) : Theme.dp(28); implicitHeight: Theme.ctlH - Theme.dp(4); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs
                                 color: active ? Theme.surfaceRaised : (vMa.containsMouse ? Theme.e2 : "transparent")
                                 border.width: active ? Theme.hairline() : 0; border.color: Theme.borderHover
+                                Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                                Rectangle {
+                                    visible: vmCell.active && Theme.dark
+                                    anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+                                    anchors.left: parent.left; anchors.right: parent.right
+                                    anchors.leftMargin: vmCell.radius; anchors.rightMargin: vmCell.radius
+                                    height: Theme.hairline(); color: Theme.edgeHighlight
+                                }
                                 LucideIcon { anchors.centerIn: parent; name: vmCell.modelData.ico; size: Theme.dp(14); color: vmCell.active ? Theme.textPrimary : Theme.textTertiary }
                                 MouseArea {
                                     id: vMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -355,12 +364,12 @@ Rectangle {
             spacing: Theme.dp(6)
 
             Rectangle {
-                height: Theme.dp(22); width: cntTxt.implicitWidth + Theme.dp(12); radius: Theme.dp(5)
+                height: Theme.dp(22); width: cntTxt.implicitWidth + Theme.dp(12); radius: Theme.radiusXs
                 color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.borderSubtle
                 Text {
                     id: cntTxt; anchors.centerIn: parent
                     text: Theme.t("qt.top.resultCount", "显示 {shown} / {total} 个字族", { shown: Backend.filteredFamilies, total: Backend.totalFamilies })
-                    color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.Medium
+                    color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); font.weight: Font.Medium
                 }
             }
 
@@ -368,9 +377,10 @@ Rectangle {
                 model: root.activeChips
                 delegate: Rectangle {
                     id: chipPill; required property var modelData
-                    height: Theme.dp(22); width: chipRow.implicitWidth + Theme.dp(10); radius: Theme.dp(5)
-                    color: chipMa.containsMouse ? Theme.focusBlueSoft : Theme.focusBlueSoft
+                    height: Theme.dp(22); width: chipRow.implicitWidth + Theme.dp(10); radius: Theme.radiusXs
+                    color: chipMa.containsMouse ? Theme.focusBlueSoftHover : Theme.focusBlueSoft
                     border.width: Theme.hairline(); border.color: Theme.focusBlueBorder
+                    Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
                     RowLayout {
                         id: chipRow; anchors.centerIn: parent; spacing: Theme.dp(4)
                         Text { text: chipPill.modelData.label; color: Theme.focusBlue; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.Medium }
@@ -401,7 +411,8 @@ Rectangle {
         }
         background: Rectangle {
             radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
-            Rectangle { z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(3); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
+            Rectangle { visible: Theme.dark; anchors.top: parent.top; anchors.topMargin: Theme.hairline(); anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: Theme.radius; anchors.rightMargin: Theme.radius; height: Theme.hairline(); color: Theme.edgeHighlightStrong }
+            Rectangle { visible: !Theme.dark; z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
         }
         contentItem: Column {
             spacing: Theme.dp(2)
@@ -444,7 +455,8 @@ Rectangle {
         onAboutToShow: { x = root.popupXFor(sortBtn, width); y = root.popupYFor(sortBtn) }
         background: Rectangle {
             radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
-            Rectangle { z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(3); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
+            Rectangle { visible: Theme.dark; anchors.top: parent.top; anchors.topMargin: Theme.hairline(); anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: Theme.radius; anchors.rightMargin: Theme.radius; height: Theme.hairline(); color: Theme.edgeHighlightStrong }
+            Rectangle { visible: !Theme.dark; z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
         }
         contentItem: Column {
             spacing: Theme.dp(2)

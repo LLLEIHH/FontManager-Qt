@@ -94,10 +94,34 @@ Rectangle {
     MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true }; onClicked: dupOverlay.closeRequested() }
 
     Rectangle {
+        id: dupCard
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.dp(48), Theme.dp(880))
         height: Math.min(parent.height - Theme.dp(48), Theme.dp(720))
         radius: Theme.radiusLg; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
+
+        Rectangle {
+            visible: Theme.dark
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: dupCard.radius; anchors.rightMargin: dupCard.radius
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(6); anchors.bottomMargin: -Theme.dp(12)
+            anchors.leftMargin: Theme.dp(4); anchors.rightMargin: Theme.dp(4)
+            radius: dupCard.radius; color: Theme.shadowSoft
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+            anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+            radius: dupCard.radius; color: Theme.shadowDeep
+        }
+
         MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
 
         ColumnLayout {
@@ -229,11 +253,11 @@ Rectangle {
                         }
                     }
 
-                    ColumnLayout {
-                        visible: !Backend.duplicateScanning && dupListView.count === 0; anchors.centerIn: parent; width: Math.min(parent.width - Theme.dp(48), Theme.dp(520)); spacing: Theme.dp(6)
-                        Text { Layout.alignment: Qt.AlignHCenter; text: "✓"; color: Theme.activeGreen; font.pixelSize: Theme.fs(26) }
-                        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: Theme.t("qt.dup.cleanTitle", "字库非常整洁，未检测到重复字体文件"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
-                        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: Theme.t("settings.dedupeSub", "系统里已经装好的字体，字体库又收了一份时，列表里会出现两个同名字族、样式数也会翻倍。"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
+                    UiEmptyState {
+                        visible: !Backend.duplicateScanning && dupListView.count === 0
+                        anchors.fill: parent; showCard: false; tone: "green"; iconName: "check-circle"; maxCardWidth: 500
+                        title: Theme.t("qt.dup.cleanTitle", "字库非常整洁，未检测到重复字体文件")
+                        subtitle: Theme.t("settings.dedupeSub", "系统里已经装好的字体，字体库又收了一份时，列表里会出现两个同名字族、样式数也会翻倍。")
                     }
                 }
 
@@ -248,16 +272,12 @@ Rectangle {
                             color: dupOverlay.selectedCount > 0 ? Theme.textPrimary : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideRight; Layout.fillWidth: true
                         }
                         UiBtn { visible: dupOverlay.selectedCount > 0; label: Theme.t("qt.dup.clearChecked", "清空勾选"); btnHeight: 30; hPad: 8; onClicked: dupOverlay.clearChecked() }
-                        Rectangle {
-                            id: cleanBtn
-                            property int cnt: dupOverlay.selectedCount
-                            implicitHeight: Theme.ctlH; implicitWidth: cleanBtnTxt.implicitWidth + Theme.dp(20); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusSm
-                            color: cnt > 0 ? Theme.expiryRed : Theme.e2; opacity: (cnt > 0 && !Backend.busy) ? 1.0 : 0.45
-                            Text { id: cleanBtnTxt; anchors.centerIn: parent; text: Theme.t("menu.moveToTrash", "移到回收站") + " (" + cleanBtn.cnt + ")"; color: cleanBtn.cnt > 0 ? "#ffffff" : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
-                            MouseArea {
-                                anchors.fill: parent; enabled: cleanBtn.cnt > 0 && !Backend.busy; cursorShape: Qt.PointingHandCursor
-                                onClicked: { var paths = dupOverlay.selectedPathsList(); dupOverlay.clearChecked(); Backend.trashDuplicatePaths(paths) }
-                            }
+                        UiBtn {
+                            iconName: "trash-2"
+                            label: Theme.t("menu.moveToTrash", "移到回收站") + " (" + dupOverlay.selectedCount + ")"
+                            btnHeight: 30; hPad: 12; dangerSolid: dupOverlay.selectedCount > 0
+                            enabledBtn: dupOverlay.selectedCount > 0 && !Backend.busy
+                            onClicked: { var paths = dupOverlay.selectedPathsList(); dupOverlay.clearChecked(); Backend.trashDuplicatePaths(paths) }
                         }
                     }
                 }
@@ -279,11 +299,7 @@ Rectangle {
                         Flow {
                             Layout.fillWidth: true; Layout.topMargin: Theme.dp(4); spacing: Theme.dp(10)
                             UiBtn { label: Backend.systemDedupeBusy ? Theme.t("online.loadingDetail", "加载中…") : Theme.t("settings.dedupePreview", "预览"); btnHeight: 30; accent: true; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.runSystemDedupe(true) }
-                            Rectangle {
-                                width: execTxt.implicitWidth + Theme.dp(18); height: Theme.dp(30); radius: Theme.radiusSm; color: Theme.accent; opacity: Backend.systemDedupeBusy ? 0.5 : 1.0
-                                Text { id: execTxt; anchors.centerIn: parent; text: Theme.t("settings.dedupeRun", "立即归置"); color: Theme.canvas; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
-                                MouseArea { anchors.fill: parent; enabled: !Backend.systemDedupeBusy; cursorShape: Qt.PointingHandCursor; onClicked: Backend.runSystemDedupe(false) }
-                            }
+                            UiBtn { label: Theme.t("settings.dedupeRun", "立即归置"); btnHeight: 30; hPad: 14; primary: true; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.runSystemDedupe(false) }
                             UiBtn { label: Theme.t("settings.dedupeRestore", "还原归置"); btnHeight: 30; customFg: Theme.activeGreen; enabledBtn: !Backend.systemDedupeBusy; onClicked: Backend.restoreSystemDeduped() }
                         }
                     }

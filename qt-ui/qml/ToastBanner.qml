@@ -5,22 +5,42 @@ Rectangle {
     id: banner
     property string message: ""
     property string kind: "info"
+    property bool showing: false
 
-    visible: opacity > 0.01
-    opacity: 0
+    visible: showing || opacity > 0.01
+    opacity: showing ? 1.0 : 0.0
     height: Theme.dp(36)
     width: Math.min(Theme.dp(520), toastRow.implicitWidth + Theme.dp(26))
     radius: Theme.radius
     color: Theme.panelBg
     border.width: Theme.hairline()
-    border.color: kind === "error" ? Theme.expiryRed
-                : (kind === "success" ? Theme.activeGreen : Theme.borderHover)
+    border.color: kind === "error" ? Theme.redBorder
+                : (kind === "success" ? Theme.greenBorder : Theme.borderHover)
 
-    Behavior on opacity { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
+    transform: Translate {
+        y: banner.showing ? 0 : -Theme.dp(8)
+        Behavior on y { NumberAnimation { duration: banner.showing ? Theme.motionBase : Theme.motionExit; easing.type: Easing.OutCubic } }
+    }
+    Behavior on opacity { NumberAnimation { duration: banner.showing ? Theme.motionBase : Theme.motionExit; easing.type: Easing.OutCubic } }
 
     Rectangle {
+        visible: Theme.dark
+        anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: banner.radius; anchors.rightMargin: banner.radius
+        height: Theme.hairline(); color: Theme.edgeHighlightStrong
+    }
+    Rectangle {
+        visible: !Theme.dark
         z: -1; anchors.fill: parent
-        anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+        anchors.topMargin: Theme.dp(3); anchors.bottomMargin: -Theme.dp(5)
+        anchors.leftMargin: Theme.dp(2); anchors.rightMargin: Theme.dp(2)
+        radius: banner.radius; color: Theme.shadowSoft
+    }
+    Rectangle {
+        visible: !Theme.dark
+        z: -1; anchors.fill: parent
+        anchors.topMargin: Theme.dp(1); anchors.bottomMargin: -Theme.dp(3)
         anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
         radius: banner.radius; color: Theme.shadowDeep
     }
@@ -62,20 +82,20 @@ Rectangle {
             Layout.alignment: Qt.AlignVCenter
             color: dismissMa.containsMouse ? Theme.e2 : "transparent"
             LucideIcon { anchors.centerIn: parent; name: "x"; size: Theme.dp(10); strokeWidth: 2.0; color: Theme.textTertiary }
-            MouseArea { id: dismissMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { hideTimer.stop(); banner.opacity = 0 } }
+            MouseArea { id: dismissMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { hideTimer.stop(); banner.showing = false } }
         }
     }
 
     Timer {
         id: hideTimer
         interval: 2800
-        onTriggered: banner.opacity = 0
+        onTriggered: banner.showing = false
     }
 
     function show(msg, k) {
         message = msg
         kind = k || "info"
-        opacity = 1
+        showing = true
         hideTimer.restart()
     }
 }

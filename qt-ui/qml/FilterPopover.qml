@@ -20,8 +20,23 @@ Popup {
         border.width: Theme.hairline()
         border.color: Theme.borderHover
         Rectangle {
+            visible: Theme.dark
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: Theme.radiusLg; anchors.rightMargin: Theme.radiusLg
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
             z: -1; anchors.fill: parent
-            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+            anchors.topMargin: Theme.dp(4); anchors.bottomMargin: -Theme.dp(6)
+            anchors.leftMargin: Theme.dp(2); anchors.rightMargin: Theme.dp(2)
+            radius: Theme.radiusLg; color: Theme.shadowSoft
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(1); anchors.bottomMargin: -Theme.dp(3)
             anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
             radius: Theme.radiusLg; color: Theme.shadowDeep
         }
@@ -42,11 +57,11 @@ Popup {
         signal triggered()
         height: Theme.dp(24)
         width: chipLbl.implicitWidth + Theme.dp(16)
-        radius: Theme.dp(5)
-        color: checked ? Theme.focusBlueSoft : (cMa.containsMouse ? Theme.e2 : Theme.e1)
+        radius: Theme.radiusSm
+        color: checked ? (cMa.containsMouse ? Theme.focusBlueSoftHover : Theme.focusBlueSoft) : (cMa.containsMouse ? Theme.e2 : Theme.e1)
         border.width: Theme.hairline()
         border.color: checked ? Theme.focusBlueBorder : (cMa.containsMouse ? Theme.borderHover : Theme.borderSubtle)
-        Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
         Text {
             id: chipLbl; anchors.centerIn: parent; text: chip.label
             color: chip.checked ? Theme.focusBlue : (cMa.containsMouse ? Theme.textPrimary : Theme.textSecondary)
@@ -73,7 +88,7 @@ Popup {
                 Text { text: acc.title; color: acc.open ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
                 Rectangle {
                     visible: acc.badge > 0; implicitWidth: Theme.dp(15); implicitHeight: Theme.dp(15); radius: implicitHeight / 2; color: Theme.focusBlue
-                    Text { anchors.centerIn: parent; text: acc.badge.toString(); color: "#ffffff"; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: Font.Bold }
+                    Text { anchors.centerIn: parent; text: acc.badge.toString(); color: Theme.onPrimary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9); font.weight: Font.Bold }
                 }
                 LucideIcon { name: acc.open ? "chevron-down" : "chevron-right"; size: Theme.dp(12); color: Theme.textTertiary }
             }
@@ -95,7 +110,7 @@ Popup {
                         id: srRow; anchors.centerIn: parent; spacing: Theme.dp(4)
                         Rectangle { visible: acc.kind === "tag" && !!subRow.modelData.color; implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); radius: implicitWidth / 2; color: subRow.modelData.color ? Theme.tagColorHex(subRow.modelData.color) : "transparent" }
                         Text { text: subRow.modelData.name; color: subRow.isOn ? Theme.focusBlue : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.maximumWidth: Theme.dp(140) }
-                        Text { text: String(subRow.modelData.count); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                        Text { text: String(subRow.modelData.count); color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9) }
                     }
                     MouseArea { id: sMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Backend.navMode = subRow.isOn ? "all" : (acc.kind + ":" + subRow.modelData.name) }
                 }
@@ -293,7 +308,7 @@ Popup {
                     }
                     Text {
                         text: Backend.charFilter.length > 0 ? ("U+" + Backend.charFilter.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")) : Theme.t("filter.containsCharHint", "输入一个字符")
-                        color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.fillWidth: true
+                        color: Theme.textTertiary; font.family: Backend.charFilter.length > 0 ? Theme.fontMono : Theme.fontUi; font.pixelSize: Theme.fs(10); elide: Text.ElideRight; Layout.fillWidth: true
                     }
                     UiBtn { visible: Backend.charFilter.length > 0; iconName: "x"; iconSize: 12; btnHeight: 22; hPad: 2; ghost: true; onClicked: { charIn.text = ""; Backend.charFilter = "" } }
                 }

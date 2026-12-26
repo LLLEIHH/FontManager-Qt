@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: overlay
-    color: Theme.dark ? "#6b08080a" : "#2912121a"
+    color: Theme.scrimSubtle
 
     property var hostWindow: null
     property string section: "general" // general | library | integrations | data | appearance | update
@@ -177,7 +177,7 @@ Rectangle {
                 ToolTip {
                     visible: chMa.containsMouse && card.headingHint.length > 0; delay: 260; timeout: 12000; padding: Theme.dp(8)
                     contentItem: Text { text: card.headingHint; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); wrapMode: Text.Wrap; width: Math.min(implicitWidth, Theme.dp(280)); lineHeight: 1.45 }
-                    background: Rectangle { radius: Theme.dp(6); color: Theme.dark ? "#202026" : "#ffffff"; border.width: Theme.hairline(); border.color: Theme.borderHover }
+                    background: Rectangle { radius: Theme.radiusSm; color: Theme.surfaceRaised; border.width: Theme.hairline(); border.color: Theme.borderHover }
                 }
             }
             Item { Layout.fillWidth: true }
@@ -186,8 +186,8 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: innerCol.implicitHeight + Theme.dp(12)
-            radius: Theme.dp(10)
-            color: Theme.dark ? "#16161a" : "#ffffff"
+            radius: Theme.radius
+            color: Theme.cardBg
             border.width: Theme.hairline()
             border.color: Theme.border
             ColumnLayout {
@@ -251,9 +251,31 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - Theme.dp(48), Theme.dp(900))
         height: Math.min(parent.height - Theme.dp(48), Theme.dp(760))
-        radius: Theme.dp(12)
+        radius: Theme.radiusLg
         color: Theme.panelBg
         MouseArea { anchors.fill: parent }
+
+        Rectangle {
+            visible: Theme.dark; z: 6
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: modalCard.radius; anchors.rightMargin: modalCard.radius
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(6); anchors.bottomMargin: -Theme.dp(12)
+            anchors.leftMargin: Theme.dp(4); anchors.rightMargin: Theme.dp(4)
+            radius: modalCard.radius; color: Theme.shadowSoft
+        }
+        Rectangle {
+            visible: !Theme.dark
+            z: -1; anchors.fill: parent
+            anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
+            anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
+            radius: modalCard.radius; color: Theme.shadowDeep
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -275,14 +297,17 @@ Rectangle {
 
                     // Search box
                     Rectangle {
-                        Layout.fillWidth: true; implicitHeight: Theme.dp(30); radius: Theme.dp(6)
-                        color: Theme.e1; border.width: Theme.hairline(); border.color: searchIn.activeFocus ? Theme.blueAccent : Theme.border
+                        Layout.fillWidth: true; implicitHeight: Theme.dp(30); radius: Theme.radiusSm
+                        color: searchIn.activeFocus ? Theme.surfaceRaised : Theme.e1
+                        border.width: Theme.hairline(); border.color: searchIn.activeFocus ? Theme.focusBlue : Theme.border
+                        Behavior on border.color { ColorAnimation { duration: Theme.motionFast } }
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: Theme.dp(8); anchors.rightMargin: Theme.dp(6); spacing: Theme.dp(6)
-                            LucideIcon { name: "search"; size: Theme.dp(13); color: Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
+                            LucideIcon { name: "search"; size: Theme.dp(13); color: searchIn.activeFocus ? Theme.focusBlue : Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
                             TextInput {
                                 id: searchIn; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter
-                                color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); selectByMouse: true
+                                color: Theme.textPrimary; selectionColor: Theme.focusBlueSoft; selectedTextColor: Theme.textPrimary
+                                font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); selectByMouse: true
                                 text: overlay.searchQuery; onTextChanged: overlay.searchQuery = text
                                 Text { visible: !searchIn.text; anchors.verticalCenter: parent.verticalCenter; text: Theme.t("settings.searchPlaceholder", "搜索设置…"); color: Theme.textDisabled; font: searchIn.font }
                             }
@@ -290,19 +315,26 @@ Rectangle {
                         }
                     }
 
-                    // Primary nav buttons
+                    // Primary nav buttons (consistent cobalt rail with main Sidebar)
                     Repeater {
                         model: overlay.filteredNav
                         delegate: Rectangle {
                             id: navBtn
                             required property var modelData
                             readonly property bool sel: overlay.section === modelData.key && !overlay.needle
-                            Layout.fillWidth: true; implicitHeight: Theme.dp(32); radius: Theme.dp(6)
-                            color: sel ? Theme.e2 : (nMa.containsMouse ? Theme.e1 : "transparent")
+                            Layout.fillWidth: true; implicitHeight: Theme.dp(32); radius: Theme.radiusSm
+                            color: sel ? Theme.focusBlueSoft : (nMa.containsMouse ? Theme.e2 : "transparent")
+                            border.width: sel ? Theme.hairline() : 0; border.color: Theme.focusBlueBorder
+                            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                            Rectangle {
+                                visible: navBtn.sel
+                                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; anchors.leftMargin: Theme.dp(2)
+                                width: Theme.dp(2.5); height: Theme.dp(15); radius: Theme.dp(1.25); color: Theme.focusBlue
+                            }
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(8)
-                                LucideIcon { name: navBtn.modelData.icon; size: Theme.dp(14); color: navBtn.sel ? Theme.textPrimary : Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
-                                Text { text: navBtn.modelData.label; color: navBtn.sel ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: navBtn.sel ? Font.Medium : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
+                                LucideIcon { name: navBtn.modelData.icon; size: Theme.dp(14); color: navBtn.sel ? Theme.focusBlue : Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
+                                Text { text: navBtn.modelData.label; color: navBtn.sel ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(12); font.weight: navBtn.sel ? Font.DemiBold : Font.Normal; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
                             }
                             MouseArea {
                                 id: nMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -389,13 +421,17 @@ Rectangle {
                                             RowLayout {
                                                 id: langTrigRow; anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(8); spacing: Theme.dp(6)
                                                 Text { text: overlay.localeLabelFor(Backend.locale); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter }
-                                                LucideIcon { name: "chevron-down"; size: Theme.dp(13); color: Theme.textTertiary; rotation: langPopup.visible ? 180 : 0; Layout.alignment: Qt.AlignVCenter }
+                                                LucideIcon { name: "chevron-down"; size: Theme.dp(13); color: Theme.textTertiary; rotation: langPopup.visible ? 180 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } } }
                                             }
                                             MouseArea { id: langMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: langPopup.visible ? langPopup.close() : langPopup.open() }
                                             Popup {
                                                 id: langPopup; x: langTrigger.width - width; y: langTrigger.height + Theme.dp(6); width: Math.max(langTrigger.width, Theme.dp(236)); padding: Theme.dp(5)
                                                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                                                background: Rectangle { radius: Theme.dp(8); color: Theme.dark ? "#1b1b20" : "#ffffff"; border.width: Theme.hairline(); border.color: Theme.borderHover }
+                                                background: Rectangle {
+                                                    radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
+                                                    Rectangle { visible: Theme.dark; anchors.top: parent.top; anchors.topMargin: Theme.hairline(); anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: Theme.radius; anchors.rightMargin: Theme.radius; height: Theme.hairline(); color: Theme.edgeHighlightStrong }
+                                                    Rectangle { visible: !Theme.dark; z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
+                                                }
                                                 contentItem: ColumnLayout {
                                                     spacing: Theme.dp(2)
                                                     Repeater {
@@ -444,7 +480,7 @@ Rectangle {
                                                 var spec = overlay.keyToHotkeySpec(event)
                                                 if (spec.length > 0) { overlay.recordingHotkey = false; Backend.quickbarHotkey = spec }
                                             }
-                                            Text { id: hkTxt; anchors.centerIn: parent; text: overlay.recordingHotkey ? Theme.t("settings.quickbarHotkeyRecording", "请按下新的组合键…（Esc 取消）") : Backend.quickbarHotkey; color: overlay.recordingHotkey || hkMa.containsMouse ? Theme.textPrimary : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
+                                            Text { id: hkTxt; anchors.centerIn: parent; text: overlay.recordingHotkey ? Theme.t("settings.quickbarHotkeyRecording", "请按下新的组合键…（Esc 取消）") : Backend.quickbarHotkey; color: overlay.recordingHotkey || hkMa.containsMouse ? Theme.textPrimary : Theme.textSecondary; font.family: overlay.recordingHotkey ? Theme.fontUi : Theme.fontMono; font.pixelSize: Theme.fs(11) }
                                             MouseArea { id: hkMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { overlay.recordingHotkey = !overlay.recordingHotkey; if (overlay.recordingHotkey) hotkeyField.forceActiveFocus() } }
                                         }
                                         Text {
@@ -472,7 +508,7 @@ Rectangle {
                                             RowLayout {
                                                 anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(6); spacing: Theme.dp(8)
                                                 LucideIcon { name: "folder-open"; size: Theme.dp(13); color: Theme.textTertiary; Layout.alignment: Qt.AlignVCenter }
-                                                Text { text: modelData; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle; Layout.fillWidth: true }
+                                                Text { text: modelData; color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10.5); elide: Text.ElideMiddle; Layout.fillWidth: true }
                                                 UiBtn { iconName: "x"; iconSize: 12; btnHeight: 22; hPad: 3; ghost: true; danger: true; onClicked: Backend.removeExtraDir(modelData) }
                                             }
                                         }
@@ -497,7 +533,7 @@ Rectangle {
                                             anchors.fill: parent; anchors.leftMargin: Theme.dp(10); anchors.rightMargin: Theme.dp(10); spacing: Theme.dp(8)
                                             Text { text: Theme.t("settings.libraryDefault", "默认"); color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
                                             LucideIcon { name: "folder-open"; size: Theme.dp(13); color: defDirMa.containsMouse ? Theme.blueAccent : Theme.textTertiary }
-                                            Text { text: Backend.defaultLibraryDir; color: defDirMa.containsMouse ? Theme.blueAccent : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle; Layout.fillWidth: true }
+                                            Text { text: Backend.defaultLibraryDir; color: defDirMa.containsMouse ? Theme.focusBlue : Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10.5); elide: Text.ElideMiddle; Layout.fillWidth: true }
                                         }
                                         MouseArea { id: defDirMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: WinHelper.openPathInExplorer(Backend.defaultLibraryDir) }
                                         ToolTip.visible: defDirMa.containsMouse; ToolTip.delay: 350; ToolTip.text: Backend.defaultLibraryDir
@@ -527,7 +563,7 @@ Rectangle {
                                                     RowLayout {
                                                         anchors.fill: parent; spacing: Theme.dp(7)
                                                         LucideIcon { name: "folder-open"; size: Theme.dp(13); color: chMa2.containsMouse ? Theme.blueAccent : Theme.textTertiary }
-                                                        Text { text: libRow.modelData; color: chMa2.containsMouse ? Theme.blueAccent : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle; Layout.fillWidth: true }
+                                                        Text { text: libRow.modelData; color: chMa2.containsMouse ? Theme.focusBlue : Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10.5); elide: Text.ElideMiddle; Layout.fillWidth: true }
                                                     }
                                                     MouseArea { id: chMa2; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { var p = WinHelper.pickDirectory(overlay.hostWindow, Theme.t("settings.libraryChangeTitle", "选择新的字体库文件夹")); if (p && p !== libRow.modelData) Backend.changeLibraryDir(libRow.modelData, p) } }
                                                     ToolTip.visible: chMa2.containsMouse; ToolTip.delay: 350; ToolTip.text: Theme.t("settings.libraryChangeHint", "点击更换这个字体库的地址")
@@ -565,7 +601,7 @@ Rectangle {
                                             Text { visible: portInput.text.length === 0; anchors.centerIn: parent; text: Theme.t("settings.apiPortAuto", "自动"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11) }
                                             TextInput {
                                                 id: portInput; anchors.fill: parent; anchors.leftMargin: Theme.dp(8); anchors.rightMargin: Theme.dp(8)
-                                                verticalAlignment: TextInput.AlignVCenter; horizontalAlignment: TextInput.AlignHCenter; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                                                verticalAlignment: TextInput.AlignVCenter; horizontalAlignment: TextInput.AlignHCenter; color: Theme.textPrimary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(11)
                                                 validator: IntValidator { bottom: 0; top: 65535 }
                                                 function currentPortText() { var p = Backend.apiPort > 0 ? Backend.apiPort : Backend.apiRequestedPort; return p > 0 ? String(p) : "" }
                                                 Component.onCompleted: text = currentPortText()
@@ -938,7 +974,7 @@ Rectangle {
                                                 Text {
                                                     visible: Backend.updatePhase === "downloading" && Backend.updateTotalBytes > 0
                                                     text: Backend.updateProgressPercent + "%"
-                                                    color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: Font.Medium
+                                                    color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(11); font.weight: Font.Medium
                                                 }
                                             }
                                             Rectangle {
@@ -954,8 +990,8 @@ Rectangle {
                                                             ? Math.max(Theme.dp(48), Math.round(progTrack.width * 0.32))
                                                             : Math.max(Theme.dp(8), Math.round(progTrack.width * Math.max(0, Math.min(100, Backend.updateProgressPercent)) / 100.0)))
                                                     x: progTrack.indeterminate && Theme.reduceMotion ? Math.round((progTrack.width - width) / 2) : 0
-                                                    color: Theme.accent
-                                                    Behavior on width { enabled: !progTrack.indeterminate; NumberAnimation { duration: Theme.animMs(160) } }
+                                                    color: Theme.focusBlue
+                                                    Behavior on width { enabled: !progTrack.indeterminate; NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic } }
                                                     SequentialAnimation on x {
                                                         running: progTrack.visible && progTrack.indeterminate && !Theme.reduceMotion
                                                         loops: Animation.Infinite
@@ -1042,7 +1078,7 @@ Rectangle {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: Theme.dp(18); anchors.rightMargin: Theme.dp(18); spacing: Theme.dp(10)
                         Text { text: Theme.t("settings.instantApply", "所有改动即时生效，不需要点保存"); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.fillWidth: true }
-                        UiBtn { label: Theme.t("settings.done", "完成"); accent: true; onClicked: { overlay.recordingHotkey = false; overlay.closeRequested() } }
+                        UiBtn { label: Theme.t("settings.done", "完成"); primary: true; hPad: 14; onClicked: { overlay.recordingHotkey = false; overlay.closeRequested() } }
                     }
                 }
             }
@@ -1061,15 +1097,24 @@ Rectangle {
 
     // ══════════ LABEL RESYNC SUB-DIALOG ══════════
     Rectangle {
-        visible: overlay.resyncDialogOpen; anchors.fill: parent; color: Theme.dark ? "#8008080a" : "#3012121a"; z: 10
+        visible: overlay.resyncDialogOpen; anchors.fill: parent; color: Theme.scrim; z: 10
         MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onClicked: { if (!Backend.labelResyncBusy) overlay.resyncDialogOpen = false } onWheel: function(w) { w.accepted = true } }
         Rectangle {
-            anchors.centerIn: parent; width: Math.min(parent.width - Theme.dp(48), Theme.dp(460)); implicitHeight: resyncCol.implicitHeight + Theme.dp(32)
-            radius: Theme.dp(10); color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
+            id: resyncCard
+            anchors.centerIn: parent; anchors.verticalCenterOffset: -Theme.dp(14)
+            width: Math.min(parent.width - Theme.dp(48), Theme.dp(460)); implicitHeight: resyncCol.implicitHeight + Theme.dp(32)
+            radius: Theme.radiusLg; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
+            Rectangle { visible: Theme.dark; anchors.top: parent.top; anchors.topMargin: Theme.hairline(); anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: resyncCard.radius; anchors.rightMargin: resyncCard.radius; height: Theme.hairline(); color: Theme.edgeHighlightStrong }
+            Rectangle { visible: !Theme.dark; z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(5); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: resyncCard.radius; color: Theme.shadowDeep }
             MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
             ColumnLayout {
                 id: resyncCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(16); spacing: Theme.dp(12)
-                RowLayout { Layout.fillWidth: true; spacing: Theme.dp(8); LucideIcon { name: "folder-sync"; size: Theme.dp(15); color: Theme.textPrimary } Text { text: Theme.t("settings.labelResync", "按证据重算目录名"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold; Layout.fillWidth: true } }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: Theme.dp(8)
+                    LucideIcon { name: "folder-sync"; size: Theme.dp(15); color: Theme.focusBlue }
+                    Text { text: Theme.t("settings.labelResync", "按证据重算目录名"); color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold; Layout.fillWidth: true }
+                    UiBtn { iconName: "x"; ghost: true; btnHeight: 24; hPad: 0; iconSize: 12; enabledBtn: !Backend.labelResyncBusy; onClicked: overlay.resyncDialogOpen = false }
+                }
                 Text {
                     text: Backend.labelResyncBusy ? Theme.t("labelResync.loading", "正在检查字体库…")
                         : (Backend.labelResyncReport && Backend.labelResyncReport.checked !== undefined
@@ -1086,16 +1131,17 @@ Rectangle {
                 }
                 Rectangle {
                     visible: !!(Backend.labelResyncReport && Backend.labelResyncReport.samples && Backend.labelResyncReport.samples.length > 0)
-                    Layout.fillWidth: true; implicitHeight: Math.min(Theme.dp(140), sampleCol.implicitHeight + Theme.dp(12)); radius: Theme.dp(6); color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border; clip: true
+                    Layout.fillWidth: true; implicitHeight: Math.min(Theme.dp(140), sampleCol.implicitHeight + Theme.dp(12)); radius: Theme.radiusSm; color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border; clip: true
                     Flickable {
                         anchors.fill: parent; anchors.margins: Theme.dp(6); contentWidth: width; contentHeight: sampleCol.implicitHeight; clip: true
-                        ColumnLayout { id: sampleCol; width: parent.width; spacing: Theme.dp(4); Repeater { model: (Backend.labelResyncReport && Backend.labelResyncReport.samples) ? Backend.labelResyncReport.samples : []; delegate: Text { text: modelData; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); elide: Text.ElideMiddle; Layout.fillWidth: true } } }
+                        ScrollBar.vertical: UiScrollBar {}
+                        ColumnLayout { id: sampleCol; width: parent.width; spacing: Theme.dp(4); Repeater { model: (Backend.labelResyncReport && Backend.labelResyncReport.samples) ? Backend.labelResyncReport.samples : []; delegate: Text { text: modelData; color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); elide: Text.ElideMiddle; Layout.fillWidth: true } } }
                     }
                 }
                 RowLayout {
                     Layout.fillWidth: true; spacing: Theme.dp(8); Item { Layout.fillWidth: true }
                     UiBtn { label: Theme.t("bulk.cancel", "取消"); enabledBtn: !Backend.labelResyncBusy; onClicked: overlay.resyncDialogOpen = false }
-                    UiBtn { label: Theme.t("qt.settings.resyncApply", "应用重命名"); accent: true; enabledBtn: !Backend.labelResyncBusy && !!(Backend.labelResyncReport && Backend.labelResyncReport.changed > 0); onClicked: Backend.runLabelResync(false) }
+                    UiBtn { label: Theme.t("qt.settings.resyncApply", "应用重命名"); primary: true; hPad: 12; enabledBtn: !Backend.labelResyncBusy && !!(Backend.labelResyncReport && Backend.labelResyncReport.changed > 0); onClicked: Backend.runLabelResync(false) }
                 }
             }
         }

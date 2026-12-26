@@ -53,8 +53,8 @@ Item {
     ListView {
         id: singleList
         visible: !root.multiColumn; anchors.fill: parent
-        anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); anchors.topMargin: Theme.dp(10); anchors.bottomMargin: Theme.dp(10)
-        clip: true; spacing: Theme.dp(10); model: !root.multiColumn ? Backend.familyModel : null; cacheBuffer: root.rowHeight * 2
+        anchors.leftMargin: Theme.dp(14); anchors.rightMargin: Theme.dp(14); anchors.topMargin: Theme.dp(12); anchors.bottomMargin: Theme.dp(12)
+        clip: true; spacing: Theme.dp(11); model: !root.multiColumn ? Backend.familyModel : null; cacheBuffer: root.rowHeight * 2
         ScrollBar.vertical: UiScrollBar {}
         delegate: Item {
             width: singleList.width - Theme.dp(10); height: singleCard.implicitHeight
@@ -74,65 +74,23 @@ Item {
         }
     }
 
-    Rectangle {
+    UiEmptyState {
         visible: Backend.familyModel.count === 0
-        anchors.centerIn: parent
-        width: Math.min(parent.width - Theme.dp(40), Theme.dp(360))
-        height: emptyCol.implicitHeight + Theme.dp(40)
-        radius: Theme.radiusLg
-        color: Theme.cardBg
-        border.width: Theme.hairline()
-        border.color: Theme.border
-
-        Column {
-            id: emptyCol
-            anchors.centerIn: parent
-            width: parent.width - Theme.dp(40)
-            spacing: Theme.dp(10)
-
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Theme.dp(42); height: Theme.dp(42); radius: Theme.dp(10)
-                color: Backend.scanning ? Theme.focusBlueSoft : Theme.e1
-                border.width: Theme.hairline()
-                border.color: Backend.scanning ? Theme.focusBlueBorder : Theme.border
-                LucideIcon {
-                    anchors.centerIn: parent
-                    name: Backend.scanning ? "refresh-cw" : (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 ? "search" : "library")
-                    size: Theme.dp(18)
-                    color: Backend.scanning ? Theme.focusBlue : Theme.textSecondary
-                    RotationAnimation on rotation { running: Backend.scanning && !Theme.reduceMotion; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
-                }
-            }
-
-            Text {
-                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                text: Backend.scanning
-                    ? Theme.t("scan.finding", "正在查找你的字体…")
-                    : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
-                color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
-            }
-
-            Text {
-                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                text: Backend.scanning
-                    ? Theme.t("qt.empty.scanningSub", "正在索引系统与本地字体目录，请稍候…")
-                    : ((Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all")
-                        ? Theme.t("qt.empty.filteredSub", "尝试调整关键词或清除部分筛选条件以查看更多字族。")
-                        : Theme.t("qt.empty.librarySub", "可以将字体文件或文件夹直接拖拽到此窗口导入。"))
-                color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); lineHeight: 1.4
-            }
-
-            Item { width: 1; height: Theme.dp(2); visible: !Backend.scanning && (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all") }
-
-            UiBtn {
-                visible: !Backend.scanning && (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all")
-                anchors.horizontalCenter: parent.horizontalCenter
-                iconName: "rotate-ccw"
-                label: Theme.t("empty.action.clearFilters", "清除筛选")
-                btnHeight: 30; hPad: 14; primary: true
-                onClicked: Backend.resetAllFilters()
-            }
-        }
+        anchors.fill: parent
+        tone: Backend.scanning ? "cobalt" : "neutral"
+        spinning: Backend.scanning
+        iconName: Backend.scanning ? "refresh-cw" : (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 ? "search" : "library")
+        title: Backend.scanning
+            ? Theme.t("scan.finding", "正在查找你的字体…")
+            : Theme.t("empty.filtered.title", "没有符合筛选条件的字体")
+        subtitle: Backend.scanning
+            ? Theme.t("qt.empty.scanningSub", "正在索引系统与本地字体目录，请稍候…")
+            : ((Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all")
+                ? Theme.t("qt.empty.filteredSub", "尝试调整关键词或清除部分筛选条件以查看更多字族。")
+                : Theme.t("qt.empty.librarySub", "可以将字体文件或文件夹直接拖拽到此窗口导入。"))
+        actionLabel: (!Backend.scanning && (Backend.searchQuery !== "" || Backend.activeFilterCount > 0 || Backend.navMode !== "all"))
+            ? Theme.t("empty.action.clearFilters", "清除筛选") : ""
+        actionIcon: "rotate-ccw"
+        onActionTriggered: Backend.resetAllFilters()
     }
 }

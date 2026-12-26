@@ -4,7 +4,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: bar
-    visible: opacity > 0.01
+    visible: Backend.selectionCount > 0 || opacity > 0.01
     opacity: Backend.selectionCount > 0 ? 1.0 : 0.0
     readonly property real maxW: parent ? Math.max(Theme.dp(280), parent.width - Theme.dp(32)) : Theme.dp(940)
     width: Math.min(maxW, Math.max(Theme.dp(220), barFlow.childrenRect.width) + Theme.dp(28))
@@ -13,13 +13,32 @@ Rectangle {
     color: Theme.panelBg
     border.width: Theme.hairline()
     border.color: Theme.borderHover
-    Behavior on opacity { NumberAnimation { duration: Theme.animMs(100); easing.type: Easing.OutCubic } }
+    transform: Translate {
+        y: Backend.selectionCount > 0 ? 0 : Theme.dp(10)
+        Behavior on y { NumberAnimation { duration: Backend.selectionCount > 0 ? Theme.motionBase : Theme.motionExit; easing.type: Easing.OutCubic } }
+    }
+    Behavior on opacity { NumberAnimation { duration: Backend.selectionCount > 0 ? Theme.motionBase : Theme.motionExit; easing.type: Easing.OutCubic } }
 
-    // Elevated floating shadow
+    // Dark top-edge rim / light layered elevation shadow
     Rectangle {
+        visible: Theme.dark
+        anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: bar.radius; anchors.rightMargin: bar.radius
+        height: Theme.hairline(); color: Theme.edgeHighlightStrong
+    }
+    Rectangle {
+        visible: !Theme.dark
         z: -1; anchors.fill: parent
-        anchors.topMargin: Theme.dp(3); anchors.bottomMargin: -Theme.dp(5)
-        anchors.leftMargin: Theme.dp(2); anchors.rightMargin: Theme.dp(2)
+        anchors.topMargin: Theme.dp(4); anchors.bottomMargin: -Theme.dp(6)
+        anchors.leftMargin: Theme.dp(3); anchors.rightMargin: Theme.dp(3)
+        radius: bar.radius; color: Theme.shadowSoft
+    }
+    Rectangle {
+        visible: !Theme.dark
+        z: -1; anchors.fill: parent
+        anchors.topMargin: Theme.dp(1); anchors.bottomMargin: -Theme.dp(3)
+        anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
         radius: bar.radius; color: Theme.shadowDeep
     }
 
@@ -112,7 +131,8 @@ Rectangle {
         }
         background: Rectangle {
             radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
-            Rectangle { z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
+            Rectangle { visible: Theme.dark; anchors.top: parent.top; anchors.topMargin: Theme.hairline(); anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: Theme.radius; anchors.rightMargin: Theme.radius; height: Theme.hairline(); color: Theme.edgeHighlightStrong }
+            Rectangle { visible: !Theme.dark; z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
         }
         contentItem: ColumnLayout {
             id: colPickCol; spacing: Theme.dp(5)
@@ -160,7 +180,7 @@ Rectangle {
                                 anchors.fill: parent; anchors.leftMargin: Theme.dp(7); anchors.rightMargin: Theme.dp(7); spacing: Theme.dp(6)
                                 LucideIcon { name: "folder-open"; size: Theme.dp(12); color: Theme.textTertiary }
                                 Text { text: cItem.modelData.name; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideRight; Layout.fillWidth: true }
-                                Text { text: String(cItem.modelData.count); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                                Text { text: String(cItem.modelData.count); color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9) }
                             }
                             MouseArea {
                                 id: ciMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -188,7 +208,8 @@ Rectangle {
         }
         background: Rectangle {
             radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
-            Rectangle { z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
+            Rectangle { visible: Theme.dark; anchors.top: parent.top; anchors.topMargin: Theme.hairline(); anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: Theme.radius; anchors.rightMargin: Theme.radius; height: Theme.hairline(); color: Theme.edgeHighlightStrong }
+            Rectangle { visible: !Theme.dark; z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
         }
         contentItem: ColumnLayout {
             id: tagPickCol; spacing: Theme.dp(5)
@@ -236,7 +257,7 @@ Rectangle {
                                 anchors.fill: parent; anchors.leftMargin: Theme.dp(7); anchors.rightMargin: Theme.dp(7); spacing: Theme.dp(6)
                                 Rectangle { implicitWidth: Theme.dp(7); implicitHeight: Theme.dp(7); radius: implicitWidth / 2; color: tItem.modelData.color ? Theme.tagColorHex(tItem.modelData.color) : Theme.textTertiary }
                                 Text { text: tItem.modelData.name; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); elide: Text.ElideRight; Layout.fillWidth: true }
-                                Text { text: String(tItem.modelData.count); color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9) }
+                                Text { text: String(tItem.modelData.count); color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9) }
                             }
                             MouseArea {
                                 id: tiMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

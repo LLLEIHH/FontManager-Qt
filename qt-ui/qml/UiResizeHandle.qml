@@ -32,16 +32,16 @@ Item {
         anchors.left: handle.leftEdge ? parent.left : undefined
         anchors.right: handle.leftEdge ? undefined : parent.right
         width: Theme.hairline()
-        color: handle.hot ? Theme.blueAccent : Theme.border
+        color: handle.hot ? Theme.focusBlue : Theme.border
     }
     Rectangle {
         anchors.fill: parent
         opacity: rMa.pressed ? 0.24 : (rMa.containsMouse ? 0.14 : 0.0)
-        Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: handle.leftEdge ? Theme.blueAccent : "transparent" }
-            GradientStop { position: 1.0; color: handle.leftEdge ? "transparent" : Theme.blueAccent }
+            GradientStop { position: 0.0; color: handle.leftEdge ? Theme.focusBlue : "transparent" }
+            GradientStop { position: 1.0; color: handle.leftEdge ? "transparent" : Theme.focusBlue }
         }
     }
     LucideIcon {
@@ -51,7 +51,7 @@ Item {
         strokeWidth: 1.5
         color: rMa.pressed ? Theme.textPrimary : Theme.textTertiary
         opacity: handle.hot ? 0.95 : 0.0
-        Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
     }
     MouseArea {
         id: rMa

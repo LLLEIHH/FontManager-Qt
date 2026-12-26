@@ -133,26 +133,47 @@ Rectangle {
     onPreviewSizeChanged: if (card.expanded || facePopover.visible) Qt.callLater(card.prefetchExpandedFaces)
     onActiveCountChanged: if (card.expanded || facePopover.visible) card.refreshExpandedRows()
 
-    implicitHeight: mainCol.implicitHeight + Theme.dp(24)
+    implicitHeight: mainCol.implicitHeight + Theme.dp(26)
     radius: Theme.radius
     color: selected ? Theme.cardSelected : (multiChecked ? Theme.focusBlueSoft : (cardHover.hovered ? Theme.cardHover : Theme.cardBg))
     border.width: selected ? Math.max(Theme.hairline() * 1.5, 1.0) : Theme.hairline()
     border.color: selected ? Theme.focusBlueBorder : (multiChecked ? Theme.focusBlueBorder : (cardHover.hovered ? Theme.borderHover : Theme.border))
     opacity: (anyActive || source === "system") ? 1.0 : 0.92
-    Behavior on color { ColorAnimation { duration: Theme.animMs(90); easing.type: Easing.OutCubic } }
-    Behavior on border.color { ColorAnimation { duration: Theme.animMs(90); easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
-    // Lightweight pure-QML elevation shadow (zero extra GPU/DLL overhead)
+    // Dark-mode subtle top-edge light rim on hover/selection
+    Rectangle {
+        visible: Theme.dark && (cardHover.hovered || card.selected)
+        anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: card.radius; anchors.rightMargin: card.radius
+        height: Theme.hairline()
+        color: card.selected ? Theme.edgeHighlightStrong : Theme.edgeHighlight
+    }
+
+    // Light-mode two-layer elevation shadow (ambient + direct, pure QML)
     Rectangle {
         z: -1
+        visible: !Theme.dark
+        anchors.fill: parent
+        anchors.topMargin: Theme.dp(2)
+        anchors.bottomMargin: -Theme.dp(cardHover.hovered || card.selected ? 4 : 2)
+        anchors.leftMargin: Theme.dp(2)
+        anchors.rightMargin: Theme.dp(2)
+        radius: card.radius
+        color: Theme.shadowSoft
+    }
+    Rectangle {
+        z: -1
+        visible: !Theme.dark && (cardHover.hovered || card.selected)
         anchors.fill: parent
         anchors.topMargin: Theme.dp(1)
         anchors.bottomMargin: -Theme.dp(2)
         anchors.leftMargin: Theme.dp(1)
         anchors.rightMargin: Theme.dp(1)
         radius: card.radius
-        color: cardHover.hovered || card.selected ? Theme.shadowDeep : Theme.shadowSoft
-        visible: !Theme.dark || cardHover.hovered || card.selected
+        color: Theme.shadowDirect
     }
 
     // Crisp left cobalt selection indicator
@@ -225,10 +246,14 @@ Rectangle {
                     color: Theme.e1; border.width: Theme.hairline(); border.color: Theme.border
                     Text { id: coordLbl; anchors.centerIn: parent; text: fRow.faceData.coordLabel || ""; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9) }
                 }
-                Text {
-                    visible: fRow.showExtras; text: Theme.t("copy.done", "已复制"); color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
-                    opacity: fRow.isCopied ? 1.0 : 0.0; Layout.alignment: Qt.AlignVCenter
-                    Behavior on opacity { NumberAnimation { duration: Theme.animMs(120) } }
+                RowLayout {
+                    visible: fRow.showExtras
+                    spacing: Theme.dp(3)
+                    opacity: fRow.isCopied ? 1.0 : 0.0
+                    Layout.alignment: Qt.AlignVCenter
+                    Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                    LucideIcon { name: "check"; size: Theme.dp(11); strokeWidth: 2.2; color: Theme.activeGreen; Layout.alignment: Qt.AlignVCenter }
+                    Text { text: Theme.t("copy.done", "已复制"); color: Theme.activeGreen; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.Medium; Layout.alignment: Qt.AlignVCenter }
                 }
                 Item { visible: fRow.showExtras; Layout.fillWidth: true; implicitHeight: 1 }
                 RowLayout {
@@ -254,7 +279,7 @@ Rectangle {
                                 : (appMa.pressed && !Backend.busy ? Theme.e4 : (isHotBtn ? Theme.e3 : Theme.e1))
                             border.width: Theme.hairline()
                             border.color: isRunning ? Theme.activeGreen : (isHotBtn ? Theme.borderHover : Theme.border)
-                            Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
+                            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
                             Text {
                                 id: appLbl
@@ -368,7 +393,7 @@ Rectangle {
 
     ColumnLayout {
         id: mainCol
-        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(12); spacing: Theme.dp(8)
+        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(13); spacing: Theme.dp(9)
 
         // Card Header Row (calm resting state; progressive hover reveal + running app quick-apply)
         RowLayout {
@@ -378,17 +403,17 @@ Rectangle {
             Rectangle {
                 id: chkBox
                 readonly property bool shown: card.multiChecked || cardHover.hovered || Backend.selectionCount > 0
-                implicitWidth: Theme.dp(15); implicitHeight: Theme.dp(15); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
+                implicitWidth: Theme.dp(15); implicitHeight: Theme.dp(15); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs
                 color: card.multiChecked ? Theme.focusBlue : (chkMa.containsMouse ? Theme.e2 : "transparent")
                 border.width: Theme.hairline(); border.color: card.multiChecked ? Theme.focusBlue : Theme.borderHover
                 opacity: shown ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: Theme.animMs(85) } }
-                LucideIcon { visible: card.multiChecked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.4; color: "#ffffff" }
+                Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+                LucideIcon { visible: card.multiChecked; anchors.centerIn: parent; name: "check"; size: Theme.dp(10); strokeWidth: 2.4; color: Theme.onPrimary }
                 MouseArea { id: chkMa; anchors.fill: parent; anchors.margins: -Theme.dp(4); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: function(m) { m.accepted = true; Backend.toggleSelect(card.familyName) } }
             }
 
             // Active status dot
-            Rectangle { visible: card.anyActive; implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2; color: card.sessionActive ? Theme.blueAccent : Theme.activeGreen }
+            Rectangle { visible: card.anyActive; implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2; color: card.sessionActive ? Theme.focusBlue : Theme.activeGreen }
 
             // Family display name
             Text {
@@ -396,11 +421,18 @@ Rectangle {
                 elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: Theme.dp(48); Layout.alignment: Qt.AlignVCenter
             }
 
-            // Format / VAR pill (quiet metadata pill)
+            // Format / VAR metadata (quiet mono text for static formats; subtle cobalt pill only for VAR)
             Rectangle {
-                implicitHeight: Theme.dp(18); implicitWidth: fmtLbl.implicitWidth + Theme.dp(9); Layout.alignment: Qt.AlignVCenter; radius: Theme.dp(4)
-                color: card.isVariable ? Theme.focusBlueSoft : Theme.e1; border.width: Theme.hairline(); border.color: card.isVariable ? Theme.focusBlueBorder : Theme.borderSubtle
-                Text { id: fmtLbl; anchors.centerIn: parent; text: card.isVariable ? "VAR" : card.format.toUpperCase(); color: card.isVariable ? Theme.focusBlue : Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); font.weight: card.isVariable ? Font.DemiBold : Font.Medium }
+                visible: card.isVariable
+                implicitHeight: Theme.dp(18); implicitWidth: varLbl.implicitWidth + Theme.dp(9); Layout.alignment: Qt.AlignVCenter; radius: Theme.radiusXs
+                color: Theme.focusBlueSoft; border.width: Theme.hairline(); border.color: Theme.focusBlueBorder
+                Text { id: varLbl; anchors.centerIn: parent; text: "VAR"; color: Theme.focusBlue; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9); font.weight: Font.DemiBold }
+            }
+            Text {
+                visible: !card.isVariable && card.format.length > 0
+                text: card.format.toUpperCase()
+                color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9.5); font.weight: Font.Medium
+                Layout.alignment: Qt.AlignVCenter
             }
 
             // Broken faces indicator
@@ -417,7 +449,7 @@ Rectangle {
                 border.color: card.expanded ? Theme.focusBlueBorder : Theme.border
                 RowLayout {
                     id: stRow; anchors.centerIn: parent; spacing: Theme.dp(3)
-                    LucideIcon { name: "chevron-right"; size: Theme.dp(11); color: card.expanded ? Theme.focusBlue : Theme.textTertiary; rotation: card.expanded ? 90 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } } }
+                    LucideIcon { name: "chevron-right"; size: Theme.dp(11); color: card.expanded ? Theme.focusBlue : Theme.textTertiary; rotation: card.expanded ? 90 : 0; Layout.alignment: Qt.AlignVCenter; Behavior on rotation { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } } }
                     Text {
                         text: card.partialActive
                             ? Theme.t("card.stylesPartial", "{active}/{total} 已启用", { active: card.activeCount, total: card.faceCount })
@@ -450,7 +482,7 @@ Rectangle {
             RowLayout {
                 visible: card.rating > 0; spacing: Theme.dp(2); Layout.alignment: Qt.AlignVCenter
                 LucideIcon { name: "star"; size: Theme.dp(11); filled: true; color: Theme.starAmber; Layout.alignment: Qt.AlignVCenter }
-                Text { text: card.rating.toString(); color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
+                Text { text: card.rating.toString(); color: Theme.starAmber; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10); Layout.alignment: Qt.AlignVCenter }
             }
 
             // Hover-revealed quick apply buttons for running design apps (PS / AI / CDR)
@@ -473,7 +505,7 @@ Rectangle {
                         opacity: Backend.busy ? 0.45 : 1.0
                         color: isHot ? Theme.activeGreen : Theme.greenBg
                         border.width: Theme.hairline(); border.color: Theme.activeGreen
-                        Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+                        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
                         Text {
                             id: qaLbl; anchors.centerIn: parent; text: quickAppBtn.modelData.lbl
                             color: quickAppBtn.isHot ? (Theme.dark ? "#0b0b0b" : "#ffffff") : Theme.activeGreen
@@ -520,28 +552,22 @@ Rectangle {
 
             IconTip { visible: card.source === "system"; implicitWidth: Theme.dp(22); implicitHeight: Theme.dp(22); iconName: "lock"; tip: Theme.t("card.osManaged", "由操作系统管理 — 无法停用") }
 
-            // Activation pill toggle (supports blue sessionActive)
-            Rectangle {
-                visible: card.source !== "system"; implicitWidth: Theme.dp(34); implicitHeight: Theme.dp(18); Layout.alignment: Qt.AlignVCenter; radius: implicitHeight / 2
-                color: card.anyActive ? (card.sessionActive ? Theme.blueAccent : Theme.activeGreen) : (Theme.dark ? "#28ffffff" : "#220f172a")
-                border.width: Theme.hairline(); border.color: card.anyActive ? color : Theme.border
-                Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
-                Rectangle {
-                    width: parent.height - Theme.dp(4); height: width; radius: width / 2; anchors.verticalCenter: parent.verticalCenter
-                    x: card.anyActive ? (parent.width - width - Theme.dp(2)) : Theme.dp(2); color: "#ffffff"
-                    border.width: Theme.hairline(); border.color: Theme.dark ? "transparent" : "#180f172a"
-                    Behavior on x { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
-                }
-                MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: function(m) { m.accepted = true; var next = !card.anyActive; Backend.toggleFamilyActive(card.familyName, next); Backend.playSound(next ? "toggle-on" : "toggle-off") }
+            // Unified activation toggle switch (supports cobalt sessionActive)
+            UiToggle {
+                visible: card.source !== "system"
+                pillW: 34; pillH: 18
+                checked: card.anyActive
+                onColor: card.sessionActive ? Theme.focusBlue : Theme.activeGreen
+                onToggled: function(next) {
+                    Backend.toggleFamilyActive(card.familyName, next)
+                    Backend.playSound(next ? "toggle-on" : "toggle-off")
                 }
             }
         }
 
-        // Crisp 1:1 Physical-Pixel Rust Swash Font Preview
+        // Crisp 1:1 Physical-Pixel Rust Swash Font Preview (hero of the card)
         Item {
-            Layout.fillWidth: true; Layout.preferredHeight: Math.max(Theme.dp(48), Math.round(card.previewSize * 1.65)); clip: true
+            Layout.fillWidth: true; Layout.preferredHeight: Math.max(Theme.dp(50), Math.round(card.previewSize * 1.68)); clip: true
             FontPreview { id: previewItem; anchors.fill: parent; faceId: card.activePreviewFaceId; text: card.effectiveSample; fontSize: card.previewSize; color: Theme.previewColor; variation: card.activePreviewVariation }
             Rectangle {
                 id: skelBar
@@ -578,8 +604,8 @@ Rectangle {
             Layout.fillWidth: true; clip: true; visible: implicitHeight > 0.5
             implicitHeight: (card.allowInlineExpand && card.expanded && card.expandedRows.length > 0) ? stylesInner.implicitHeight : 0
             opacity: (card.allowInlineExpand && card.expanded) ? 1.0 : 0.0
-            Behavior on implicitHeight { NumberAnimation { duration: Theme.animMs(170); easing.type: Easing.OutCubic } }
-            Behavior on opacity { NumberAnimation { duration: Theme.animMs(140); easing.type: Easing.OutCubic } }
+            Behavior on implicitHeight { NumberAnimation { duration: Theme.motionBase; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
             ColumnLayout {
                 id: stylesInner; anchors.left: parent.left; anchors.right: parent.right; spacing: 0
@@ -610,9 +636,14 @@ Rectangle {
             y = (gp.y + popH > winH - Theme.dp(12)) ? Math.max(-gp.y + Theme.dp(12), Theme.dp(30) - popH) : Theme.dp(38)
         }
         onClosed: card.clearHoverPreview()
-        background: Rectangle { radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover }
+        background: Rectangle {
+            radius: Theme.radius; color: Theme.panelBg; border.width: Theme.hairline(); border.color: Theme.borderHover
+            Rectangle { visible: Theme.dark; anchors.top: parent.top; anchors.topMargin: Theme.hairline(); anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: Theme.radius; anchors.rightMargin: Theme.radius; height: Theme.hairline(); color: Theme.edgeHighlightStrong }
+            Rectangle { visible: !Theme.dark; z: -1; anchors.fill: parent; anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4); anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1); radius: Theme.radius; color: Theme.shadowDeep }
+        }
         contentItem: ListView {
             id: facePopList; clip: true; spacing: 0; model: card.expandedRows
+            ScrollBar.vertical: UiScrollBar {}
             HoverHandler { id: popAreaHover; onHoveredChanged: if (hovered) hoverClearTimer.stop(); else hoverClearTimer.restart() }
             delegate: FaceRow { width: facePopList.width; faceData: modelData; showExtras: false }
         }

@@ -18,6 +18,7 @@ Rectangle {
     property bool primary: false
     property bool active: false
     property bool danger: false
+    property bool dangerSolid: false
     property bool ghost: false
     property bool dashed: false
     property bool enabledBtn: true
@@ -26,7 +27,8 @@ Rectangle {
 
     readonly property bool isHot: bMa.containsMouse && enabledBtn
     readonly property color fgColor: customFg.a > 0 ? customFg
-        : primary ? "#ffffff"
+        : primary ? Theme.onPrimary
+        : dangerSolid ? Theme.onDanger
         : danger ? Theme.expiryRed
         : active ? Theme.focusBlue
         : (accent || isHot) ? Theme.textPrimary : Theme.textSecondary
@@ -36,19 +38,32 @@ Rectangle {
     Layout.alignment: Qt.AlignVCenter
     radius: Theme.dp(radiusDp)
     color: dashed ? (isHot ? Theme.e1 : "transparent")
-        : primary ? (bMa.pressed ? (Theme.dark ? "#4385f5" : "#1d4ed8") : (isHot ? (Theme.dark ? "#6da6ff" : "#1d4ed8") : Theme.focusBlue))
-        : danger ? (isHot ? Theme.redBg : (ghost ? "transparent" : Theme.e1))
-        : active ? (isHot ? Theme.focusBlueSoft : Theme.focusBlueSoft)
+        : primary ? (bMa.pressed ? Theme.focusBluePressed : (isHot ? Theme.focusBlueHover : Theme.focusBlue))
+        : dangerSolid ? (bMa.pressed ? Theme.dangerPressed : (isHot ? Theme.dangerHover : Theme.expiryRed))
+        : danger ? (bMa.pressed ? Theme.redBg : (isHot ? Theme.redBg : (ghost ? "transparent" : Theme.e1)))
+        : active ? (bMa.pressed ? Theme.focusBlueSoftHover : (isHot ? Theme.focusBlueSoftHover : Theme.focusBlueSoft))
         : accent ? (bMa.pressed ? Theme.e3 : (isHot ? Theme.e3 : Theme.surfaceRaised))
         : ghost ? (bMa.pressed ? Theme.e3 : (isHot ? Theme.e2 : "transparent"))
         : (bMa.pressed ? Theme.e3 : (isHot ? Theme.e2 : Theme.surfaceRaised))
-    border.width: (ghost || dashed || primary) ? 0 : Theme.hairline()
-    border.color: danger ? Theme.expiryRed
+    border.width: (ghost || dashed || primary || dangerSolid) ? 0 : Theme.hairline()
+    border.color: danger ? (isHot ? Theme.expiryRed : Theme.redBorder)
         : active ? Theme.focusBlueBorder
         : (isHot ? Theme.borderHover : Theme.border)
     opacity: enabledBtn ? 1.0 : 0.45
-    Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
-    Behavior on border.color { ColorAnimation { duration: Theme.animMs(90) } }
+    scale: (bMa.pressed && enabledBtn) ? 0.975 : 1.0
+    Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: Theme.motionInstant; easing.type: Easing.OutCubic } }
+
+    // Subtle dark-mode top-edge glint on elevated/filled buttons
+    Rectangle {
+        visible: Theme.dark && !btn.ghost && !btn.dashed
+        anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: btn.radius; anchors.rightMargin: btn.radius
+        height: Theme.hairline()
+        color: (btn.primary || btn.dangerSolid) ? Theme.edgeHighlightStrong : Theme.edgeHighlight
+    }
 
     Loader {
         anchors.fill: parent
@@ -81,6 +96,7 @@ Rectangle {
     RowLayout {
         id: bRow
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: (btn.iconName.length > 0 && btn.label.length > 0 && btn.trailingIcon.length === 0) ? -Theme.dp(1) : 0
         spacing: Theme.dp(5)
         LucideIcon {
             visible: btn.iconName.length > 0
@@ -96,7 +112,7 @@ Rectangle {
             color: btn.fgColor
             font.family: Theme.fontUi
             font.pixelSize: Theme.fs(btn.fontSize)
-            font.weight: (btn.primary || btn.accent || btn.active) ? Font.Medium : Font.Normal
+            font.weight: (btn.primary || btn.dangerSolid || btn.accent || btn.active) ? Font.Medium : Font.Normal
             Layout.alignment: Qt.AlignVCenter
         }
         LucideIcon {
@@ -115,7 +131,7 @@ Rectangle {
         hoverEnabled: true
         enabled: btn.enabledBtn
         cursorShape: Qt.PointingHandCursor
-        onClicked: btn.clicked()
+        onClicked: function(m) { m.accepted = true; btn.clicked() }
     }
     ToolTip.visible: bMa.containsMouse && btn.hintText.length > 0
     ToolTip.delay: 400

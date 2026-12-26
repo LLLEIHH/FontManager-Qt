@@ -1390,6 +1390,8 @@
   "qt.about.repoBtn": "FontManager-Qt-Repo",
   "qt.about.upstreamBtn": "Originalprojekt (IIEOzo)",
   "qt.about.openDataDir": "Datenordner öffnen",
+  "qt.about.groupWorkflow": "Kern-Rendering & Schrift-Workflow",
+  "qt.about.groupSystem": "Systemintegration & Datenverwaltung",
   "qt.update.modeTitle": "Aktualisierungsmodus",
   "qt.update.modeAuto": "Stilles Hintergrund-Update",
   "qt.update.modeManual": "Installer manuell laden",

@@ -177,10 +177,13 @@ Rectangle {
         signal clicked()
         implicitHeight: Theme.dp(24); implicitWidth: sbTxt.implicitWidth + Theme.dp(14); Layout.alignment: Qt.AlignVCenter
         radius: Theme.radiusSm; opacity: enabledBtn ? 1.0 : 0.45
-        color: active ? Theme.focusBlueSoft : (accentGreen ? Theme.greenBg : (sbMa.containsMouse ? Theme.e2 : Theme.e1))
+        color: active ? (sbMa.containsMouse ? Theme.focusBlueSoftHover : Theme.focusBlueSoft)
+             : (accentGreen ? Theme.greenBg : (sbMa.pressed ? Theme.e3 : (sbMa.containsMouse ? Theme.e2 : Theme.e1)))
         border.width: Theme.hairline()
-        border.color: accentGreen ? Theme.activeGreen : (active ? Theme.focusBlueBorder : (sbMa.containsMouse ? Theme.borderHover : Theme.borderSubtle))
-        Behavior on color { ColorAnimation { duration: Theme.animMs(85) } }
+        border.color: accentGreen ? Theme.greenBorder : (active ? Theme.focusBlueBorder : (sbMa.containsMouse ? Theme.borderHover : Theme.borderSubtle))
+        scale: (sbMa.pressed && enabledBtn) ? 0.97 : 1.0
+        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.motionInstant; easing.type: Easing.OutCubic } }
         Text {
             id: sbTxt; anchors.centerIn: parent; text: sbtn.label
             color: sbtn.accentGreen ? Theme.activeGreen : (sbtn.active ? Theme.focusBlue : Theme.textPrimary)
@@ -217,21 +220,14 @@ Rectangle {
                         elide: Text.ElideRight; Layout.fillWidth: true
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Backend.copyText(panel.familyName, Theme.t("toast.copied", "已复制{what}", { what: " " + panel.familyName })) }
                     }
-                    Rectangle {
+                    UiToggle {
                         visible: !panel.isSystemFamily
-                        implicitWidth: Theme.dp(34); implicitHeight: Theme.dp(18); Layout.alignment: Qt.AlignVCenter; radius: implicitHeight / 2
-                        color: panel.familyAnyActive ? (panel.meta.sessionActive ? Theme.blueAccent : Theme.activeGreen) : (Theme.dark ? "#28ffffff" : "#220f172a")
-                        border.width: Theme.hairline(); border.color: panel.familyAnyActive ? color : Theme.border
-                        Behavior on color { ColorAnimation { duration: Theme.animMs(100) } }
-                        Rectangle {
-                            width: parent.height - Theme.dp(4); height: width; radius: width / 2; anchors.verticalCenter: parent.verticalCenter
-                            x: panel.familyAnyActive ? (parent.width - width - Theme.dp(2)) : Theme.dp(2); color: "#ffffff"
-                            border.width: Theme.hairline(); border.color: Theme.dark ? "transparent" : "#180f172a"
-                            Behavior on x { NumberAnimation { duration: Theme.animMs(110); easing.type: Easing.OutCubic } }
-                        }
-                        MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: { var next = !panel.familyAnyActive; Backend.toggleFamilyActive(panel.familyName, next); Backend.playSound(next ? "toggle-on" : "toggle-off") }
+                        pillW: 34; pillH: 18
+                        checked: panel.familyAnyActive
+                        onColor: panel.meta.sessionActive ? Theme.focusBlue : Theme.activeGreen
+                        onToggled: function(next) {
+                            Backend.toggleFamilyActive(panel.familyName, next)
+                            Backend.playSound(next ? "toggle-on" : "toggle-off")
                         }
                     }
                     Rectangle {
@@ -331,12 +327,12 @@ Rectangle {
 
             ColumnLayout {
                 id: detailCol
-                x: Theme.dp(14); y: Theme.dp(12); width: Math.max(Theme.dp(220), bodyFlick.width - Theme.dp(28)); spacing: Theme.dp(14)
+                x: Theme.dp(14); y: Theme.dp(14); width: Math.max(Theme.dp(220), bodyFlick.width - Theme.dp(28)); spacing: Theme.dp(16)
 
                 // ==================== TAB 1: PREVIEW & WEIGHTS ====================
                 ColumnLayout {
                     visible: panel.activeTab === "preview"
-                    Layout.fillWidth: true; spacing: Theme.dp(14)
+                    Layout.fillWidth: true; spacing: Theme.dp(16)
 
                     // Style Picker + Per-Face Toggle
                     ColumnLayout {
@@ -359,15 +355,17 @@ Rectangle {
                                     id: stChip
                                     property bool activeSel: index === panel.selectedFaceIndex
                                     height: Theme.dp(25); width: styleRow.implicitWidth + Theme.dp(12); radius: Theme.radiusSm
-                                    color: activeSel ? Theme.focusBlueSoft : Theme.e1
-                                    border.width: Theme.hairline(); border.color: activeSel ? Theme.focusBlueBorder : Theme.borderSubtle
+                                    color: activeSel ? (stChipMa.containsMouse ? Theme.focusBlueSoftHover : Theme.focusBlueSoft) : (stChipMa.containsMouse ? Theme.e2 : Theme.e1)
+                                    border.width: Theme.hairline(); border.color: activeSel ? Theme.focusBlueBorder : (stChipMa.containsMouse ? Theme.borderHover : Theme.borderSubtle)
+                                    Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
                                     RowLayout {
                                         id: styleRow; anchors.centerIn: parent; spacing: Theme.dp(5)
                                         Rectangle { implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); Layout.alignment: Qt.AlignVCenter; radius: implicitWidth / 2; color: modelData.active ? Theme.activeGreen : Theme.textDisabled }
                                         Text { text: modelData.style; color: stChip.activeSel ? Theme.focusBlue : Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); font.weight: stChip.activeSel ? Font.Medium : Font.Normal; Layout.alignment: Qt.AlignVCenter }
                                     }
                                     MouseArea {
-                                        anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
+                                        id: stChipMa
+                                        anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
                                         onClicked: function(m) {
                                             panel.selectedFaceIndex = index; panel.showAllGlyphs = false; panel.resetAxes(); panel.featureOverrides = ({}); panel.syncFeaturesStr(); panel.loadCharset()
                                             if (m.button === Qt.RightButton) {
@@ -418,8 +416,8 @@ Rectangle {
                             model: (panel.activeFace && panel.activeFace.axes) ? panel.activeFace.axes : []
                             delegate: RowLayout {
                                 Layout.fillWidth: true; spacing: Theme.dp(8)
-                                Text { text: modelData.tag; color: Theme.textSecondary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(42) }
-                                Slider {
+                                Text { text: modelData.tag; color: Theme.textSecondary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10.5); font.weight: Font.Medium; Layout.preferredWidth: Theme.dp(40) }
+                                UiSlider {
                                     id: axisSlider
                                     Layout.fillWidth: true; from: modelData.min; to: modelData.max
                                     Binding {
@@ -441,7 +439,7 @@ Rectangle {
                                 }
                                 Text {
                                     text: Math.round(axisSlider.pressed ? axisSlider.value : (panel.pendingAxisValues[modelData.tag] !== undefined ? panel.pendingAxisValues[modelData.tag] : modelData.defaultVal)).toString()
-                                    color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11); Layout.preferredWidth: Theme.dp(38); horizontalAlignment: Text.AlignRight
+                                    color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10.5); Layout.preferredWidth: Theme.dp(38); horizontalAlignment: Text.AlignRight
                                 }
                             }
                         }
@@ -470,14 +468,15 @@ Rectangle {
 
                     // 1:1 Crisp Multi-Size Waterfall
                     ColumnLayout {
-                        Layout.fillWidth: true; spacing: Theme.dp(8)
+                        Layout.fillWidth: true; spacing: Theme.dp(10)
                         SecTitle { text: Theme.t("qt.detail.waterfall", "字号瀑布流 (1:1 物理像素光栅化)") }
                         Repeater {
                             model: [24, 32, 44, 60, 80]
                             delegate: ColumnLayout {
-                                id: wfRow; required property int modelData
-                                Layout.fillWidth: true; spacing: Theme.dp(2)
-                                Text { text: wfRow.modelData + " px"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
+                                id: wfRow; required property int modelData; required property int index
+                                Layout.fillWidth: true; spacing: Theme.dp(3)
+                                Rectangle { visible: wfRow.index > 0; Layout.fillWidth: true; implicitHeight: Theme.hairline(); color: Theme.borderSubtle; Layout.bottomMargin: Theme.dp(2) }
+                                Text { text: wfRow.modelData + " px"; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9.5) }
                                 FontPreview {
                                     Layout.fillWidth: true; Layout.preferredHeight: Math.round(wfRow.modelData * 1.45)
                                     faceId: panel.activeFaceId; text: panel.effectiveSample; fontSize: wfRow.modelData
@@ -517,9 +516,10 @@ Rectangle {
                         ScrollBar.vertical: UiScrollBar {}
                         delegate: Rectangle {
                             id: gCell
-                            width: glyphGrid.cellWidth - Theme.dp(4); height: glyphGrid.cellHeight - Theme.dp(4); radius: Theme.dp(5)
+                            width: glyphGrid.cellWidth - Theme.dp(4); height: glyphGrid.cellHeight - Theme.dp(4); radius: Theme.radiusSm
                             color: gHover.containsMouse ? Theme.focusBlueSoft : Theme.e1
                             border.width: Theme.hairline(); border.color: gHover.containsMouse ? Theme.focusBlueBorder : Theme.borderSubtle
+                            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
                             property string glyphChar: String.fromCodePoint(modelData)
                             property string hexCode: "U+" + modelData.toString(16).toUpperCase().padStart(4, "0")
                             FontPreview { anchors.fill: parent; anchors.margins: Theme.dp(2); faceId: panel.activeFaceId; text: gCell.glyphChar; fontSize: 20; color: Theme.previewColor; variation: panel.variationStr; centerAlign: true }
@@ -532,10 +532,11 @@ Rectangle {
                         }
                     }
 
-                    Text {
+                    UiEmptyState {
                         visible: !panel.charset || panel.charset.length === 0
-                        text: Theme.t("qt.detail.noGlyphs", "当前字重暂无可展示的字符集数据")
-                        color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(11)
+                        Layout.fillWidth: true; Layout.preferredHeight: Theme.dp(220)
+                        showCard: false; iconName: "type"
+                        title: Theme.t("qt.detail.noGlyphs", "当前字重暂无可展示的字符集数据")
                     }
                 }
 
@@ -613,10 +614,12 @@ Rectangle {
                                         id: chipRow; anchors.centerIn: parent; spacing: Theme.dp(4)
                                         Rectangle { visible: dtPill.dotHex.length > 0; implicitWidth: Theme.dp(6); implicitHeight: Theme.dp(6); radius: implicitWidth / 2; color: dtPill.dotHex || "transparent" }
                                         Text { text: "#" + modelData; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10) }
-                                        Text {
-                                            text: "×"; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
+                                        Rectangle {
+                                            implicitWidth: Theme.dp(14); implicitHeight: Theme.dp(14); radius: Theme.radiusXs
+                                            color: rmTagMa.containsMouse ? Theme.e3 : "transparent"
+                                            LucideIcon { anchors.centerIn: parent; name: "x"; size: Theme.dp(9); strokeWidth: 2.2; color: rmTagMa.containsMouse ? Theme.textPrimary : Theme.textTertiary }
                                             MouseArea {
-                                                anchors.fill: parent; anchors.margins: -Theme.dp(3); cursorShape: Qt.PointingHandCursor
+                                                id: rmTagMa; anchors.fill: parent; anchors.margins: -Theme.dp(2); hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                                 onClicked: Backend.setFamilyTags(panel.familyName, (panel.meta.tags || []).filter(function(t) { return t !== modelData }))
                                             }
                                         }
@@ -675,7 +678,7 @@ Rectangle {
                                 border.width: Theme.hairline(); border.color: expIn.activeFocus ? Theme.focusBlue : (panel.cpyExpired ? Theme.expiryRed : Theme.border)
                                 TextInput {
                                     id: expIn; anchors.fill: parent; anchors.leftMargin: Theme.dp(6); anchors.rightMargin: Theme.dp(6); verticalAlignment: TextInput.AlignVCenter
-                                    color: panel.cpyExpired ? Theme.expiryRed : Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10)
+                                    color: panel.cpyExpired ? Theme.expiryRed : Theme.textPrimary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(10)
                                     onEditingFinished: {
                                         if (panel.syncingInputs || !panel.familyName || panel.editingFamily !== panel.familyName) return
                                         var v = text.trim()
@@ -729,15 +732,23 @@ Rectangle {
                     // Conflict Files Warning
                     Rectangle {
                         visible: !!(panel.meta.conflictPaths && panel.meta.conflictPaths.length > 0)
-                        Layout.fillWidth: true; implicitHeight: confCol.implicitHeight + Theme.dp(16); radius: Theme.radiusSm; color: Theme.amberBg; border.width: Theme.hairline(); border.color: Theme.starAmber
+                        Layout.fillWidth: true; implicitHeight: confCol.implicitHeight + Theme.dp(16); radius: Theme.radiusSm; color: Theme.amberBg; border.width: Theme.hairline(); border.color: Theme.amberBorder
                         ColumnLayout {
-                            id: confCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(8); spacing: Theme.dp(4)
-                            Text { text: "⚠ " + Theme.t("detail.conflictTitle", "名称冲突") + " (" + (panel.meta.conflictPaths ? panel.meta.conflictPaths.length : 0) + ")"; color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
+                            id: confCol; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.dp(9); spacing: Theme.dp(5)
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: Theme.dp(5)
+                                LucideIcon { name: "alert-triangle"; size: Theme.dp(12); color: Theme.starAmber; Layout.alignment: Qt.AlignVCenter }
+                                Text { text: Theme.t("detail.conflictTitle", "名称冲突") + " (" + (panel.meta.conflictPaths ? panel.meta.conflictPaths.length : 0) + ")"; color: Theme.starAmber; font.family: Theme.fontUi; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
+                            }
                             Repeater {
                                 model: panel.meta.conflictPaths || []
-                                delegate: Text {
-                                    text: "▸ " + modelData; color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WinHelper.openPathInExplorer(modelData) }
+                                delegate: RowLayout {
+                                    Layout.fillWidth: true; spacing: Theme.dp(4)
+                                    LucideIcon { name: "chevron-right"; size: Theme.dp(10); color: Theme.starAmber; Layout.alignment: Qt.AlignTop; Layout.topMargin: Theme.dp(2) }
+                                    Text {
+                                        text: modelData; color: Theme.textPrimary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9.5); wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
+                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WinHelper.openPathInExplorer(modelData) }
+                                    }
                                 }
                             }
                         }
@@ -796,13 +807,14 @@ Rectangle {
                             SecTitle { text: Theme.t("qt.detail.metaHeading", "技术与版权元数据") }
                             MetaLine {
                                 readonly property string effectivePs: (panel.matchedInstance && panel.matchedInstance.postscriptName) ? panel.matchedInstance.postscriptName : (metaCol.f ? metaCol.f.postscriptName : "")
-                                text: "PostScript: " + (effectivePs || "-"); elide: Text.ElideRight
+                                text: "PostScript: " + (effectivePs || "-"); elide: Text.ElideRight; font.family: Theme.fontMono
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (parent.effectivePs) Backend.copyText(parent.effectivePs, Theme.t("toast.copied", "已复制{what}", { what: " PostScript" })) }
                             }
                             MetaLine {
+                                font.family: Theme.fontMono
                                 text: Theme.t("detail.format", "格式") + ": " + (metaCol.f ? metaCol.f.format.toUpperCase() : "-") + "  ·  " + Theme.t("detail.glyphs", "字形") + ": " + (metaCol.f ? metaCol.f.glyphCount : 0) + "  ·  " + Theme.t("detail.fileSize", "文件大小") + ": " + Theme.formatBytes(panel.meta.totalSize || (metaCol.f ? metaCol.f.fileSize : 0))
                             }
-                            MetaLine { visible: (panel.meta.charsetTotal || 0) > 0; text: Theme.t("detail.charset", "字符集") + ": " + Theme.t("detail.charsetValue", "{total} 字符 · 汉字 {han}", { total: panel.meta.charsetTotal || 0, han: panel.meta.hanCount || 0 }) }
+                            MetaLine { visible: (panel.meta.charsetTotal || 0) > 0; font.family: Theme.fontMono; text: Theme.t("detail.charset", "字符集") + ": " + Theme.t("detail.charsetValue", "{total} 字符 · 汉字 {han}", { total: panel.meta.charsetTotal || 0, han: panel.meta.hanCount || 0 }) }
                             MetaLine { visible: !!panel.meta.foundry; text: Theme.t("detail.foundry", "字体厂商") + ": " + (panel.meta.foundry || ""); wrapMode: Text.Wrap }
                             MetaLine { visible: !!(metaCol.f && metaCol.f.scripts && metaCol.f.scripts.length > 0); text: Theme.t("detail.scripts", "文字系统") + ": " + ((metaCol.f && metaCol.f.scripts) ? metaCol.f.scripts.join(" · ") : ""); wrapMode: Text.Wrap }
                             ColumnLayout {
@@ -819,7 +831,7 @@ Rectangle {
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: WinHelper.openExternalUrl(panel.meta.licenseUrl) }
                             }
                             Text {
-                                text: metaCol.f ? metaCol.f.path : ""; color: Theme.textTertiary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(9); wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
+                                text: metaCol.f ? metaCol.f.path : ""; color: Theme.textTertiary; font.family: Theme.fontMono; font.pixelSize: Theme.fs(9.5); wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (metaCol.f && metaCol.f.path) WinHelper.openPathInExplorer(metaCol.f.path) }
                             }
                         }

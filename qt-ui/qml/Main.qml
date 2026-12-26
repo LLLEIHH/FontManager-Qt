@@ -549,6 +549,14 @@ ApplicationWindow {
                     : (win.fontDragTargetKind !== "" ? Theme.focusBlue : Theme.borderHover)
 
         Rectangle {
+            visible: Theme.dark
+            anchors.top: parent.top; anchors.topMargin: Theme.hairline()
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: dragGhost.radius; anchors.rightMargin: dragGhost.radius
+            height: Theme.hairline(); color: Theme.edgeHighlightStrong
+        }
+        Rectangle {
+            visible: !Theme.dark
             z: -1; anchors.fill: parent
             anchors.topMargin: Theme.dp(2); anchors.bottomMargin: -Theme.dp(4)
             anchors.leftMargin: Theme.dp(1); anchors.rightMargin: Theme.dp(1)
@@ -598,20 +606,34 @@ ApplicationWindow {
             anchors.fill: parent; visible: dropArea.containsDrag; color: Theme.scrim
             Rectangle {
                 anchors.centerIn: parent
+                anchors.verticalCenterOffset: -Theme.dp(12)
                 width: Math.min(parent.width - Theme.dp(48), Theme.dp(440))
-                height: dropCol.implicitHeight + Theme.dp(44)
-                radius: Theme.radiusLg; color: Theme.panelBg; border.width: 2; border.color: Theme.accent
+                height: dropCol.implicitHeight + Theme.dp(48)
+                radius: Theme.radiusLg; color: Theme.panelBg; border.width: Theme.dp(1.5); border.color: Theme.focusBlue
+                Rectangle {
+                    visible: Theme.dark
+                    anchors.top: parent.top; anchors.topMargin: Theme.dp(1.5)
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: parent.radius; anchors.rightMargin: parent.radius
+                    height: Theme.hairline(); color: Theme.edgeHighlightStrong
+                }
                 ColumnLayout {
                     id: dropCol
                     anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: Theme.dp(24); anchors.rightMargin: Theme.dp(24); spacing: Theme.dp(8)
+                    anchors.leftMargin: Theme.dp(24); anchors.rightMargin: Theme.dp(24); spacing: Theme.dp(10)
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: Theme.dp(44); height: Theme.dp(44); radius: Theme.radius
+                        color: Theme.focusBlueSoft; border.width: Theme.hairline(); border.color: Theme.focusBlueBorder
+                        LucideIcon { anchors.centerIn: parent; name: "import-folder"; size: Theme.dp(20); color: Theme.focusBlue; cutoutColor: Theme.panelBg }
+                    }
                     Text {
                         Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                         text: Theme.t("qt.drop.title", "松开以导入字体到字体库")
                         color: Theme.textPrimary; font.family: Theme.fontUi; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
                     }
                     Text {
-                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; lineHeight: 1.4
                         text: Theme.t("qt.drop.sub", "支持 .ttf / .otf / .ttc / .woff / .zip 与字体文件夹（模式：{mode}）", {
                             mode: Backend.importMode === "move" ? Theme.t("qt.importMode.move", "移动")
                                 : (Backend.importMode === "link" ? Theme.t("qt.importMode.link", "链接")

@@ -42,10 +42,12 @@ Rectangle {
         implicitWidth: Theme.dp(32)
         implicitHeight: Theme.dp(26)
         Layout.alignment: Qt.AlignVCenter
-        radius: Theme.dp(5)
+        radius: Theme.radiusSm
         opacity: enabledBtn ? 1.0 : 0.45
         color: abMa.pressed ? Theme.e3 : (abMa.containsMouse ? Theme.e2 : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
+        scale: (abMa.pressed && enabledBtn) ? 0.94 : 1.0
+        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.motionInstant; easing.type: Easing.OutCubic } }
 
         LucideIcon {
             anchors.centerIn: parent
@@ -91,7 +93,7 @@ Rectangle {
         color: wc.isClose
             ? (wcMa.pressed ? "#c50f1f" : (wcMa.containsMouse ? "#e81123" : "transparent"))
             : (wcMa.pressed ? Theme.e3 : (wcMa.containsMouse ? Theme.e2 : "transparent"))
-        Behavior on color { ColorAnimation { duration: Theme.animMs(90) } }
+        Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
         LucideIcon {
             anchors.centerIn: parent
@@ -144,7 +146,7 @@ Rectangle {
             Text {
                 text: "v" + Backend.version
                 color: Theme.textTertiary
-                font.family: Theme.fontUi
+                font.family: Theme.fontMono
                 font.pixelSize: Theme.fs(10)
                 Layout.alignment: Qt.AlignVCenter
             }
@@ -176,7 +178,8 @@ Rectangle {
                     radius: Theme.dp(11)
                     color: updMa.containsMouse ? Theme.e3 : Theme.e2
                     border.width: Theme.hairline()
-                    border.color: Backend.updatePhase === "ready" ? Theme.activeGreen : Theme.borderHover
+                    border.color: Backend.updatePhase === "ready" ? Theme.greenBorder : Theme.focusBlueBorder
+                    Behavior on color { ColorAnimation { duration: Theme.motionFast } }
 
                     RowLayout {
                         id: updRow

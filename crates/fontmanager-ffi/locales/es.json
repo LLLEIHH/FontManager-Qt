@@ -1408,6 +1408,8 @@
   "qt.about.repoBtn": "Repositorio FontManager-Qt",
   "qt.about.upstreamBtn": "Proyecto original (IIEOzo)",
   "qt.about.openDataDir": "Abrir carpeta de datos",
+  "qt.about.groupWorkflow": "Renderizado y flujo de fuentes",
+  "qt.about.groupSystem": "Integración del sistema y datos",
   "qt.update.modeTitle": "Modo de actualización",
   "qt.update.modeAuto": "Actualización silenciosa",
   "qt.update.modeManual": "Descargar instalador manual",
